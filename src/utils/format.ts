@@ -1,0 +1,91 @@
+export function generateUUID(): string {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+export function nowISO(): string {
+  return new Date().toISOString();
+}
+
+export function todayYMD(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function currentMonthKey(): string {
+  return todayYMD().slice(0, 7);
+}
+
+export function addMonthsYMD(ymd: string, monthsToAdd: number, preferredDay?: number): string {
+  const parts = ymd.split('-').map(Number);
+  const year = parts[0] || new Date().getFullYear();
+  const monthIndex = (parts[1] || 1) - 1;
+  const day = preferredDay || parts[2] || 1;
+
+  const targetMonthIndex = monthIndex + monthsToAdd;
+  const targetYear = year + Math.floor(targetMonthIndex / 12);
+  const normalizedMonth = ((targetMonthIndex % 12) + 12) % 12;
+
+  const maxDaysInMonth = new Date(targetYear, normalizedMonth + 1, 0).getDate();
+  const safeDay = Math.min(day, maxDaysInMonth);
+
+  return `${targetYear}-${String(normalizedMonth + 1).padStart(2, '0')}-${String(safeDay).padStart(2, '0')}`;
+}
+
+export function daysBetweenTodayAnd(targetYMD: string): number {
+  const today = new Date(todayYMD() + 'T00:00:00');
+  const target = new Date(targetYMD + 'T00:00:00');
+  const diffMs = target.getTime() - today.getTime();
+  return Math.round(diffMs / (1000 * 60 * 60 * 24));
+}
+
+export function formatCurrency(amount: number, currencyCode = 'EGP', compact = false): string {
+  const safeAmount = Number.isFinite(amount) ? amount : 0;
+  const absVal = Math.abs(safeAmount);
+  const sign = safeAmount < 0 ? '-' : '';
+
+  if (compact && absVal >= 1_000_000) {
+    return `${sign}${(absVal / 1_000_000).toFixed(2)}M ${currencyCode}`;
+  }
+  if (compact && absVal >= 10_000) {
+    return `${sign}${(absVal / 1_000).toFixed(1)}K ${currencyCode}`;
+  }
+
+  const formatted = absVal.toLocaleString('en-US', {
+    minimumFractionDigits: absVal % 1 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
+  return `${sign}${formatted} ${currencyCode}`;
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "2026-12-05" -> "Dec 5" (adds the year only when it is not this year). */
+export function formatDateShort(ymd: string): string {
+  if (!ymd) return '';
+  const [y, m, d] = ymd.slice(0, 10).split('-').map(Number);
+  if (!y || !m || !d) return ymd;
+  const label = `${MONTHS[(m - 1 + 12) % 12]} ${d}`;
+  return y === new Date().getFullYear() ? label : `${label}, ${y}`;
+}
+
+/** Plain-language countdown: "Today", "Tomorrow", "In 6 days", "3 days late". */
+export function formatDueIn(days: number): string {
+  if (days === 0) return 'Today';
+  if (days === 1) return 'Tomorrow';
+  if (days < 0) return `${Math.abs(days)} ${Math.abs(days) === 1 ? 'day' : 'days'} late`;
+  return `In ${days} days`;
+}
+
+export function formatMonthShort(monthKey: string): string {
+  const [y, m] = monthKey.split('-').map(Number);
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const mLabel = months[(m - 1 + 12) % 12] || 'Jan';
+  return `${mLabel} '${String(y).slice(-2)}`;
+}

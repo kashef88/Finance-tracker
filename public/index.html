@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Passbook</title>
+
+    <!-- Add to Home Screen on iPhone / Android -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Passbook" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="theme-color" content="#F1F4F0" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0D1512" media="(prefers-color-scheme: dark)" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.json" />
+
+    <style id="expo-reset">
+      html,
+      body {
+        height: 100%;
+      }
+      body {
+        overflow: hidden;
+        margin: 0;
+        background-color: #F1F4F0;
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          background-color: #0D1512;
+        }
+      }
+      #root {
+        display: flex;
+        height: 100%;
+        flex: 1;
+      }
+    </style>
+
+    <!--
+      The on-device database needs a cross-origin isolated page. Static hosting
+      can't send the headers for that, so a small service worker adds them.
+      First visit: register it, then reload once so it takes effect.
+    -->
+    <script>
+      (function () {
+        if (window.crossOriginIsolated || !('serviceWorker' in navigator) || !window.isSecureContext) return;
+        var KEY = 'passbook-coi-reload';
+        function reloadOnce() {
+          try {
+            if (sessionStorage.getItem(KEY)) return;
+            sessionStorage.setItem(KEY, '1');
+          } catch (e) {}
+          window.location.reload();
+        }
+        navigator.serviceWorker.register('/coi-sw.js').then(function (reg) {
+          if (navigator.serviceWorker.controller) {
+            reloadOnce();
+          } else {
+            navigator.serviceWorker.addEventListener('controllerchange', reloadOnce);
+          }
+        });
+      })();
+    </script>
+  </head>
+
+  <body>
+    <noscript>You need to enable JavaScript to run Passbook.</noscript>
+    <div id="root"></div>
+  </body>
+</html>

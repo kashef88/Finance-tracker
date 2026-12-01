@@ -1,0 +1,1478 @@
+import { getDatabase } from '@/src/db/database';
+import {
+  AccountType,
+  AppSettings,
+  CashflowProjectionMonth,
+  CreditCard,
+  CreditCardComputed,
+  Currency,
+  DashboardMetrics,
+  DebitAccount,
+  InstallmentPlan,
+  InstallmentPlanWithSchedules,
+  InstallmentSchedule,
+  InstallmentSourceType,
+  Investment,
+  InvestmentAssetType,
+  InvestmentComputed,
+  InvestmentMetadata,
+  MicrofinanceProvider,
+  MicrofinanceProviderComputed,
+  PaymentSourceType,
+  RecurringIncome,
+  Transaction,
+  UpcomingObligationItem,
+} from '@/src/types/finance';
+import {
+  addMonthsYMD,
+  currentMonthKey,
+  daysBetweenTodayAnd,
+  formatMonthShort,
+  generateUUID,
+  nowISO,
+  todayYMD,
+} from '@/src/utils/format';
+
+function computeNextDateForDay(dayOfMonth: number): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = now.getMonth() + 1;
+  const currentDay = now.getDate();
+
+  const thisMonthDate = `${y}-${String(m).padStart(2, '0')}-${String(
+    Math.min(dayOfMonth, new Date(y, m, 0).getDate())
+  ).padStart(2, '0')}`;
+
+  if (dayOfMonth >= currentDay) {
+    return thisMonthDate;
+  }
+  return addMonthsYMD(thisMonthDate, 1, dayOfMonth);
+}
+
+export async function getAppSettings(): Promise<AppSettings> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<{ key: string; value: string }>(
+    'SELECT key, value FROM app_settings;'
+  );
+  const map: Record<string, string> = {};
+  for (const r of rows) {
+    map[r.key] = r.value;
+  }
+  return {
+    base_currency: map.base_currency || 'EGP',
+    biometric_lock_enabled: map.biometric_lock_enabled === 'true',
+    notifications_enabled: map.notifications_enabled !== 'false',
+    reminder_days_before: Number(map.reminder_days_before || 3),
+    gold_24k_price_base: Number(map.gold_24k_price_base || 4280),
+    gold_21k_price_base: Number(map.gold_21k_price_base || 3745),
+    auto_rates_enabled: map.auto_rates_enabled !== 'false',
+    rates_updated_at: map.rates_updated_at || null,
+  };
+}
+
+export async function updateAppSetting(key: string, value: string): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    'INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?);',
+    [key, value, nowISO()]
+  );
+}
+
+export async function getCurrencies(): Promise<Currency[]> {
+  const db = await getDatabase();
+  return db.getAllAsync<Currency>(
+    'SELECT * FROM currencies ORDER BY is_base DESC, code ASC;'
+  );
+}
+
+export async function updateCurrencyRate(code: string, rateToBase: number): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    'UPDATE currencies SET exchange_rate_to_base = ?, updated_at = ? WHERE code = ?;',
+    [rateToBase, nowISO(), code]
+  );
+}
+
+export async function getRateMap(): Promise<Record<string, number>> {
+  const currencies = await getCurrencies();
+  const map: Record<string, number> = {};
+  for (const c of currencies) {
+    map[c.code] = c.is_base ? 1 : c.exchange_rate_to_base;
+  }
+  return map;
+}
+
+export async function getDebitAccounts(): Promise<DebitAccount[]> {
+  const db = await getDatabase();
+  return db.getAllAsync<DebitAccount>(
+    'SELECT * FROM debit_accounts WHERE deleted_at IS NULL ORDER BY created_at ASC;'
+  );
+}
+
+export async function createDebitAccount(input: {
+  name: string;
+  bank_name: string;
+  account_type: AccountType;
+  currency_code: string;
+  initial_balance: number;
+  color?: string;
+}): Promise<string> {
+  const db = await getDatabase();
+  const id = generateUUID();
+  const ts = nowISO();
+  await db.runAsync(
+    `INSERT INTO debit_accounts (id, name, bank_name, account_type, currency_code, current_balance, color, icon, created_at, updated_at, sync_status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'wallet', ?, ?, 'pending');`,
+    [
+      id,
+      input.name.trim(),
+      input.bank_name.trim(),
+      input.account_type,
+      input.currency_code,
+      input.initial_balance,
+      input.color || '#0A84FF',
+      ts,
+      ts,
+    ]
+  );
+  return id;
+}
+
+export async function getRecurringIncomes(): Promise<RecurringIncome[]> {
+  const db = await getDatabase();
+  return db.getAllAsync<RecurringIncome>(
+    'SELECT * FROM recurring_incomes WHERE deleted_at IS NULL ORDER BY day_of_month ASC;'
+  );
+}
+
+export async function createRecurringIncome(input: {
+  title: string;
+  source_category: RecurringIncome['source_category'];
+  amount: number;
+  currency_code: string;
+  day_of_month: number;
+  target_debit_account_id: string | null;
+}): Promise<string> {
+  const db = await getDatabase();
+  const id = generateUUID();
+  const ts = nowISO();
+  await db.runAsync(
+    `INSERT INTO recurring_incomes (id, title, source_category, amount, currency_code, day_of_month, target_debit_account_id, is_active, created_at, updated_at, sync_status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 'pending');`,
+    [
+      id,
+      input.title.trim(),
+      input.source_category,
+      input.amount,
+      input.currency_code,
+      input.day_of_month,
+      input.target_debit_account_id,
+      ts,
+      ts,
+    ]
+  );
+  return id;
+}
+
+export async function getCreditCardsComputed(): Promise<CreditCardComputed[]> {
+  const db = await getDatabase();
+  const cards = await db.getAllAsync<CreditCard>(
+    'SELECT * FROM credit_cards WHERE deleted_at IS NULL ORDER BY created_at ASC;'
+  );
+
+  // Sum unbilled upcoming installment principal for each card
+  // Note: slices already marked 'billed_to_statement' are part of current_statement_balance,
+  // while slices marked 'upcoming' lock the remaining principal on the credit card limit.
+  const lockedRows = await db.getAllAsync<{
+    credit_card_id: string;
+    locked_principal: number;
+  }>(
+    `SELECT p.credit_card_id, COALESCE(SUM(s.principal_amount), 0) as locked_principal
+     FROM installment_plans p
+     JOIN installment_schedules s ON s.plan_id = p.id
+     WHERE p.deleted_at IS NULL
+       AND s.deleted_at IS NULL
+       AND p.source_type = 'credit_card'
+       AND p.status = 'active'
+       AND s.status = 'upcoming'
+     GROUP BY p.credit_card_id;`
+  );
+
+  const lockedMap: Record<string, number> = {};
+  for (const r of lockedRows) {
+    if (r.credit_card_id) {
+      lockedMap[r.credit_card_id] = r.locked_principal;
+    }
+  }
+
+  return cards.map((card) => {
+    const lockedPrincipal = lockedMap[card.id] || 0;
+    const totalUtilized =
+      card.current_statement_balance + card.unbilled_balance + lockedPrincipal;
+    const availableLimit = Math.max(0, card.credit_limit - totalUtilized);
+    const utilizationPercent =
+      card.credit_limit > 0
+        ? Math.min(100, Math.round((totalUtilized / card.credit_limit) * 100))
+        : 0;
+
+    return {
+      ...card,
+      locked_installment_principal: lockedPrincipal,
+      total_utilized: totalUtilized,
+      available_limit: availableLimit,
+      utilization_percent: utilizationPercent,
+      next_statement_date: computeNextDateForDay(card.statement_day),
+      next_due_date: computeNextDateForDay(card.due_day),
+    };
+  });
+}
+
+export async function createCreditCard(input: {
+  name: string;
+  bank_name: string;
+  last_four: string;
+  credit_limit: number;
+  statement_day: number;
+  due_day: number;
+  currency_code: string;
+  current_statement_balance: number;
+  unbilled_balance: number;
+  color?: string;
+}): Promise<string> {
+  const db = await getDatabase();
+  const id = generateUUID();
+  const ts = nowISO();
+  await db.runAsync(
+    `INSERT INTO credit_cards (
+      id, name, bank_name, last_four, credit_limit, statement_day, due_day,
+      currency_code, current_statement_balance, unbilled_balance, color,
+      created_at, updated_at, sync_status
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending');`,
+    [
+      id,
+      input.name.trim(),
+      input.bank_name.trim(),
+      input.last_four.trim() || '0000',
+      input.credit_limit,
+      input.statement_day,
+      input.due_day,
+      input.currency_code,
+      input.current_statement_balance,
+      input.unbilled_balance,
+      input.color || '#5E5CE6',
+      ts,
+      ts,
+    ]
+  );
+  return id;
+}
+
+/**
+ * Closes the current billing statement cycle on a Credit Card:
+ * - Rolls all unbilled regular spends + any current month 'upcoming' card-linked installment slice
+ *   into `current_statement_balance`
+ * - Marks those installment slices as `billed_to_statement`
+ */
+export async function closeCreditCardStatementCycle(creditCardId: string): Promise<void> {
+  const db = await getDatabase();
+  const ts = nowISO();
+  const monthKey = currentMonthKey();
+
+  const card = await db.getFirstAsync<CreditCard>(
+    'SELECT * FROM credit_cards WHERE id = ? AND deleted_at IS NULL;',
+    [creditCardId]
+  );
+  if (!card) return;
+
+  // Find the next upcoming slice for each active installment plan on this card
+  const dueSlices = await db.getAllAsync<InstallmentSchedule>(
+    `SELECT s.*
+     FROM installment_schedules s
+     JOIN installment_plans p ON p.id = s.plan_id
+     WHERE p.credit_card_id = ?
+       AND p.status = 'active'
+       AND p.deleted_at IS NULL
+       AND s.deleted_at IS NULL
+       AND s.status = 'upcoming'
+       AND substr(s.due_date, 1, 7) <= ?
+     ORDER BY s.due_date ASC;`,
+    [creditCardId, addMonthsYMD(todayYMD(), 1).slice(0, 7)]
+  );
+
+  // Pick at most 1 next slice per plan if none were found in current month
+  let slicesToBill = dueSlices;
+  if (slicesToBill.length === 0) {
+    slicesToBill = await db.getAllAsync<InstallmentSchedule>(
+      `SELECT s.*
+       FROM installment_schedules s
+       JOIN installment_plans p ON p.id = s.plan_id
+       WHERE p.credit_card_id = ?
+         AND p.status = 'active'
+         AND s.status = 'upcoming'
+         AND s.installment_number = (
+           SELECT MIN(s2.installment_number)
+           FROM installment_schedules s2
+           WHERE s2.plan_id = p.id AND s2.status = 'upcoming'
+         );`,
+      [creditCardId]
+    );
+  }
+
+  let installmentsTotal = 0;
+  for (const slice of slicesToBill) {
+    installmentsTotal += slice.total_amount;
+    await db.runAsync(
+      `UPDATE installment_schedules SET status = 'billed_to_statement', updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+      [ts, slice.id]
+    );
+  }
+
+  const newStatementAddition = card.unbilled_balance + installmentsTotal;
+  const updatedStatementBalance = card.current_statement_balance + newStatementAddition;
+
+  await db.runAsync(
+    `UPDATE credit_cards
+     SET current_statement_balance = ?, unbilled_balance = 0, updated_at = ?, sync_status = 'pending'
+     WHERE id = ?;`,
+    [updatedStatementBalance, ts, creditCardId]
+  );
+
+  await db.runAsync(
+    `INSERT INTO credit_card_statements (
+      id, credit_card_id, cycle_month, cycle_end_date, due_date,
+      total_spends, total_installments, total_amount_due, paid_amount, status,
+      created_at, updated_at, sync_status
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 'closed_unpaid', ?, ?, 'pending');`,
+    [
+      generateUUID(),
+      creditCardId,
+      monthKey,
+      todayYMD(),
+      computeNextDateForDay(card.due_day),
+      card.unbilled_balance,
+      installmentsTotal,
+      updatedStatementBalance,
+      ts,
+      ts,
+    ]
+  );
+}
+
+/**
+ * Pays a Credit Card statement from a Debit Account.
+ * Also marks any 'billed_to_statement' installment slices on that card as 'paid'
+ * and checks if their parent plan is completed.
+ */
+export async function payCreditCardStatement(input: {
+  credit_card_id: string;
+  from_debit_account_id: string;
+  amount: number;
+  date?: string;
+}): Promise<void> {
+  const db = await getDatabase();
+  const ts = nowISO();
+  const payDate = input.date || todayYMD();
+  const rates = await getRateMap();
+
+  const card = await db.getFirstAsync<CreditCard>(
+    'SELECT * FROM credit_cards WHERE id = ?;',
+    [input.credit_card_id]
+  );
+  if (!card) throw new Error('Credit card not found');
+
+  await db.runAsync(
+    `UPDATE debit_accounts
+     SET current_balance = current_balance - ?, updated_at = ?, sync_status = 'pending'
+     WHERE id = ?;`,
+    [input.amount, ts, input.from_debit_account_id]
+  );
+
+  // Reduce statement balance first, then unbilled balance if user overpays statement
+  const remainingAfterStatement = Math.max(0, input.amount - card.current_statement_balance);
+  const newStatementBalance = Math.max(0, card.current_statement_balance - input.amount);
+  const newUnbilledBalance = Math.max(0, card.unbilled_balance - remainingAfterStatement);
+
+  await db.runAsync(
+    `UPDATE credit_cards
+     SET current_statement_balance = ?, unbilled_balance = ?, updated_at = ?, sync_status = 'pending'
+     WHERE id = ?;`,
+    [newStatementBalance, newUnbilledBalance, ts, input.credit_card_id]
+  );
+
+  const txId = generateUUID();
+  await db.runAsync(
+    `INSERT INTO transactions (
+      id, title, type, amount, currency_code, exchange_rate, category, date, notes,
+      from_account_type, from_account_id, to_account_type, to_account_id,
+      created_at, updated_at, sync_status
+    ) VALUES (?, ?, 'cc_payment', ?, ?, ?, 'Credit Card Settlement', ?, 'Statement settlement', 'debit', ?, 'credit_card', ?, ?, ?, 'pending');`,
+    [
+      txId,
+      `${card.name} Statement Payment`,
+      input.amount,
+      card.currency_code,
+      rates[card.currency_code] || 1,
+      payDate,
+      input.from_debit_account_id,
+      card.id,
+      ts,
+      ts,
+    ]
+  );
+
+  if (newStatementBalance === 0) {
+    // Mark billed installment slices on this card as paid
+    const billedSlices = await db.getAllAsync<{ id: string; plan_id: string }>(
+      `SELECT s.id, s.plan_id
+       FROM installment_schedules s
+       JOIN installment_plans p ON p.id = s.plan_id
+       WHERE p.credit_card_id = ? AND s.status = 'billed_to_statement';`,
+      [card.id]
+    );
+
+    for (const s of billedSlices) {
+      await db.runAsync(
+        `UPDATE installment_schedules
+         SET status = 'paid', paid_at = ?, transaction_id = ?, updated_at = ?, sync_status = 'pending'
+         WHERE id = ?;`,
+        [ts, txId, ts, s.id]
+      );
+      await checkAndCompletePlan(s.plan_id);
+    }
+  }
+}
+
+export async function getMicrofinanceProvidersComputed(): Promise<
+  MicrofinanceProviderComputed[]
+> {
+  const db = await getDatabase();
+  const providers = await db.getAllAsync<MicrofinanceProvider>(
+    'SELECT * FROM microfinance_providers WHERE deleted_at IS NULL ORDER BY created_at ASC;'
+  );
+
+  const usageRows = await db.getAllAsync<{
+    microfinance_provider_id: string;
+    utilized_principal: number;
+    active_plans_count: number;
+  }>(
+    `SELECT p.microfinance_provider_id,
+            COALESCE(SUM(s.principal_amount), 0) as utilized_principal,
+            COUNT(DISTINCT p.id) as active_plans_count
+     FROM installment_plans p
+     JOIN installment_schedules s ON s.plan_id = p.id
+     WHERE p.deleted_at IS NULL
+       AND s.deleted_at IS NULL
+       AND p.source_type = 'microfinance'
+       AND p.status = 'active'
+       AND s.status IN ('upcoming', 'billed_to_statement')
+     GROUP BY p.microfinance_provider_id;`
+  );
+
+  const usageMap: Record<string, { principal: number; count: number }> = {};
+  for (const r of usageRows) {
+    if (r.microfinance_provider_id) {
+      usageMap[r.microfinance_provider_id] = {
+        principal: r.utilized_principal,
+        count: r.active_plans_count,
+      };
+    }
+  }
+
+  return providers.map((prov) => {
+    const u = usageMap[prov.id] || { principal: 0, count: 0 };
+    return {
+      ...prov,
+      utilized_principal: u.principal,
+      available_limit: Math.max(0, prov.total_limit - u.principal),
+      active_plans_count: u.count,
+    };
+  });
+}
+
+export async function createMicrofinanceProvider(input: {
+  name: string;
+  total_limit: number;
+  currency_code: string;
+  default_payment_account_type: PaymentSourceType;
+  default_payment_account_id: string | null;
+  color?: string;
+}): Promise<string> {
+  const db = await getDatabase();
+  const id = generateUUID();
+  const ts = nowISO();
+  await db.runAsync(
+    `INSERT INTO microfinance_providers (
+      id, name, total_limit, currency_code, default_payment_account_type, default_payment_account_id, color,
+      created_at, updated_at, sync_status
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending');`,
+    [
+      id,
+      input.name.trim(),
+      input.total_limit,
+      input.currency_code,
+      input.default_payment_account_type,
+      input.default_payment_account_id,
+      input.color || '#00C7BE',
+      ts,
+      ts,
+    ]
+  );
+  return id;
+}
+
+export async function getInstallmentPlansWithSchedules(): Promise<
+  InstallmentPlanWithSchedules[]
+> {
+  const db = await getDatabase();
+  const plans = await db.getAllAsync<InstallmentPlan>(
+    'SELECT * FROM installment_plans WHERE deleted_at IS NULL ORDER BY status ASC, created_at DESC;'
+  );
+  const schedules = await db.getAllAsync<InstallmentSchedule>(
+    'SELECT * FROM installment_schedules WHERE deleted_at IS NULL ORDER BY installment_number ASC;'
+  );
+  const cards = await db.getAllAsync<CreditCard>(
+    'SELECT id, name FROM credit_cards WHERE deleted_at IS NULL;'
+  );
+  const providers = await db.getAllAsync<MicrofinanceProvider>(
+    'SELECT id, name FROM microfinance_providers WHERE deleted_at IS NULL;'
+  );
+
+  const cardNames: Record<string, string> = {};
+  for (const c of cards) cardNames[c.id] = c.name;
+
+  const provNames: Record<string, string> = {};
+  for (const p of providers) provNames[p.id] = p.name;
+
+  const schedulesByPlan: Record<string, InstallmentSchedule[]> = {};
+  for (const s of schedules) {
+    if (!schedulesByPlan[s.plan_id]) schedulesByPlan[s.plan_id] = [];
+    schedulesByPlan[s.plan_id].push(s);
+  }
+
+  return plans.map((plan) => {
+    const planSchedules = schedulesByPlan[plan.id] || [];
+    const paidSlices = planSchedules.filter(
+      (s) => s.status === 'paid' || s.status === 'settled_early'
+    );
+    const unpaidSlices = planSchedules.filter(
+      (s) => s.status === 'upcoming' || s.status === 'billed_to_statement'
+    );
+
+    const remainingPrincipal = unpaidSlices.reduce((acc, s) => acc + s.principal_amount, 0);
+    const remainingInterest = unpaidSlices.reduce(
+      (acc, s) => acc + s.interest_amount + s.fee_amount,
+      0
+    );
+    const remainingTotal = unpaidSlices.reduce((acc, s) => acc + s.total_amount, 0);
+    const monthlyInstallment =
+      unpaidSlices[0]?.total_amount || planSchedules[0]?.total_amount || 0;
+
+    let sourceLabel = 'Direct / Standalone Loan';
+    if (plan.source_type === 'credit_card' && plan.credit_card_id) {
+      sourceLabel = `CC: ${cardNames[plan.credit_card_id] || 'Credit Card'}`;
+    } else if (plan.source_type === 'microfinance' && plan.microfinance_provider_id) {
+      sourceLabel = `BNPL: ${provNames[plan.microfinance_provider_id] || 'Microfinance'}`;
+    }
+
+    return {
+      ...plan,
+      schedules: planSchedules,
+      paid_count: paidSlices.length,
+      remaining_count: unpaidSlices.length,
+      remaining_principal: remainingPrincipal,
+      remaining_interest: remainingInterest,
+      remaining_total: remainingTotal,
+      monthly_installment: monthlyInstallment,
+      source_label: sourceLabel,
+    };
+  });
+}
+
+export async function createInstallmentPlan(input: {
+  title: string;
+  merchant_or_lender: string;
+  source_type: InstallmentSourceType;
+  credit_card_id?: string | null;
+  microfinance_provider_id?: string | null;
+  linked_investment_id?: string | null;
+  currency_code: string;
+  purchase_price: number;
+  down_payment: number;
+  admin_fees: number;
+  total_interest: number;
+  cashback_discount: number;
+  tenure_months: number;
+  start_date: string;
+  day_of_month_due: number;
+  default_payment_source_type: PaymentSourceType;
+  default_payment_source_id: string | null;
+  deduct_down_payment_now?: boolean;
+}): Promise<string> {
+  const db = await getDatabase();
+  const planId = generateUUID();
+  const ts = nowISO();
+  const rates = await getRateMap();
+
+  const totalPrincipal = Math.max(0, input.purchase_price - input.down_payment);
+  const tenure = Math.max(1, Math.round(input.tenure_months));
+
+  await db.runAsync(
+    `INSERT INTO installment_plans (
+      id, title, merchant_or_lender, source_type, credit_card_id, microfinance_provider_id, linked_investment_id,
+      currency_code, purchase_price, down_payment, total_principal, admin_fees, total_interest, cashback_discount,
+      tenure_months, start_date, day_of_month_due, default_payment_source_type, default_payment_source_id, status,
+      created_at, updated_at, sync_status
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, 'pending');`,
+    [
+      planId,
+      input.title.trim(),
+      input.merchant_or_lender.trim() || 'Merchant',
+      input.source_type,
+      input.source_type === 'credit_card' ? input.credit_card_id || null : null,
+      input.source_type === 'microfinance' ? input.microfinance_provider_id || null : null,
+      input.linked_investment_id || null,
+      input.currency_code,
+      input.purchase_price,
+      input.down_payment,
+      totalPrincipal,
+      input.admin_fees,
+      input.total_interest,
+      input.cashback_discount,
+      tenure,
+      input.start_date,
+      input.day_of_month_due,
+      input.default_payment_source_type,
+      input.default_payment_source_id,
+      ts,
+      ts,
+    ]
+  );
+
+  const monthlyPrincipal = Number((totalPrincipal / tenure).toFixed(2));
+  const monthlyInterest = Number((input.total_interest / tenure).toFixed(2));
+
+  for (let i = 1; i <= tenure; i++) {
+    const dueDate = addMonthsYMD(input.start_date, i, input.day_of_month_due);
+    // Admin fees are billed on the first installment slice if not paid upfront
+    const sliceFee = i === 1 ? input.admin_fees : 0;
+    const totalSlice = Number((monthlyPrincipal + monthlyInterest + sliceFee).toFixed(2));
+
+    await db.runAsync(
+      `INSERT INTO installment_schedules (
+        id, plan_id, installment_number, due_date, principal_amount, interest_amount, fee_amount, total_amount,
+        status, created_at, updated_at, sync_status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'upcoming', ?, ?, 'pending');`,
+      [
+        generateUUID(),
+        planId,
+        i,
+        dueDate,
+        monthlyPrincipal,
+        monthlyInterest,
+        sliceFee,
+        totalSlice,
+        ts,
+        ts,
+      ]
+    );
+  }
+
+  // Optional immediate deduction of down payment from linked payment source
+  if (input.deduct_down_payment_now && input.down_payment > 0 && input.default_payment_source_id) {
+    if (input.default_payment_source_type === 'debit') {
+      await db.runAsync(
+        `UPDATE debit_accounts SET current_balance = current_balance - ?, updated_at = ? WHERE id = ?;`,
+        [input.down_payment, ts, input.default_payment_source_id]
+      );
+    } else {
+      await db.runAsync(
+        `UPDATE credit_cards SET unbilled_balance = unbilled_balance + ?, updated_at = ? WHERE id = ?;`,
+        [input.down_payment, ts, input.default_payment_source_id]
+      );
+    }
+
+    await db.runAsync(
+      `INSERT INTO transactions (
+        id, title, type, amount, currency_code, exchange_rate, category, date, notes,
+        from_account_type, from_account_id, created_at, updated_at, sync_status
+      ) VALUES (?, ?, 'installment_payment', ?, ?, ?, 'Down Payment', ?, 'Upfront down payment', ?, ?, ?, ?, 'pending');`,
+      [
+        generateUUID(),
+        `${input.title} - Down Payment`,
+        input.down_payment,
+        input.currency_code,
+        rates[input.currency_code] || 1,
+        input.start_date,
+        input.default_payment_source_type,
+        input.default_payment_source_id,
+        ts,
+        ts,
+      ]
+    );
+  }
+
+  return planId;
+}
+
+async function checkAndCompletePlan(planId: string): Promise<void> {
+  const db = await getDatabase();
+  const remaining = await db.getFirstAsync<{ count: number }>(
+    `SELECT COUNT(*) as count
+     FROM installment_schedules
+     WHERE plan_id = ? AND deleted_at IS NULL AND status IN ('upcoming', 'billed_to_statement');`,
+    [planId]
+  );
+  if (!remaining || remaining.count === 0) {
+    await db.runAsync(
+      `UPDATE installment_plans SET status = 'completed', updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+      [nowISO(), planId]
+    );
+  }
+}
+
+export async function payInstallmentSlice(input: {
+  schedule_id: string;
+  payment_source_type?: PaymentSourceType;
+  payment_source_id?: string | null;
+}): Promise<void> {
+  const db = await getDatabase();
+  const ts = nowISO();
+  const rates = await getRateMap();
+
+  const slice = await db.getFirstAsync<InstallmentSchedule>(
+    'SELECT * FROM installment_schedules WHERE id = ?;',
+    [input.schedule_id]
+  );
+  if (!slice || slice.status === 'paid' || slice.status === 'settled_early') return;
+
+  const plan = await db.getFirstAsync<InstallmentPlan>(
+    'SELECT * FROM installment_plans WHERE id = ?;',
+    [slice.plan_id]
+  );
+  if (!plan) return;
+
+  // If this is a credit-card installment slice that hasn't been billed yet, paying or billing it:
+  const sourceType = input.payment_source_type || plan.default_payment_source_type;
+  const sourceId = input.payment_source_id !== undefined ? input.payment_source_id : plan.default_payment_source_id;
+
+  if (sourceId) {
+    if (sourceType === 'debit') {
+      await db.runAsync(
+        `UPDATE debit_accounts SET current_balance = current_balance - ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+        [slice.total_amount, ts, sourceId]
+      );
+    } else if (sourceType === 'credit_card') {
+      await db.runAsync(
+        `UPDATE credit_cards SET unbilled_balance = unbilled_balance + ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+        [slice.total_amount, ts, sourceId]
+      );
+    }
+  }
+
+  // If the slice was previously billed to a credit card statement, also reduce that card's statement balance
+  if (plan.source_type === 'credit_card' && plan.credit_card_id && slice.status === 'billed_to_statement') {
+    await db.runAsync(
+      `UPDATE credit_cards
+       SET current_statement_balance = MAX(0, current_statement_balance - ?), updated_at = ?
+       WHERE id = ?;`,
+      [slice.total_amount, ts, plan.credit_card_id]
+    );
+  }
+
+  const txId = generateUUID();
+  await db.runAsync(
+    `INSERT INTO transactions (
+      id, title, type, amount, currency_code, exchange_rate, category, date, notes,
+      from_account_type, from_account_id, installment_schedule_id,
+      created_at, updated_at, sync_status
+    ) VALUES (?, ?, 'installment_payment', ?, ?, ?, 'Installment', ?, ?, ?, ?, ?, ?, ?, 'pending');`,
+    [
+      txId,
+      `${plan.title} (#${slice.installment_number}/${plan.tenure_months})`,
+      slice.total_amount,
+      plan.currency_code,
+      rates[plan.currency_code] || 1,
+      todayYMD(),
+      `Installment #${slice.installment_number} for ${plan.merchant_or_lender}`,
+      sourceType,
+      sourceId,
+      slice.id,
+      ts,
+      ts,
+    ]
+  );
+
+  await db.runAsync(
+    `UPDATE installment_schedules
+     SET status = 'paid', paid_at = ?, transaction_id = ?, updated_at = ?, sync_status = 'pending'
+     WHERE id = ?;`,
+    [ts, txId, ts, slice.id]
+  );
+
+  await checkAndCompletePlan(plan.id);
+}
+
+/**
+ * Early Settlement Engine for Microfinance, Credit Card, or Standalone installment plans.
+ * Computes payoff amount = remaining principal + remaining interest * (1 - interestRebatePercent/100) + earlyPenaltyFee
+ */
+export async function settleInstallmentPlanEarly(input: {
+  plan_id: string;
+  interest_rebate_percent: number; // e.g. 100% waives all remaining future interest, 50% waives half
+  early_penalty_fee: number;
+  payment_source_type: PaymentSourceType;
+  payment_source_id: string;
+}): Promise<number> {
+  const db = await getDatabase();
+  const ts = nowISO();
+  const rates = await getRateMap();
+
+  const plan = await db.getFirstAsync<InstallmentPlan>(
+    'SELECT * FROM installment_plans WHERE id = ?;',
+    [input.plan_id]
+  );
+  if (!plan) throw new Error('Installment plan not found');
+
+  const unpaidSlices = await db.getAllAsync<InstallmentSchedule>(
+    `SELECT * FROM installment_schedules
+     WHERE plan_id = ? AND deleted_at IS NULL AND status IN ('upcoming', 'billed_to_statement');`,
+    [input.plan_id]
+  );
+
+  if (unpaidSlices.length === 0) return 0;
+
+  const remainingPrincipal = unpaidSlices.reduce((acc, s) => acc + s.principal_amount, 0);
+  const remainingInterest = unpaidSlices.reduce(
+    (acc, s) => acc + s.interest_amount + s.fee_amount,
+    0
+  );
+  const rebateRatio = Math.min(100, Math.max(0, input.interest_rebate_percent)) / 100;
+  const discountedInterest = remainingInterest * (1 - rebateRatio);
+  const finalSettlementAmount = Number(
+    (remainingPrincipal + discountedInterest + input.early_penalty_fee).toFixed(2)
+  );
+
+  if (input.payment_source_type === 'debit') {
+    await db.runAsync(
+      `UPDATE debit_accounts SET current_balance = current_balance - ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+      [finalSettlementAmount, ts, input.payment_source_id]
+    );
+  } else {
+    await db.runAsync(
+      `UPDATE credit_cards SET unbilled_balance = unbilled_balance + ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+      [finalSettlementAmount, ts, input.payment_source_id]
+    );
+  }
+
+  const txId = generateUUID();
+  await db.runAsync(
+    `INSERT INTO transactions (
+      id, title, type, amount, currency_code, exchange_rate, category, date, notes,
+      from_account_type, from_account_id, created_at, updated_at, sync_status
+    ) VALUES (?, ?, 'installment_payment', ?, ?, ?, 'Early Settlement', ?, ?, ?, ?, ?, ?, 'pending');`,
+    [
+      txId,
+      `${plan.title} (Early Settlement)`,
+      finalSettlementAmount,
+      plan.currency_code,
+      rates[plan.currency_code] || 1,
+      todayYMD(),
+      `Settled ${unpaidSlices.length} remaining slices early (${input.interest_rebate_percent}% interest rebate)`,
+      input.payment_source_type,
+      input.payment_source_id,
+      ts,
+      ts,
+    ]
+  );
+
+  for (const s of unpaidSlices) {
+    await db.runAsync(
+      `UPDATE installment_schedules
+       SET status = 'settled_early', paid_at = ?, transaction_id = ?, updated_at = ?, sync_status = 'pending'
+       WHERE id = ?;`,
+      [ts, txId, ts, s.id]
+    );
+  }
+
+  await db.runAsync(
+    `UPDATE installment_plans SET status = 'settled_early', updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+    [ts, plan.id]
+  );
+
+  return finalSettlementAmount;
+}
+
+export async function recordTransaction(input: {
+  title: string;
+  type: 'income' | 'expense' | 'transfer';
+  amount: number;
+  currency_code: string;
+  category: string;
+  date?: string;
+  notes?: string;
+  from_account_type?: PaymentSourceType | null;
+  from_account_id?: string | null;
+  to_account_type?: PaymentSourceType | null;
+  to_account_id?: string | null;
+}): Promise<string> {
+  const db = await getDatabase();
+  const ts = nowISO();
+  const txId = generateUUID();
+  const rates = await getRateMap();
+  const txDate = input.date || todayYMD();
+
+  if (input.type === 'income' && input.to_account_type === 'debit' && input.to_account_id) {
+    await db.runAsync(
+      `UPDATE debit_accounts SET current_balance = current_balance + ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+      [input.amount, ts, input.to_account_id]
+    );
+  } else if (input.type === 'expense') {
+    if (input.from_account_type === 'debit' && input.from_account_id) {
+      await db.runAsync(
+        `UPDATE debit_accounts SET current_balance = current_balance - ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+        [input.amount, ts, input.from_account_id]
+      );
+    } else if (input.from_account_type === 'credit_card' && input.from_account_id) {
+      await db.runAsync(
+        `UPDATE credit_cards SET unbilled_balance = unbilled_balance + ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+        [input.amount, ts, input.from_account_id]
+      );
+    }
+  } else if (input.type === 'transfer') {
+    if (input.from_account_type === 'debit' && input.from_account_id) {
+      await db.runAsync(
+        `UPDATE debit_accounts SET current_balance = current_balance - ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+        [input.amount, ts, input.from_account_id]
+      );
+    }
+    if (input.to_account_type === 'debit' && input.to_account_id) {
+      await db.runAsync(
+        `UPDATE debit_accounts SET current_balance = current_balance + ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+        [input.amount, ts, input.to_account_id]
+      );
+    }
+  }
+
+  await db.runAsync(
+    `INSERT INTO transactions (
+      id, title, type, amount, currency_code, exchange_rate, category, date, notes,
+      from_account_type, from_account_id, to_account_type, to_account_id,
+      created_at, updated_at, sync_status
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending');`,
+    [
+      txId,
+      input.title.trim(),
+      input.type,
+      input.amount,
+      input.currency_code,
+      rates[input.currency_code] || 1,
+      input.category,
+      txDate,
+      input.notes || '',
+      input.from_account_type || null,
+      input.from_account_id || null,
+      input.to_account_type || null,
+      input.to_account_id || null,
+      ts,
+      ts,
+    ]
+  );
+
+  return txId;
+}
+
+export async function getRecentTransactions(limit = 50): Promise<Transaction[]> {
+  const db = await getDatabase();
+  return db.getAllAsync<Transaction>(
+    'SELECT * FROM transactions WHERE deleted_at IS NULL ORDER BY date DESC, created_at DESC LIMIT ?;',
+    [limit]
+  );
+}
+
+export async function getInvestmentsComputed(): Promise<InvestmentComputed[]> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<Investment>(
+    'SELECT * FROM investments WHERE deleted_at IS NULL ORDER BY created_at DESC;'
+  );
+  const plans = await getInstallmentPlansWithSchedules();
+  const planMap: Record<string, InstallmentPlanWithSchedules> = {};
+  for (const p of plans) {
+    planMap[p.id] = p;
+  }
+
+  return rows.map((inv) => {
+    let metadata: InvestmentMetadata = {};
+    try {
+      metadata = JSON.parse(inv.metadata_json || '{}');
+    } catch {
+      metadata = {};
+    }
+
+    const unrealizedPnl = inv.current_valuation - inv.principal_cost;
+    const unrealizedPnlPercent =
+      inv.principal_cost > 0
+        ? Number(((unrealizedPnl / inv.principal_cost) * 100).toFixed(2))
+        : 0;
+
+    const linkedPlanId = metadata.linked_installment_plan_id;
+    const linkedLiability =
+      linkedPlanId && planMap[linkedPlanId] ? planMap[linkedPlanId].remaining_total : 0;
+
+    return {
+      ...inv,
+      metadata,
+      unrealized_pnl: unrealizedPnl,
+      unrealized_pnl_percent: unrealizedPnlPercent,
+      linked_liability_remaining: linkedLiability,
+      net_equity: Math.max(0, inv.current_valuation - linkedLiability),
+    };
+  });
+}
+
+export async function createInvestment(input: {
+  name: string;
+  asset_type: InvestmentAssetType;
+  currency_code: string;
+  principal_cost: number;
+  current_valuation: number;
+  metadata: InvestmentMetadata;
+  deduct_from_debit_account_id?: string | null;
+}): Promise<string> {
+  const db = await getDatabase();
+  const id = generateUUID();
+  const ts = nowISO();
+  const rates = await getRateMap();
+
+  await db.runAsync(
+    `INSERT INTO investments (
+      id, name, asset_type, currency_code, principal_cost, current_valuation, metadata_json,
+      created_at, updated_at, sync_status
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending');`,
+    [
+      id,
+      input.name.trim(),
+      input.asset_type,
+      input.currency_code,
+      input.principal_cost,
+      input.current_valuation,
+      JSON.stringify(input.metadata || {}),
+      ts,
+      ts,
+    ]
+  );
+
+  if (input.deduct_from_debit_account_id && input.principal_cost > 0) {
+    await db.runAsync(
+      `UPDATE debit_accounts SET current_balance = current_balance - ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+      [input.principal_cost, ts, input.deduct_from_debit_account_id]
+    );
+    await db.runAsync(
+      `INSERT INTO transactions (
+        id, title, type, amount, currency_code, exchange_rate, category, date, notes,
+        from_account_type, from_account_id, investment_id, created_at, updated_at, sync_status
+      ) VALUES (?, ?, 'investment_buy', ?, ?, ?, 'Investment Purchase', ?, 'Capital deployment', 'debit', ?, ?, ?, ?, 'pending');`,
+      [
+        generateUUID(),
+        `Buy ${input.name}`,
+        input.principal_cost,
+        input.currency_code,
+        rates[input.currency_code] || 1,
+        todayYMD(),
+        input.deduct_from_debit_account_id,
+        id,
+        ts,
+        ts,
+      ]
+    );
+  }
+
+  return id;
+}
+
+export async function collectInvestmentYield(input: {
+  investment_id: string;
+  amount: number;
+  target_debit_account_id: string;
+}): Promise<void> {
+  const db = await getDatabase();
+  const ts = nowISO();
+  const rates = await getRateMap();
+
+  const inv = await db.getFirstAsync<Investment>(
+    'SELECT * FROM investments WHERE id = ?;',
+    [input.investment_id]
+  );
+  if (!inv) return;
+
+  await db.runAsync(
+    `UPDATE debit_accounts SET current_balance = current_balance + ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+    [input.amount, ts, input.target_debit_account_id]
+  );
+
+  await db.runAsync(
+    `INSERT INTO transactions (
+      id, title, type, amount, currency_code, exchange_rate, category, date, notes,
+      to_account_type, to_account_id, investment_id, created_at, updated_at, sync_status
+    ) VALUES (?, ?, 'investment_yield', ?, ?, ?, 'Investment Yield', ?, 'Periodic return payout', 'debit', ?, ?, ?, ?, 'pending');`,
+    [
+      generateUUID(),
+      `${inv.name} - Yield Payout`,
+      input.amount,
+      inv.currency_code,
+      rates[inv.currency_code] || 1,
+      todayYMD(),
+      input.target_debit_account_id,
+      inv.id,
+      ts,
+      ts,
+    ]
+  );
+}
+
+export async function updateGoldAndMarketPrices(input: {
+  gold_24k_price_base: number;
+  gold_21k_price_base: number;
+}): Promise<void> {
+  const db = await getDatabase();
+  const ts = nowISO();
+
+  await updateAppSetting('gold_24k_price_base', String(input.gold_24k_price_base));
+  await updateAppSetting('gold_21k_price_base', String(input.gold_21k_price_base));
+
+  const goldInvestments = await db.getAllAsync<Investment>(
+    `SELECT * FROM investments WHERE asset_type = 'gold' AND deleted_at IS NULL;`
+  );
+
+  for (const inv of goldInvestments) {
+    let meta: InvestmentMetadata = {};
+    try {
+      meta = JSON.parse(inv.metadata_json || '{}');
+    } catch {
+      meta = {};
+    }
+    const weight = meta.weight_grams || 0;
+    const karat = meta.karat || '24K';
+    const pricePerGram =
+      karat === '21K'
+        ? input.gold_21k_price_base
+        : karat === '18K'
+        ? Number(((input.gold_24k_price_base * 18) / 24).toFixed(2))
+        : input.gold_24k_price_base;
+
+    if (weight > 0) {
+      meta.current_price_per_gram = pricePerGram;
+      const newVal = Number((weight * pricePerGram).toFixed(2));
+      await db.runAsync(
+        `UPDATE investments SET current_valuation = ?, metadata_json = ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+        [newVal, JSON.stringify(meta), ts, inv.id]
+      );
+    }
+  }
+}
+
+export async function updateInvestmentValuation(
+  investmentId: string,
+  newValuation: number,
+  updatedUnitPrice?: number
+): Promise<void> {
+  const db = await getDatabase();
+  const inv = await db.getFirstAsync<Investment>(
+    'SELECT * FROM investments WHERE id = ?;',
+    [investmentId]
+  );
+  if (!inv) return;
+
+  let meta: InvestmentMetadata = {};
+  try {
+    meta = JSON.parse(inv.metadata_json || '{}');
+  } catch {
+    meta = {};
+  }
+  if (updatedUnitPrice !== undefined) {
+    meta.current_unit_price = updatedUnitPrice;
+  }
+
+  await db.runAsync(
+    `UPDATE investments SET current_valuation = ?, metadata_json = ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+    [newValuation, JSON.stringify(meta), nowISO(), investmentId]
+  );
+}
+
+export async function getUpcomingObligations(daysHorizon = 45): Promise<
+  UpcomingObligationItem[]
+> {
+  const rates = await getRateMap();
+  const cards = await getCreditCardsComputed();
+  const plans = await getInstallmentPlansWithSchedules();
+  const investments = await getInvestmentsComputed();
+
+  const items: UpcomingObligationItem[] = [];
+
+  // 1. Unpaid Credit Card Statements
+  for (const card of cards) {
+    if (card.current_statement_balance > 0) {
+      const daysUntil = daysBetweenTodayAnd(card.next_due_date);
+      if (daysUntil <= daysHorizon) {
+        const rate = rates[card.currency_code] || 1;
+        items.push({
+          id: `cc-stmt-${card.id}`,
+          kind: 'cc_statement',
+          title: `${card.name} Statement`,
+          subtitle: `${card.bank_name} •••• ${card.last_four} (Grace Period Due)`,
+          due_date: card.next_due_date,
+          days_until_due: daysUntil,
+          amount: card.current_statement_balance,
+          currency_code: card.currency_code,
+          amount_in_base: card.current_statement_balance * rate,
+          is_inflow: false,
+          source_id: card.id,
+          credit_card_id: card.id,
+        });
+      }
+    }
+  }
+
+  // 2. Upcoming Installment Slices (Microfinance, Standalone, and Upcoming CC slices)
+  for (const plan of plans) {
+    if (plan.status !== 'active') continue;
+    const rate = rates[plan.currency_code] || 1;
+
+    for (const slice of plan.schedules) {
+      if (slice.status !== 'upcoming') continue;
+      const daysUntil = daysBetweenTodayAnd(slice.due_date);
+      if (daysUntil >= -30 && daysUntil <= daysHorizon) {
+        const kind =
+          plan.source_type === 'microfinance'
+            ? 'microfinance_slice'
+            : plan.source_type === 'credit_card'
+            ? 'cc_installment_slice'
+            : 'standalone_slice';
+
+        items.push({
+          id: `slice-${slice.id}`,
+          kind,
+          title: `${plan.title} (${slice.installment_number}/${plan.tenure_months})`,
+          subtitle: `${plan.source_label} • ${plan.merchant_or_lender}`,
+          due_date: slice.due_date,
+          days_until_due: daysUntil,
+          amount: slice.total_amount,
+          currency_code: plan.currency_code,
+          amount_in_base: slice.total_amount * rate,
+          is_inflow: false,
+          source_id: plan.id,
+          schedule_id: slice.id,
+        });
+      }
+    }
+  }
+
+  // 3. Expected Monthly CD Yields
+  for (const inv of investments) {
+    if (inv.asset_type === 'cd_tbill' && inv.metadata.expected_monthly_yield) {
+      const startDay = Number((inv.metadata.start_date || '2026-01-05').split('-')[2] || 5);
+      const nextYieldDate = computeNextDateForDay(startDay);
+      const daysUntil = daysBetweenTodayAnd(nextYieldDate);
+      if (daysUntil <= daysHorizon) {
+        const rate = rates[inv.currency_code] || 1;
+        items.push({
+          id: `cd-yield-${inv.id}`,
+          kind: 'cd_yield',
+          title: `${inv.name} Yield`,
+          subtitle: `${inv.metadata.bank_name || 'Bank CD'} (${inv.metadata.interest_rate_annual}% p.a.)`,
+          due_date: nextYieldDate,
+          days_until_due: daysUntil,
+          amount: inv.metadata.expected_monthly_yield,
+          currency_code: inv.currency_code,
+          amount_in_base: inv.metadata.expected_monthly_yield * rate,
+          is_inflow: true,
+          source_id: inv.id,
+          investment_id: inv.id,
+        });
+      }
+    }
+  }
+
+  return items.sort((a, b) => a.due_date.localeCompare(b.due_date));
+}
+
+export async function getCashflowProjection(monthsCount = 12): Promise<
+  CashflowProjectionMonth[]
+> {
+  const rates = await getRateMap();
+  const recurringIncomes = await getRecurringIncomes();
+  const plans = await getInstallmentPlansWithSchedules();
+
+  const monthlyExpectedIncomeBase = recurringIncomes
+    .filter((inc) => inc.is_active === 1)
+    .reduce((acc, inc) => acc + inc.amount * (rates[inc.currency_code] || 1), 0);
+
+  const today = todayYMD();
+  const projection: CashflowProjectionMonth[] = [];
+
+  for (let i = 0; i < monthsCount; i++) {
+    const monthDate = addMonthsYMD(today, i, 1);
+    const monthKey = monthDate.slice(0, 7);
+
+    let ccInst = 0;
+    let mfInst = 0;
+    let standaloneInst = 0;
+
+    for (const plan of plans) {
+      if (plan.status !== 'active') continue;
+      const rate = rates[plan.currency_code] || 1;
+      for (const slice of plan.schedules) {
+        if (slice.status === 'paid' || slice.status === 'settled_early') continue;
+        if (slice.due_date.slice(0, 7) === monthKey) {
+          const valBase = slice.total_amount * rate;
+          if (plan.source_type === 'credit_card') ccInst += valBase;
+          else if (plan.source_type === 'microfinance') mfInst += valBase;
+          else standaloneInst += valBase;
+        }
+      }
+    }
+
+    const totalInst = ccInst + mfInst + standaloneInst;
+    projection.push({
+      month_key: monthKey,
+      label: formatMonthShort(monthKey),
+      expected_income_base: monthlyExpectedIncomeBase,
+      cc_installments_base: ccInst,
+      microfinance_installments_base: mfInst,
+      standalone_installments_base: standaloneInst,
+      total_installments_base: totalInst,
+      projected_free_cashflow_base: monthlyExpectedIncomeBase - totalInst,
+    });
+  }
+
+  return projection;
+}
+
+export async function getDashboardMetrics(): Promise<DashboardMetrics> {
+  const db = await getDatabase();
+  const settings = await getAppSettings();
+  const rates = await getRateMap();
+  const debitAccounts = await getDebitAccounts();
+  const creditCards = await getCreditCardsComputed();
+  const plans = await getInstallmentPlansWithSchedules();
+  const investments = await getInvestmentsComputed();
+  const recurringIncomes = await getRecurringIncomes();
+
+  const totalLiquidCashBase = debitAccounts.reduce(
+    (acc, a) => acc + a.current_balance * (rates[a.currency_code] || 1),
+    0
+  );
+
+  const totalInvestmentsGrossBase = investments.reduce(
+    (acc, inv) => acc + inv.current_valuation * (rates[inv.currency_code] || 1),
+    0
+  );
+
+  const totalAssetsBase = totalLiquidCashBase + totalInvestmentsGrossBase;
+
+  // Liabilities breakdown
+  // 1. Credit card current statement + unbilled regular spends + upcoming card-linked installment principal
+  const totalCcDebtBase = creditCards.reduce(
+    (acc, c) => acc + c.total_utilized * (rates[c.currency_code] || 1),
+    0
+  );
+
+  // 2. Microfinance remaining total
+  const totalMicrofinanceDebtBase = plans
+    .filter((p) => p.status === 'active' && p.source_type === 'microfinance')
+    .reduce((acc, p) => acc + p.remaining_total * (rates[p.currency_code] || 1), 0);
+
+  // 3. Standalone installments remaining total
+  const totalStandaloneDebtBase = plans
+    .filter((p) => p.status === 'active' && p.source_type === 'standalone')
+    .reduce((acc, p) => acc + p.remaining_total * (rates[p.currency_code] || 1), 0);
+
+  const totalLiabilitiesBase =
+    totalCcDebtBase + totalMicrofinanceDebtBase + totalStandaloneDebtBase;
+
+  const netWorthBase = totalAssetsBase - totalLiabilitiesBase;
+
+  // Monthly Cashflow, DTI & Safe-to-Spend
+  const monthlyExpectedIncomeBase = recurringIncomes
+    .filter((inc) => inc.is_active === 1)
+    .reduce((acc, inc) => acc + inc.amount * (rates[inc.currency_code] || 1), 0);
+
+  const monthKey = currentMonthKey();
+
+  // Obligations due this month:
+  // Unpaid CC statements + this month's unpaid microfinance & standalone slices
+  const unpaidCcStatementsBase = creditCards.reduce(
+    (acc, c) => acc + c.current_statement_balance * (rates[c.currency_code] || 1),
+    0
+  );
+
+  let thisMonthMfAndLoanUnpaidBase = 0;
+  let thisMonthAllObligationsPaidBase = 0;
+
+  for (const plan of plans) {
+    const rate = rates[plan.currency_code] || 1;
+    for (const s of plan.schedules) {
+      if (s.due_date.slice(0, 7) === monthKey) {
+        if (s.status === 'paid' || s.status === 'settled_early') {
+          thisMonthAllObligationsPaidBase += s.total_amount * rate;
+        } else if (plan.source_type !== 'credit_card') {
+          thisMonthMfAndLoanUnpaidBase += s.total_amount * rate;
+        }
+      }
+    }
+  }
+
+  const monthlyObligationsDueBase =
+    unpaidCcStatementsBase + thisMonthMfAndLoanUnpaidBase;
+
+  // Daily expenses logged this month
+  const expenseRows = await db.getAllAsync<{
+    amount: number;
+    currency_code: string;
+  }>(
+    `SELECT amount, currency_code
+     FROM transactions
+     WHERE deleted_at IS NULL
+       AND type = 'expense'
+       AND substr(date, 1, 7) = ?;`,
+    [monthKey]
+  );
+
+  const monthlyDailyExpensesBase = expenseRows.reduce(
+    (acc, r) => acc + r.amount * (rates[r.currency_code] || 1),
+    0
+  );
+
+  const totalMonthlyDebtCommitment =
+    monthlyObligationsDueBase + thisMonthAllObligationsPaidBase;
+
+  const dtiRatioPercent =
+    monthlyExpectedIncomeBase > 0
+      ? Math.min(
+          100,
+          Math.round((totalMonthlyDebtCommitment / monthlyExpectedIncomeBase) * 100)
+        )
+      : 0;
+
+  const safeToSpendBase =
+    monthlyExpectedIncomeBase -
+    totalMonthlyDebtCommitment -
+    monthlyDailyExpensesBase;
+
+  return {
+    base_currency: settings.base_currency,
+    total_liquid_cash_base: totalLiquidCashBase,
+    total_investments_gross_base: totalInvestmentsGrossBase,
+    total_assets_base: totalAssetsBase,
+    total_cc_debt_base: totalCcDebtBase,
+    total_microfinance_debt_base: totalMicrofinanceDebtBase,
+    total_standalone_debt_base: totalStandaloneDebtBase,
+    total_liabilities_base: totalLiabilitiesBase,
+    net_worth_base: netWorthBase,
+    monthly_expected_income_base: monthlyExpectedIncomeBase,
+    monthly_obligations_due_base: monthlyObligationsDueBase,
+    monthly_paid_obligations_base: thisMonthAllObligationsPaidBase,
+    monthly_daily_expenses_base: monthlyDailyExpensesBase,
+    safe_to_spend_base: safeToSpendBase,
+    dti_ratio_percent: dtiRatioPercent,
+  };
+}

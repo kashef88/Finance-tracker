@@ -1,22 +1,23 @@
 import { useFonts } from 'expo-font';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect } from 'react';
+import { StatusBar } from 'expo-status-bar';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Platform, Pressable, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import 'react-native-reanimated';
 
-import { useColorScheme } from '@/components/useColorScheme';
+import { FinanceProvider, useFinance } from '@/src/context/FinanceContext';
+import { Palette, radius, space, type, usePalette, useThemedStyles } from '@/src/ui/theme';
+import { Button } from '@/src/ui/kit';
+import { AppearanceProvider } from '@/src/ui/appearance';
 
-export {
-  // Catch any errors thrown by the Layout component.
-  ErrorBoundary,
-} from 'expo-router';
+export { ErrorBoundary } from 'expo-router';
 
 export const unstable_settings = {
-  // Ensure that reloading on `/modal` keeps a back button present.
   anchor: '(tabs)',
 };
 
-// Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
@@ -24,7 +25,6 @@ export default function RootLayout() {
     SpaceMono: require('../assets/fonts/SpaceMono-Regular.ttf'),
   });
 
-  // Expo Router uses Error Boundaries to catch errors in the navigation tree.
   useEffect(() => {
     if (error) throw error;
   }, [error]);
@@ -39,18 +39,169 @@ export default function RootLayout() {
     return null;
   }
 
-  return <RootLayoutNav />;
+  return (
+    <AppearanceProvider>
+      <FinanceProvider>
+        <RootLayoutNav />
+      </FinanceProvider>
+    </AppearanceProvider>
+  );
 }
 
 function RootLayoutNav() {
-  const colorScheme = useColorScheme();
+  const c = usePalette();
+  const s = useThemedStyles(styles);
+  const { isLoading, loadError, isLocked, unlockApp, refreshAll } = useFinance();
+  const [unlocking, setUnlocking] = useState(false);
+  const [unlockFailed, setUnlockFailed] = useState(false);
+
+  // Single-page web output never renders +html.tsx, so theme the browser's own
+  // surfaces (page ground, scrollbars, selection) from the palette at runtime.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    let tag = document.getElementById('passbook-surfaces') as HTMLStyleElement | null;
+    if (!tag) {
+      tag = document.createElement('style');
+      tag.id = 'passbook-surfaces';
+      document.head.appendChild(tag);
+    }
+    tag.textContent = `
+      :root { color-scheme: ${c.scheme}; }
+      html, body { background-color: ${c.bg}; color: ${c.ink}; }
+      * { scrollbar-color: ${c.border} transparent; scrollbar-width: thin; }
+      ::selection { background: ${c.tintSoft}; color: ${c.ink}; }
+      input, textarea { caret-color: ${c.tint}; }
+      :focus-visible { outline: 2px solid ${c.tint}; outline-offset: 2px; }
+    `;
+  }, [c]);
+
+  const base = c.scheme === 'dark' ? DarkTheme : DefaultTheme;
+  const navTheme = {
+    ...base,
+    colors: {
+      ...base.colors,
+      primary: c.tint,
+      background: c.bg,
+      card: c.bg,
+      text: c.ink,
+      border: c.separator,
+      notification: c.due,
+    },
+  };
+
+  if (isLoading) {
+    return (
+      <View style={s.center}>
+        <StatusBar style={c.scheme === 'dark' ? 'light' : 'dark'} />
+        <ActivityIndicator size="large" color={c.tint} />
+        <Text style={s.loading}>Opening your money…</Text>
+      </View>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <View style={s.center}>
+        <StatusBar style={c.scheme === 'dark' ? 'light' : 'dark'} />
+        <View style={s.lockBox}>
+          <View style={s.lockBadge}>
+            <Ionicons name="alert-circle" size={30} color={c.due} />
+          </View>
+          <Text style={s.lockTitle}>Can’t open your data</Text>
+          <Text style={s.lockBody}>{loadError}</Text>
+          <Button label="Try again" icon="refresh" onPress={refreshAll} size="lg" full />
+        </View>
+      </View>
+    );
+  }
+
+  if (isLocked) {
+    const onUnlock = async () => {
+      setUnlocking(true);
+      setUnlockFailed(false);
+      const ok = await unlockApp();
+      setUnlocking(false);
+      if (!ok) setUnlockFailed(true);
+    };
+    return (
+      <View style={s.center}>
+        <StatusBar style={c.scheme === 'dark' ? 'light' : 'dark'} />
+        <View style={s.lockBox}>
+          <View style={s.lockBadge}>
+            <Ionicons name="lock-closed" size={30} color={c.tint} />
+          </View>
+          <Text style={s.lockTitle}>Passbook is locked</Text>
+          <Text style={s.lockBody}>Unlock to see your balances, bills and plans.</Text>
+          {unlockFailed ? (
+            <Text style={s.lockError}>That didn’t work. Try again or use your device passcode.</Text>
+          ) : null}
+          <Button label="Unlock" icon="scan-outline" onPress={onUnlock} loading={unlocking} size="lg" full />
+        </View>
+      </View>
+    );
+  }
 
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <Stack>
+    <ThemeProvider value={navTheme}>
+      <StatusBar style={c.scheme === 'dark' ? 'light' : 'dark'} />
+      <Stack
+        screenOptions={{
+          headerStyle: { backgroundColor: c.bg },
+          headerTintColor: c.tint,
+          headerTitleStyle: { color: c.ink, fontWeight: '600' },
+          headerShadowVisible: false,
+          contentStyle: { backgroundColor: c.bg },
+        }}
+      >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
+        <Stack.Screen
+          name="modal"
+          options={({ navigation }) => ({
+            presentation: 'modal',
+            title: 'New entry',
+            headerLeft: () =>
+              Platform.OS === 'ios' ? (
+                <Pressable onPress={() => navigation.goBack()} accessibilityRole="button" hitSlop={10}>
+                  <Text style={{ ...type.body, color: c.tint }}>Cancel</Text>
+                </Pressable>
+              ) : (
+                <Pressable
+                  onPress={() => navigation.goBack()}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close"
+                  hitSlop={10}
+                  style={{ marginRight: space.md, marginLeft: Platform.OS === 'web' ? space.md : 0 }}
+                >
+                  <Ionicons name="close" size={24} color={c.ink} />
+                </Pressable>
+              ),
+          })}
+        />
       </Stack>
     </ThemeProvider>
   );
 }
+
+const styles = (c: Palette) => ({
+  center: {
+    flex: 1,
+    backgroundColor: c.bg,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    padding: space.xl,
+  },
+  loading: { ...type.callout, color: c.ink2, marginTop: space.sm },
+  lockBox: { width: '100%' as const, maxWidth: 380, alignItems: 'center' as const, gap: space.sm },
+  lockBadge: {
+    width: 68,
+    height: 68,
+    borderRadius: radius.xl,
+    backgroundColor: c.tintSoft,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    marginBottom: space.xs,
+  },
+  lockTitle: { ...type.title2, color: c.ink },
+  lockBody: { ...type.body, color: c.ink2, textAlign: 'center' as const, marginBottom: space.md },
+  lockError: { ...type.subhead, color: c.due, textAlign: 'center' as const, marginBottom: space.xs },
+});

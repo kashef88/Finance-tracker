@@ -1,0 +1,1110 @@
+import React, { useMemo, useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  Switch,
+  Text,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFinance } from '@/src/context/FinanceContext';
+import {
+  createInstallmentPlan,
+  createMicrofinanceProvider,
+  payInstallmentSlice,
+  settleInstallmentPlanEarly,
+} from '@/src/services/financeService';
+import {
+  InstallmentPlanWithSchedules,
+  InstallmentSchedule,
+  InstallmentSourceType,
+  PaymentSourceType,
+} from '@/src/types/finance';
+import { formatCurrency, formatDateShort, formatMonthShort, todayYMD } from '@/src/utils/format';
+import {
+  Button,
+  Card,
+  ChipRow,
+  ChoiceChips,
+  Divider,
+  EmptyState,
+  Field,
+  Grid,
+  IconButton,
+  KindTile,
+  Meter,
+  NoteBadge,
+  NoteHero,
+  NoteStat,
+  Pill,
+  Screen,
+  Section,
+  Stat,
+} from '@/src/ui/kit';
+import {
+  MoneyKind,
+  Palette,
+  kindColors,
+  noteArt,
+  radius,
+  space,
+  tabular,
+  type,
+  usePalette,
+  useThemedStyles,
+} from '@/src/ui/theme';
+import { useLayout } from '@/src/ui/layout';
+import { confirmAction, notify } from '@/src/ui/dialog';
+
+type IconName = React.ComponentProps<typeof Ionicons>['name'];
+type Filter = 'all' | InstallmentSourceType;
+
+const SOURCE_META: Record<InstallmentSourceType, { kind: MoneyKind; label: string; icon: IconName }> = {
+  credit_card: { kind: 'card', label: 'Card plan', icon: 'card' },
+  microfinance: { kind: 'payLater', label: 'Pay-later', icon: 'bag-handle' },
+  standalone: { kind: 'loan', label: 'Loan', icon: 'car' },
+};
+
+/** "CC: CIB Visa" -> "Card plan · CIB Visa" */
+function sourcePillLabel(plan: InstallmentPlanWithSchedules): string {
+  const meta = SOURCE_META[plan.source_type];
+  const name = plan.source_label.replace(/^(CC|BNPL):\s*/i, '');
+  if (plan.source_type === 'standalone' || name === plan.source_label) return meta.label;
+  return `${meta.label} · ${name}`;
+}
+
+const isUnpaid = (s: InstallmentSchedule) => s.status === 'upcoming' || s.status === 'billed_to_statement';
+// Slices billed to a card statement are paid through the card bill, so they are not "next" here.
+const isOpenSlice = (s: InstallmentSchedule) => s.status === 'upcoming';
+const isActive = (p: InstallmentPlanWithSchedules) => p.status === 'active' && p.remaining_count > 0;
+
+export default function InstallmentsAndMicrofinanceScreen() {
+  const c = usePalette();
+  const s = useThemedStyles(styles);
+  const {
+    installmentPlans,
+    microfinanceProviders,
+    creditCards,
+    debitAccounts,
+    currencies,
+    settings,
+    refreshAll,
+  } = useFinance();
+
+  const base = settings.base_currency;
+  const [filterType, setFilterType] = useState<Filter>('all');
+  // Keep only the id so the open sheet always shows fresh data after a refresh.
+  const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
+  const [showAddPlan, setShowAddPlan] = useState(false);
+  const [showAddProvider, setShowAddProvider] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  // Early payoff calculator
+  const [rebatePercent, setRebatePercent] = useState('100');
+  const [penaltyFee, setPenaltyFee] = useState('0');
+  const [settlementAccountId, setSettlementAccountId] = useState('');
+
+  // New pay-later service form
+  const [provName, setProvName] = useState('');
+  const [provLimit, setProvLimit] = useState('');
+
+  // New plan form
+  const [planTitle, setPlanTitle] = useState('');
+  const [planMerchant, setPlanMerchant] = useState('');
+  const [planSourceType, setPlanSourceType] = useState<InstallmentSourceType>('microfinance');
+  const [planCardId, setPlanCardId] = useState('');
+  const [planProviderId, setPlanProviderId] = useState('');
+  const [planPrice, setPlanPrice] = useState('');
+  const [planDownPayment, setPlanDownPayment] = useState('0');
+  const [planAdminFee, setPlanAdminFee] = useState('0');
+  const [planTotalInterest, setPlanTotalInterest] = useState('0');
+  const [planCashback, setPlanCashback] = useState('0');
+  const [planTenure, setPlanTenure] = useState('12');
+  const [planDueDay, setPlanDueDay] = useState('10');
+  const [planPaySourceType, setPlanPaySourceType] = useState<PaymentSourceType>('debit');
+  const [planPaySourceId, setPlanPaySourceId] = useState('');
+  const [deductDownNow, setDeductDownNow] = useState(true);
+
+  // Lists load after first render, so fall back to the first option when nothing is picked yet.
+  const effCardId = planCardId || creditCards[0]?.id || '';
+  const effProviderId = planProviderId || microfinanceProviders[0]?.id || '';
+  const effPaySourceId =
+    planPaySourceId ||
+    (planPaySourceType === 'debit' ? debitAccounts[0]?.id : creditCards[0]?.id) ||
+    '';
+
+  const selectedPlan = selectedPlanId
+    ? installmentPlans.find((p) => p.id === selectedPlanId) ?? null
+    : null;
+
+  const rateOf = (code: string) =>
+    code === base ? 1 : currencies.find((x) => x.code === code)?.exchange_rate_to_base || 1;
+
+  /* ---------------- headline figures ---------------- */
+  const summary = useMemo(() => {
+    const active = installmentPlans.filter(isActive);
+    const monthly = active.reduce((sum, p) => sum + p.monthly_installment * rateOf(p.currency_code), 0);
+    const left = active.reduce((sum, p) => sum + p.remaining_total * rateOf(p.currency_code), 0);
+    let soonest: { plan: InstallmentPlanWithSchedules; last: string } | null = null;
+    let nextDue: string | null = null;
+    for (const p of active) {
+      const unpaid = p.schedules.filter(isUnpaid);
+      const last = unpaid[unpaid.length - 1]?.due_date;
+      const next = p.schedules.find(isOpenSlice)?.due_date;
+      if (last && (!soonest || last < soonest.last)) soonest = { plan: p, last };
+      if (next && (!nextDue || next < nextDue)) nextDue = next;
+    }
+    return { active, monthly, left, soonest, nextDue };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [installmentPlans, currencies, base]);
+
+  const counts = useMemo(() => {
+    const n = { all: installmentPlans.length, microfinance: 0, credit_card: 0, standalone: 0 };
+    for (const p of installmentPlans) n[p.source_type] += 1;
+    return n;
+  }, [installmentPlans]);
+
+  const filteredPlans = useMemo(
+    () =>
+      installmentPlans
+        .filter((p) => (filterType === 'all' ? true : p.source_type === filterType))
+        // Plans still running first, finished ones after.
+        .sort((a, b) => Number(isActive(b)) - Number(isActive(a))),
+    [installmentPlans, filterType]
+  );
+  const maxTenure = Math.max(1, ...installmentPlans.map((p) => p.tenure_months));
+
+  /* ---------------- actions ---------------- */
+  const openPlanDetails = (plan: InstallmentPlanWithSchedules) => {
+    setSelectedPlanId(plan.id);
+    setRebatePercent(plan.source_type === 'credit_card' ? '100' : '75');
+    setPenaltyFee('0');
+    // Early payoff always comes out of a bank or cash account; only reuse the plan's
+    // default source when it is one (a card id here would be sent as a debit account).
+    setSettlementAccountId(
+      plan.default_payment_source_type === 'debit' && plan.default_payment_source_id
+        ? plan.default_payment_source_id
+        : debitAccounts[0]?.id || ''
+    );
+  };
+
+  const handleCreateProvider = async () => {
+    if (!provName.trim() || !(Number(provLimit) > 0)) {
+      notify('A couple of details missing', 'Enter the service name and your total spending limit.');
+      return;
+    }
+    setBusy('provider');
+    try {
+      await createMicrofinanceProvider({
+        name: provName.trim(),
+        total_limit: Number(provLimit) || 0,
+        currency_code: base,
+        default_payment_account_type: 'debit',
+        default_payment_account_id: debitAccounts[0]?.id || null,
+      });
+      setProvName('');
+      setProvLimit('');
+      setShowAddProvider(false);
+      await refreshAll();
+    } catch (e: any) {
+      notify('Could not save that', e?.message || 'Please try again.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleCreatePlan = async () => {
+    if (!planTitle.trim() || !(Number(planPrice) > 0)) {
+      notify('A couple of details missing', 'Enter what you bought and the total price.');
+      return;
+    }
+    if ((Number(planDownPayment) || 0) > Number(planPrice)) {
+      notify('Check the upfront payment', 'What you paid upfront can’t be more than the total price.');
+      return;
+    }
+    setBusy('plan');
+    try {
+      await createInstallmentPlan({
+        title: planTitle.trim(),
+        merchant_or_lender: planMerchant.trim() || 'Store',
+        source_type: planSourceType,
+        credit_card_id: planSourceType === 'credit_card' ? effCardId || null : null,
+        microfinance_provider_id: planSourceType === 'microfinance' ? effProviderId || null : null,
+        currency_code: base,
+        purchase_price: Number(planPrice) || 0,
+        down_payment: Number(planDownPayment) || 0,
+        admin_fees: Number(planAdminFee) || 0,
+        total_interest: Number(planTotalInterest) || 0,
+        cashback_discount: Number(planCashback) || 0,
+        tenure_months: Math.max(1, Number(planTenure) || 12),
+        start_date: todayYMD(),
+        day_of_month_due: Math.min(28, Math.max(1, Number(planDueDay) || 10)),
+        default_payment_source_type: planPaySourceType,
+        default_payment_source_id: effPaySourceId || null,
+        deduct_down_payment_now: deductDownNow,
+      });
+      setPlanTitle('');
+      setPlanMerchant('');
+      setPlanPrice('');
+      setPlanDownPayment('0');
+      setPlanAdminFee('0');
+      setPlanTotalInterest('0');
+      setPlanCashback('0');
+      setShowAddPlan(false);
+      await refreshAll();
+    } catch (e: any) {
+      notify('Could not save that', e?.message || 'Please try again.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handlePaySingleSlice = async (plan: InstallmentPlanWithSchedules, slice: InstallmentSchedule) => {
+    const ok = await confirmAction(
+      'Mark as paid?',
+      `Month ${slice.installment_number} of ${plan.title}: ${formatCurrency(slice.total_amount, plan.currency_code)}.`,
+      'Mark paid'
+    );
+    if (!ok) return;
+    setBusy(slice.id);
+    try {
+      await payInstallmentSlice({ schedule_id: slice.id });
+      await refreshAll();
+    } catch (e: any) {
+      notify('Could not save that', e?.message || 'Please try again.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /* ---------------- early payoff preview ---------------- */
+  const computedEarlyPayoff = (() => {
+    if (!selectedPlan) return 0;
+    const rebateRatio = Math.min(100, Math.max(0, Number(rebatePercent) || 0)) / 100;
+    const discountedExtra = selectedPlan.remaining_interest * (1 - rebateRatio);
+    return Number(
+      (selectedPlan.remaining_principal + discountedExtra + (Number(penaltyFee) || 0)).toFixed(2)
+    );
+  })();
+  const moneySaved = selectedPlan ? Math.max(0, selectedPlan.remaining_total - computedEarlyPayoff) : 0;
+
+  const handleEarlySettlement = async () => {
+    if (!selectedPlan) return;
+    const payAccount = settlementAccountId || debitAccounts[0]?.id;
+    const account = debitAccounts.find((a) => a.id === payAccount);
+    if (!payAccount || !account) {
+      notify('Choose an account', 'Pick the bank or cash account to pay from.');
+      return;
+    }
+    const ok = await confirmAction(
+      'Pay off this plan?',
+      `${formatCurrency(computedEarlyPayoff, selectedPlan.currency_code)} comes out of ${account.name} and closes ${selectedPlan.title}.`,
+      'Pay off'
+    );
+    if (!ok) return;
+    setBusy('settle');
+    try {
+      await settleInstallmentPlanEarly({
+        plan_id: selectedPlan.id,
+        interest_rebate_percent: Number(rebatePercent) || 0,
+        early_penalty_fee: Number(penaltyFee) || 0,
+        payment_source_type: 'debit',
+        payment_source_id: payAccount,
+      });
+      setSelectedPlanId(null);
+      await refreshAll();
+    } catch (e: any) {
+      notify('Could not save that', e?.message || 'Please try again.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const changeSourceType = (t: InstallmentSourceType) => {
+    setPlanSourceType(t);
+    // Paying by card is only offered for pay-later plans; fall back to the bank account otherwise.
+    if (t !== 'microfinance' && planPaySourceType === 'credit_card') {
+      setPlanPaySourceType('debit');
+      setPlanPaySourceId(debitAccounts[0]?.id || '');
+    }
+  };
+
+  /* ---------------- render ---------------- */
+  return (
+    <>
+      <Screen onRefresh={refreshAll}>
+        <NoteHero
+          bg={noteArt.payLater}
+          label="Paid each month for plans"
+          value={formatCurrency(summary.monthly, base)}
+          badge={
+            summary.nextDue ? (
+              <NoteBadge
+                icon={summary.nextDue < todayYMD() ? 'alert-circle' : 'calendar-outline'}
+                label={
+                  summary.nextDue < todayYMD()
+                    ? `Overdue since ${formatDateShort(summary.nextDue)}`
+                    : `Next due ${formatDateShort(summary.nextDue)}`
+                }
+              />
+            ) : undefined
+          }
+        >
+          <NoteStat label="Left to pay" value={formatCurrency(summary.left, base, true)} />
+          <NoteStat label="Active plans" value={String(summary.active.length)} />
+          <NoteStat
+            label="Next to finish"
+            value={summary.soonest ? formatMonthShort(summary.soonest.last.slice(0, 7)) : '—'}
+          />
+        </NoteHero>
+
+        <Section
+          title="Pay-later limits"
+          detail="ValU, Sympl, Souhoola, Contact and others"
+          action={
+            <Button
+              size="sm"
+              variant="secondary"
+              icon="add"
+              label="Add"
+              accessibilityLabel="Add pay-later service"
+              onPress={() => setShowAddProvider(true)}
+            />
+          }
+        >
+          {microfinanceProviders.length === 0 ? (
+            <Card>
+              <EmptyState
+                icon="bag-handle-outline"
+                title="No pay-later services yet"
+                body="Add ValU, Sympl or another service to track how much of your limit is left."
+              />
+            </Card>
+          ) : (
+            <Card padded={false}>
+              {microfinanceProviders.map((prov, i) => {
+                const used = prov.total_limit > 0 ? prov.utilized_principal / prov.total_limit : 0;
+                return (
+                  <View key={prov.id} style={[s.provRow, i > 0 && s.provRule]}>
+                    <View style={s.provHead}>
+                      <KindTile kind="payLater" icon="bag-handle" size={36} />
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={s.provName} numberOfLines={1}>
+                          {prov.name}
+                        </Text>
+                        <Text style={s.meta} numberOfLines={1}>
+                          {prov.active_plans_count > 0
+                            ? `${prov.active_plans_count} active · used ${formatCurrency(prov.utilized_principal, prov.currency_code, true)}`
+                            : 'Not in use'}
+                        </Text>
+                      </View>
+                      <View style={{ alignItems: 'flex-end', flexShrink: 0 }}>
+                        <Text style={s.provValueSm} numberOfLines={1}>
+                          {formatCurrency(prov.available_limit, prov.currency_code)}
+                        </Text>
+                        <Text style={s.meta}>
+                          free of {formatCurrency(prov.total_limit, prov.currency_code, true)}
+                        </Text>
+                      </View>
+                    </View>
+                    <Meter value={used} color={c.payLater} height={6} />
+                  </View>
+                );
+              })}
+            </Card>
+          )}
+        </Section>
+
+        <Section
+          title="Monthly plans"
+          detail="Bar length shows how long each plan runs"
+          action={
+            <Button
+              size="sm"
+              icon="add"
+              label="Add plan"
+              onPress={() => setShowAddPlan(true)}
+            />
+          }
+        >
+          <ChipRow<Filter>
+            value={filterType}
+            onChange={setFilterType}
+            options={[
+              { value: 'all', label: 'All', count: counts.all },
+              { value: 'microfinance', label: 'Pay-later', count: counts.microfinance },
+              { value: 'credit_card', label: 'Card plans', count: counts.credit_card },
+              { value: 'standalone', label: 'Loans', count: counts.standalone },
+            ]}
+          />
+
+          {filteredPlans.length === 0 ? (
+            <Card>
+              <EmptyState
+                icon="calendar-clear-outline"
+                title={filterType === 'all' ? 'No monthly plans yet' : 'Nothing here'}
+                body={
+                  filterType === 'all'
+                    ? 'Add something you’re paying off monthly to see its schedule and payoff options.'
+                    : 'No plans of this kind. Try another filter.'
+                }
+                action={
+                  filterType === 'all' ? (
+                    <Button icon="add" label="Add plan" onPress={() => setShowAddPlan(true)} />
+                  ) : undefined
+                }
+              />
+            </Card>
+          ) : (
+            <Grid min={340}>
+              {filteredPlans.map((plan) => (
+                <PlanCard key={plan.id} plan={plan} maxTenure={maxTenure} onPress={() => openPlanDetails(plan)} />
+              ))}
+            </Grid>
+          )}
+        </Section>
+      </Screen>
+
+      {/* Schedule and early payoff */}
+      <Sheet
+        visible={!!selectedPlan}
+        onClose={() => setSelectedPlanId(null)}
+        title={selectedPlan?.title ?? ''}
+        subtitle={
+          selectedPlan
+            ? `${selectedPlan.merchant_or_lender} · ${selectedPlan.paid_count} of ${selectedPlan.tenure_months} months paid`
+            : undefined
+        }
+      >
+        {selectedPlan ? (
+          <>
+            <Card>
+              <View style={s.statWrap}>
+                <Stat
+                  label="Each month"
+                  value={formatCurrency(selectedPlan.monthly_installment, selectedPlan.currency_code)}
+                />
+                <Stat
+                  label="Left to pay"
+                  value={formatCurrency(selectedPlan.remaining_total, selectedPlan.currency_code)}
+                />
+              </View>
+              <View style={{ marginTop: space.sm }}>
+                <Meter
+                  value={selectedPlan.tenure_months ? selectedPlan.paid_count / selectedPlan.tenure_months : 0}
+                  color={kindColors(c, SOURCE_META[selectedPlan.source_type].kind).fg}
+                />
+              </View>
+            </Card>
+
+            {isActive(selectedPlan) ? (
+              <View style={{ gap: space.sm }}>
+                <Text style={s.sheetHeading}>Pay off early</Text>
+                <Card>
+                  <Text style={s.body}>
+                    Paying monthly, you have{' '}
+                    <Text style={s.bodyStrong}>
+                      {formatCurrency(selectedPlan.remaining_total, selectedPlan.currency_code)}
+                    </Text>{' '}
+                    left, including{' '}
+                    {formatCurrency(selectedPlan.remaining_interest, selectedPlan.currency_code)} in
+                    interest and fees.
+                  </Text>
+                  <View style={{ marginTop: space.md }}>
+                    <Pairs min={130}>
+                      <Field
+                        label="Interest waived (%)"
+                        keyboardType="numeric"
+                        value={rebatePercent}
+                        onChangeText={setRebatePercent}
+                        inputStyle={tabular}
+                      />
+                      <Field
+                        label="Early closing fee"
+                        keyboardType="numeric"
+                        value={penaltyFee}
+                        onChangeText={setPenaltyFee}
+                        inputStyle={tabular}
+                      />
+                    </Pairs>
+                  </View>
+                  {debitAccounts.length > 0 ? (
+                    <View style={{ marginTop: space.md, gap: 6 }}>
+                      <Text style={s.fieldLabel}>Pay from</Text>
+                      <ChoiceChips
+                        value={settlementAccountId || debitAccounts[0]?.id}
+                        onChange={setSettlementAccountId}
+                        options={debitAccounts.map((a) => ({
+                          value: a.id,
+                          label: a.name,
+                          sub: formatCurrency(a.current_balance, a.currency_code, true),
+                        }))}
+                      />
+                    </View>
+                  ) : (
+                    <Text style={[s.meta, { marginTop: space.md, color: c.due }]}>
+                      Add a bank or cash account to pay off early.
+                    </Text>
+                  )}
+                  <View style={{ marginTop: space.md }}>
+                    <Divider />
+                  </View>
+                  <View style={s.payoffRow}>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={s.meta}>One payment of</Text>
+                      <Text style={s.payoffValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+                        {formatCurrency(computedEarlyPayoff, selectedPlan.currency_code)}
+                      </Text>
+                      {moneySaved > 0 ? (
+                        <Text style={[s.meta, { color: c.income, fontWeight: '600' }]}>
+                          You save {formatCurrency(moneySaved, selectedPlan.currency_code)}
+                        </Text>
+                      ) : null}
+                    </View>
+                    <Button
+                      label="Pay off"
+                      icon="checkmark-done"
+                      loading={busy === 'settle'}
+                      disabled={debitAccounts.length === 0}
+                      onPress={handleEarlySettlement}
+                    />
+                  </View>
+                </Card>
+              </View>
+            ) : null}
+
+            <View style={{ gap: space.sm }}>
+              <Text style={s.sheetHeading}>Schedule</Text>
+              <Card padded={false}>
+                {selectedPlan.schedules.map((slice, i) => {
+                  const paid = slice.status === 'paid' || slice.status === 'settled_early';
+                  const billed = slice.status === 'billed_to_statement';
+                  const isNext = slice.id === selectedPlan.schedules.find(isUnpaid)?.id;
+                  return (
+                    <View key={slice.id} style={[s.slice, i > 0 && s.sliceRule]}>
+                      <View style={[s.sliceDot, paid ? { backgroundColor: c.incomeSoft } : { backgroundColor: c.well }]}>
+                        {paid ? (
+                          <Ionicons name="checkmark" size={16} color={c.income} />
+                        ) : (
+                          <Text style={s.sliceNum}>{slice.installment_number}</Text>
+                        )}
+                      </View>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={s.sliceTitle} numberOfLines={1}>
+                          {formatDateShort(slice.due_date)}
+                        </Text>
+                        <Text style={s.meta} numberOfLines={2}>
+                          {paid
+                            ? slice.status === 'settled_early'
+                              ? 'Paid early'
+                              : 'Paid'
+                            : billed
+                            ? 'On your card bill'
+                            : `Month ${slice.installment_number}`}
+                          {slice.fee_amount > 0
+                            ? ` · incl. ${formatCurrency(slice.fee_amount, selectedPlan.currency_code)} fee`
+                            : ''}
+                        </Text>
+                      </View>
+                      <View style={s.sliceRight}>
+                        <Text
+                          style={[s.sliceAmount, paid && { color: c.ink3 }]}
+                          numberOfLines={1}
+                        >
+                          {formatCurrency(slice.total_amount, selectedPlan.currency_code)}
+                        </Text>
+                        {!paid ? (
+                          <Button
+                            size="sm"
+                            variant={isNext ? 'secondary' : 'plain'}
+                            label="Mark paid"
+                            loading={busy === slice.id}
+                            onPress={() => handlePaySingleSlice(selectedPlan, slice)}
+                            accessibilityLabel={`Mark month ${slice.installment_number} paid`}
+                          />
+                        ) : null}
+                      </View>
+                    </View>
+                  );
+                })}
+              </Card>
+            </View>
+          </>
+        ) : null}
+      </Sheet>
+
+      {/* Add plan */}
+      <Sheet
+        visible={showAddPlan}
+        onClose={() => setShowAddPlan(false)}
+        title="Add a monthly plan"
+        footer={
+          <>
+            <Button variant="plain" label="Cancel" onPress={() => setShowAddPlan(false)} style={{ flex: 1 }} />
+            <Button label="Save plan" loading={busy === 'plan'} onPress={handleCreatePlan} style={{ flex: 1 }} />
+          </>
+        }
+      >
+        <FormGroup label="How are you paying?">
+          <ChoiceChips<InstallmentSourceType>
+            value={planSourceType}
+            onChange={changeSourceType}
+            options={[
+              { value: 'microfinance', label: 'Pay-later app' },
+              { value: 'credit_card', label: 'Card plan' },
+              { value: 'standalone', label: 'Personal or auto loan' },
+            ]}
+          />
+        </FormGroup>
+
+        {planSourceType === 'microfinance' ? (
+          <FormGroup label="Which app?">
+            {microfinanceProviders.length ? (
+              <ChoiceChips
+                value={effProviderId}
+                onChange={setPlanProviderId}
+                options={microfinanceProviders.map((p) => ({
+                  value: p.id,
+                  label: p.name,
+                  sub: `${formatCurrency(p.available_limit, p.currency_code, true)} left`,
+                }))}
+              />
+            ) : (
+              <Text style={s.meta}>Add a pay-later service first so this plan counts against its limit.</Text>
+            )}
+          </FormGroup>
+        ) : null}
+
+        {planSourceType === 'credit_card' ? (
+          <FormGroup label="Which card?">
+            {creditCards.length ? (
+              <ChoiceChips
+                value={effCardId}
+                onChange={setPlanCardId}
+                options={creditCards.map((cc) => ({
+                  value: cc.id,
+                  label: cc.name,
+                  sub: `${formatCurrency(cc.available_limit, cc.currency_code, true)} left`,
+                }))}
+              />
+            ) : (
+              <Text style={s.meta}>Add a credit card on the Accounts tab first.</Text>
+            )}
+          </FormGroup>
+        ) : null}
+
+        <Pairs min={140}>
+          <Field label="What did you buy?" value={planTitle} onChangeText={setPlanTitle} placeholder="e.g. iPhone 16 Pro" />
+          <Field label="Store or bank" value={planMerchant} onChangeText={setPlanMerchant} placeholder="e.g. B.TECH" />
+          <Field
+            label={`Total price (${base})`}
+            keyboardType="numeric"
+            value={planPrice}
+            onChangeText={setPlanPrice}
+            placeholder="60000"
+            inputStyle={tabular}
+          />
+          <Field
+            label="Paid upfront"
+            keyboardType="numeric"
+            value={planDownPayment}
+            onChangeText={setPlanDownPayment}
+            placeholder="0"
+            inputStyle={tabular}
+          />
+          <Field
+            label="One-time fee"
+            keyboardType="numeric"
+            value={planAdminFee}
+            onChangeText={setPlanAdminFee}
+            placeholder="0"
+            inputStyle={tabular}
+          />
+          <Field
+            label="Total interest"
+            keyboardType="numeric"
+            value={planTotalInterest}
+            onChangeText={setPlanTotalInterest}
+            placeholder="0"
+            inputStyle={tabular}
+          />
+          <Field
+            label="Months"
+            keyboardType="numeric"
+            value={planTenure}
+            onChangeText={setPlanTenure}
+            placeholder="12"
+            inputStyle={tabular}
+          />
+          <Field
+            label="Payment day (1–28)"
+            keyboardType="numeric"
+            value={planDueDay}
+            onChangeText={setPlanDueDay}
+            placeholder="10"
+            inputStyle={tabular}
+          />
+        </Pairs>
+
+        <FormGroup label="Pay each month from">
+          {debitAccounts.length || (planSourceType === 'microfinance' && creditCards.length) ? (
+            <ChoiceChips
+              value={`${planPaySourceType}:${effPaySourceId}`}
+              onChange={(v) => {
+                const [t, id] = v.split(':') as [PaymentSourceType, string];
+                setPlanPaySourceType(t);
+                setPlanPaySourceId(id);
+              }}
+              options={[
+                ...debitAccounts.map((a) => ({ value: `debit:${a.id}`, label: a.name })),
+                ...(planSourceType === 'microfinance'
+                  ? creditCards.map((cc) => ({ value: `credit_card:${cc.id}`, label: `Card · ${cc.name}` }))
+                  : []),
+              ]}
+            />
+          ) : (
+            <Text style={s.meta}>Add a bank or cash account on the Accounts tab.</Text>
+          )}
+        </FormGroup>
+
+        {Number(planDownPayment) > 0 ? (
+          <View style={s.switchRow}>
+            <Text style={[s.body, { flex: 1 }]}>Take the upfront payment from my balance now</Text>
+            <Switch
+              value={deductDownNow}
+              onValueChange={setDeductDownNow}
+              trackColor={{ true: c.tint, false: c.border }}
+              thumbColor={Platform.OS === 'android' ? c.surface : undefined}
+            />
+          </View>
+        ) : null}
+      </Sheet>
+
+      {/* Add pay-later service */}
+      <Sheet
+        visible={showAddProvider}
+        onClose={() => setShowAddProvider(false)}
+        title="Add a pay-later service"
+        subtitle="Track your limit on ValU, Sympl, Souhoola, Contact, Forsa and more."
+        footer={
+          <>
+            <Button variant="plain" label="Cancel" onPress={() => setShowAddProvider(false)} style={{ flex: 1 }} />
+            <Button label="Save service" loading={busy === 'provider'} onPress={handleCreateProvider} style={{ flex: 1 }} />
+          </>
+        }
+      >
+        <Field label="Service name" value={provName} onChangeText={setProvName} placeholder="e.g. ValU" />
+        <Field
+          label={`Total approved limit (${base})`}
+          keyboardType="numeric"
+          value={provLimit}
+          onChangeText={setProvLimit}
+          placeholder="75000"
+          inputStyle={tabular}
+        />
+      </Sheet>
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Plan card                                                           */
+/* ------------------------------------------------------------------ */
+
+function PlanCard({
+  plan,
+  maxTenure,
+  onPress,
+}: {
+  plan: InstallmentPlanWithSchedules;
+  maxTenure: number;
+  onPress: () => void;
+}) {
+  const c = usePalette();
+  const s = useThemedStyles(styles);
+  const meta = SOURCE_META[plan.source_type];
+  const k = kindColors(c, meta.kind);
+  const active = isActive(plan);
+  const next = plan.schedules.find(isOpenSlice);
+  const onCardBill = plan.schedules.filter((x) => x.status === 'billed_to_statement').length;
+  const progress = plan.tenure_months > 0 ? plan.paid_count / plan.tenure_months : 0;
+
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${plan.title}, ${formatCurrency(plan.monthly_installment, plan.currency_code)} a month. Open schedule and early payoff`}
+      style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1 })}
+    >
+      <Card padded={false}>
+        <View style={s.planBody}>
+          <View style={s.planHead}>
+            <KindTile kind={meta.kind} icon={meta.icon} />
+            <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+              <Text style={s.planTitle} numberOfLines={2}>
+                {plan.title}
+              </Text>
+              <Pill kind={active ? meta.kind : 'income'} label={active ? sourcePillLabel(plan) : 'Paid off'} />
+            </View>
+            <View style={s.planAmountCol}>
+              <Text style={s.planAmount} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+                {formatCurrency(plan.monthly_installment, plan.currency_code)}
+              </Text>
+              <Text style={s.metaRight}>a month</Text>
+            </View>
+          </View>
+
+          <View style={{ gap: 6 }}>
+            <Meter value={progress} color={active ? k.fg : c.income} span={plan.tenure_months} maxSpan={maxTenure} />
+            <View style={s.between}>
+              <Text style={s.meta}>
+                {plan.paid_count} of {plan.tenure_months} paid
+                {onCardBill > 0 ? ` · ${onCardBill} on card bill` : ''}
+              </Text>
+              <Text style={[s.meta, { color: c.ink2, fontWeight: '600' }]} numberOfLines={1}>
+                {formatCurrency(plan.remaining_total, plan.currency_code)} left
+              </Text>
+            </View>
+          </View>
+        </View>
+        <View style={s.planFoot}>
+          <Text style={s.planFootText} numberOfLines={1}>
+            {next ? (
+              next.due_date < todayYMD() ? (
+                <Text style={{ color: c.due, fontWeight: '600' }}>{`Overdue since ${formatDateShort(next.due_date)} · `}</Text>
+              ) : (
+                `Next: ${formatDateShort(next.due_date)} · `
+              )
+            ) : (
+              'All paid · '
+            )}
+            <Text style={{ color: c.tint }}>{active ? 'Schedule & early payoff' : 'View schedule'}</Text>
+          </Text>
+          <Ionicons name="chevron-forward" size={16} color={c.tint} />
+        </View>
+      </Card>
+    </Pressable>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Sheet: bottom sheet on phones, centred dialog on wide screens        */
+/* ------------------------------------------------------------------ */
+
+function Sheet({
+  visible,
+  onClose,
+  title,
+  subtitle,
+  children,
+  footer,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  title: string;
+  subtitle?: string;
+  children: React.ReactNode;
+  footer?: React.ReactNode;
+}) {
+  const s = useThemedStyles(styles);
+  const { width, height } = useLayout();
+  const insets = useSafeAreaInsets();
+  const wide = width >= 640;
+
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType={wide ? 'fade' : 'slide'}
+      onRequestClose={onClose}
+      statusBarTranslucent
+    >
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={[s.backdrop, { justifyContent: wide ? 'center' : 'flex-end' }]}
+      >
+        <Pressable style={s.backdropTap} onPress={onClose} accessibilityLabel="Close" />
+        <View
+          style={[
+            s.sheet,
+            wide
+              ? { width: Math.min(560, width - 48), borderRadius: radius.xl, maxHeight: height * 0.88 }
+              : {
+                  width: '100%',
+                  borderTopLeftRadius: radius.xl,
+                  borderTopRightRadius: radius.xl,
+                  maxHeight: height * 0.92,
+                },
+          ]}
+        >
+          <View style={s.sheetHead}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={s.sheetTitle} numberOfLines={2} accessibilityRole="header">
+                {title}
+              </Text>
+              {subtitle ? <Text style={s.meta}>{subtitle}</Text> : null}
+            </View>
+            <IconButton icon="close" variant="plain" label="Close" onPress={onClose} />
+          </View>
+          <ScrollView
+            style={{ flexGrow: 0, flexShrink: 1 }}
+            contentContainerStyle={{
+              padding: space.md,
+              paddingTop: space.xs,
+              gap: space.md,
+              paddingBottom: footer ? space.md : space.md + (wide ? 0 : insets.bottom),
+            }}
+            keyboardShouldPersistTaps="handled"
+          >
+            {children}
+          </ScrollView>
+          {footer ? (
+            <View style={[s.sheetFoot, { paddingBottom: space.sm + (wide ? 0 : insets.bottom) }]}>{footer}</View>
+          ) : null}
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+/**
+ * Form fields two to a row when both fit at `min` width, stacked otherwise.
+ * Uses flex rather than measured pixel widths so rounding can never push the
+ * second field onto its own line at half width.
+ */
+function Pairs({ min, children }: { min: number; children: React.ReactNode }) {
+  const [w, setW] = useState(0);
+  const items = React.Children.toArray(children).filter(Boolean);
+  const two = w >= min * 2 + space.sm;
+  const rows: React.ReactNode[][] = [];
+  for (let i = 0; i < items.length; i += two ? 2 : 1) rows.push(items.slice(i, i + (two ? 2 : 1)));
+  return (
+    <View onLayout={(e) => setW(e.nativeEvent.layout.width)} style={{ gap: space.sm }}>
+      {rows.map((row, r) => (
+        <View key={r} style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-end' }}>
+          {row.map((child, i) => (
+            <View key={i} style={{ flex: 1, minWidth: 0 }}>
+              {child}
+            </View>
+          ))}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function FormGroup({ label, children }: { label: string; children: React.ReactNode }) {
+  const s = useThemedStyles(styles);
+  return (
+    <View style={{ gap: 6 }}>
+      <Text style={s.fieldLabel}>{label}</Text>
+      {children}
+    </View>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Styles                                                              */
+/* ------------------------------------------------------------------ */
+
+const styles = (c: Palette) => ({
+  between: {
+    flexDirection: 'row' as const,
+    justifyContent: 'space-between' as const,
+    alignItems: 'center' as const,
+    gap: space.sm,
+  },
+  meta: { ...type.footnote, ...tabular, color: c.ink3 },
+  metaRight: { ...type.caption, color: c.ink3, textAlign: 'right' as const },
+  body: { ...type.subhead, ...tabular, color: c.ink2, lineHeight: 20 },
+  bodyStrong: { fontWeight: '700' as const, color: c.ink },
+  fieldLabel: { ...type.footnote, fontWeight: '600' as const, color: c.ink2 },
+
+  provRow: { paddingHorizontal: space.md, paddingVertical: space.sm, gap: 10 },
+  provRule: { borderTopWidth: 1, borderTopColor: c.separator },
+  provValueSm: { ...type.bodyStrong, ...tabular, color: c.ink },
+  provHead: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.sm },
+  provName: { ...type.bodyStrong, color: c.ink },
+
+  planBody: { padding: space.md, gap: space.sm },
+  planHead: { flexDirection: 'row' as const, alignItems: 'flex-start' as const, gap: space.sm },
+  planTitle: { ...type.bodyStrong, color: c.ink },
+  planAmountCol: { alignItems: 'flex-end' as const, flexShrink: 0, maxWidth: '42%' as const },
+  planAmount: { ...type.title3, ...tabular, color: c.ink },
+  planFoot: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: space.xs,
+    minHeight: 44,
+    paddingHorizontal: space.md,
+    borderTopWidth: 1,
+    borderTopColor: c.separator,
+    backgroundColor: c.surfaceAlt,
+  },
+  planFootText: { ...type.footnote, ...tabular, fontWeight: '600' as const, color: c.ink2, flex: 1, minWidth: 0 },
+
+  statWrap: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, gap: space.sm },
+  sheetHeading: { ...type.title3, color: c.ink, paddingHorizontal: 2 },
+  payoffRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: space.sm,
+    flexWrap: 'wrap' as const,
+    marginTop: space.md,
+  },
+  payoffValue: { ...type.title1, ...tabular, color: c.ink, marginVertical: 2 },
+
+  slice: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: space.sm,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    minHeight: 60,
+  },
+  sliceRule: { borderTopWidth: 1, borderTopColor: c.separator },
+  sliceDot: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+  },
+  sliceNum: { ...type.caption, ...tabular, fontWeight: '700' as const, color: c.ink2 },
+  sliceTitle: { ...type.bodyStrong, ...tabular, color: c.ink },
+  sliceRight: { alignItems: 'flex-end' as const, gap: 6, flexShrink: 0 },
+  sliceAmount: { ...type.bodyStrong, ...tabular, color: c.ink },
+
+  switchRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: space.sm,
+    minHeight: 44,
+  },
+
+  backdrop: { flex: 1, backgroundColor: c.overlay, alignItems: 'center' as const },
+  backdropTap: { position: 'absolute' as const, top: 0, left: 0, right: 0, bottom: 0 },
+  sheet: { backgroundColor: c.bg, overflow: 'hidden' as const },
+  sheetHead: {
+    flexDirection: 'row' as const,
+    alignItems: 'flex-start' as const,
+    gap: space.sm,
+    paddingHorizontal: space.md,
+    paddingTop: space.md,
+    paddingBottom: space.sm,
+  },
+  sheetTitle: { ...type.title2, color: c.ink },
+  sheetFoot: {
+    flexDirection: 'row' as const,
+    gap: space.sm,
+    paddingHorizontal: space.md,
+    paddingTop: space.sm,
+    borderTopWidth: 1,
+    borderTopColor: c.separator,
+    backgroundColor: c.bg,
+  },
+});

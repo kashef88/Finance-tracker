@@ -1,0 +1,1016 @@
+import React, { useState } from 'react';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { useFinance } from '@/src/context/FinanceContext';
+import {
+  closeCreditCardStatementCycle,
+  createCreditCard,
+  createDebitAccount,
+  createRecurringIncome,
+  payCreditCardStatement,
+  recordTransaction,
+} from '@/src/services/financeService';
+import { AccountType, CreditCardComputed } from '@/src/types/finance';
+import { formatCurrency, formatDateShort } from '@/src/utils/format';
+import {
+  Button,
+  Card,
+  ChoiceChips,
+  EmptyState,
+  Field,
+  Grid,
+  KindTile,
+  NoteBadge,
+  NoteHero,
+  NoteStat,
+  Screen,
+  Section,
+  Segmented,
+  StackBar,
+} from '@/src/ui/kit';
+import { MoneyKind, Palette, noteArt, radius, space, tabular, type, usePalette, useThemedStyles } from '@/src/ui/theme';
+import { confirmAction, notify } from '@/src/ui/dialog';
+import { useLayout } from '@/src/ui/layout';
+
+type IconName = React.ComponentProps<typeof KindTile>['icon'];
+type Tab = 'cards' | 'debit' | 'income';
+
+const ACCOUNT_TYPES: { value: AccountType; label: string; icon: IconName; kind: MoneyKind }[] = [
+  { value: 'checking', label: 'Bank account', icon: 'business', kind: 'neutral' },
+  { value: 'savings', label: 'Savings', icon: 'trending-up', kind: 'savings' },
+  { value: 'wallet', label: 'Mobile wallet', icon: 'phone-portrait', kind: 'neutral' },
+  { value: 'cash', label: 'Cash', icon: 'cash', kind: 'neutral' },
+];
+
+const accountTypeInfo = (t: AccountType) => ACCOUNT_TYPES.find((a) => a.value === t) ?? ACCOUNT_TYPES[0];
+
+/** Whole-number days between 1 and 28, falling back when blank or invalid. */
+const clampDay = (raw: string, fallback: number) => Math.min(28, Math.max(1, Number(raw) || fallback));
+
+/** Headline figure: whole units so it fits one line; very large totals go compact. */
+function heroAmount(amount: number, code: string) {
+  const whole = formatCurrency(Math.round(amount), code);
+  return whole.length > 14 ? formatCurrency(amount, code, true) : whole;
+}
+
+export default function AccountsAndCardsScreen() {
+  const c = usePalette();
+  const s = useThemedStyles(styles);
+  const { debitAccounts, creditCards, recurringIncomes, currencies, settings, metrics, refreshAll } = useFinance();
+
+  const [activeTab, setActiveTab] = useState<Tab>('cards');
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  // Sheets
+  const [showAddDebit, setShowAddDebit] = useState(false);
+  const [showAddCard, setShowAddCard] = useState(false);
+  const [showAddIncome, setShowAddIncome] = useState(false);
+  const [payingCard, setPayingCard] = useState<CreditCardComputed | null>(null);
+
+  // Add account form
+  const [debitName, setDebitName] = useState('');
+  const [debitBank, setDebitBank] = useState('');
+  const [debitType, setDebitType] = useState<AccountType>('checking');
+  const [debitCurrency, setDebitCurrency] = useState(settings.base_currency);
+  const [debitBalance, setDebitBalance] = useState('');
+
+  // Add card form
+  const [cardName, setCardName] = useState('');
+  const [cardBank, setCardBank] = useState('');
+  const [cardLastFour, setCardLastFour] = useState('');
+  const [cardLimit, setCardLimit] = useState('');
+  const [cardStmtDay, setCardStmtDay] = useState('25');
+  const [cardDueDay, setCardDueDay] = useState('15');
+  const [cardStmtBalance, setCardStmtBalance] = useState('0');
+  const [cardUnbilled, setCardUnbilled] = useState('0');
+
+  // Add income form
+  const [incTitle, setIncTitle] = useState('');
+  const [incAmount, setIncAmount] = useState('');
+  const [incDay, setIncDay] = useState('28');
+
+  // Pay card bill form
+  const [payAmount, setPayAmount] = useState('');
+  const [selectedDebitId, setSelectedDebitId] = useState('');
+
+  const base = metrics?.base_currency ?? settings.base_currency;
+  const rateOf = (code: string) => {
+    const cur = currencies.find((x) => x.code === code);
+    return !cur || cur.is_base ? 1 : cur.exchange_rate_to_base || 1;
+  };
+  const toBase = (amount: number, code: string) => amount * rateOf(code);
+
+  const cardsLeftBase = creditCards.reduce((sum, card) => sum + toBase(card.available_limit, card.currency_code), 0);
+  const cardsLimitBase = creditCards.reduce((sum, card) => sum + toBase(card.credit_limit, card.currency_code), 0);
+  const cardsBillBase = creditCards.reduce(
+    (sum, card) => sum + toBase(card.current_statement_balance, card.currency_code),
+    0
+  );
+  const cardsNewBase = creditCards.reduce((sum, card) => sum + toBase(card.unbilled_balance, card.currency_code), 0);
+  const cashBase =
+    metrics?.total_liquid_cash_base ??
+    debitAccounts.reduce((sum, a) => sum + toBase(a.current_balance, a.currency_code), 0);
+  const incomeBase =
+    metrics?.monthly_expected_income_base ??
+    recurringIncomes.reduce((sum, i) => sum + toBase(i.amount, i.currency_code), 0);
+
+  /* ---------------------------- actions ---------------------------- */
+
+  const run = async (work: () => Promise<void>, onDone?: () => void) => {
+    setSaving(true);
+    try {
+      await work();
+      onDone?.();
+      await refreshAll();
+    } catch (e: any) {
+      notify('Could not save that', e?.message || 'Please try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openAddDebit = () => {
+    setDebitCurrency((cur) => cur || settings.base_currency);
+    setShowAddDebit(true);
+  };
+
+  const handleCreateDebit = () => {
+    if (!debitName.trim() || !debitBank.trim()) {
+      notify('Missing details', 'Please enter an account name and the bank or wallet it is with.');
+      return;
+    }
+    run(
+      () =>
+        createDebitAccount({
+          name: debitName,
+          bank_name: debitBank,
+          account_type: debitType,
+          currency_code: debitCurrency || settings.base_currency,
+          initial_balance: Number(debitBalance) || 0,
+        }).then(() => undefined),
+      () => {
+        setDebitName('');
+        setDebitBank('');
+        setDebitBalance('');
+        setShowAddDebit(false);
+      }
+    );
+  };
+
+  const handleCreateCard = () => {
+    if (!cardName.trim() || !cardBank.trim() || !cardLimit) {
+      notify('Missing details', 'Please enter a card name, the bank, and the total card limit.');
+      return;
+    }
+    run(
+      () =>
+        createCreditCard({
+          name: cardName,
+          bank_name: cardBank,
+          last_four: cardLastFour || '0000',
+          credit_limit: Number(cardLimit) || 0,
+          statement_day: clampDay(cardStmtDay, 25),
+          due_day: clampDay(cardDueDay, 15),
+          currency_code: settings.base_currency,
+          current_statement_balance: Number(cardStmtBalance) || 0,
+          unbilled_balance: Number(cardUnbilled) || 0,
+        }).then(() => undefined),
+      () => {
+        setCardName('');
+        setCardBank('');
+        setCardLastFour('');
+        setCardLimit('');
+        setCardStmtBalance('0');
+        setCardUnbilled('0');
+        setShowAddCard(false);
+      }
+    );
+  };
+
+  const handleCreateIncome = () => {
+    if (!incTitle.trim() || !incAmount) {
+      notify('Missing details', 'Please enter a name and the monthly amount.');
+      return;
+    }
+    run(
+      () =>
+        createRecurringIncome({
+          title: incTitle,
+          source_category: 'salary',
+          amount: Number(incAmount) || 0,
+          currency_code: settings.base_currency,
+          day_of_month: clampDay(incDay, 1),
+          target_debit_account_id: debitAccounts[0]?.id || null,
+        }).then(() => undefined),
+      () => {
+        setIncTitle('');
+        setIncAmount('');
+        setShowAddIncome(false);
+      }
+    );
+  };
+
+  const openPayModal = (card: CreditCardComputed) => {
+    setPayingCard(card);
+    setPayAmount(
+      String(card.current_statement_balance > 0 ? card.current_statement_balance : card.unbilled_balance)
+    );
+    setSelectedDebitId(debitAccounts[0]?.id || '');
+  };
+
+  const handleConfirmCardPayment = () => {
+    if (!payingCard) return;
+    if (!selectedDebitId) {
+      notify('Choose an account', 'Pick the bank or cash account the payment comes out of.');
+      return;
+    }
+    const amt = Number(payAmount);
+    if (!amt || amt <= 0) {
+      notify('Enter an amount', 'Please enter how much you are paying.');
+      return;
+    }
+    run(
+      () =>
+        payCreditCardStatement({
+          credit_card_id: payingCard.id,
+          from_debit_account_id: selectedDebitId,
+          amount: amt,
+        }),
+      () => setPayingCard(null)
+    );
+  };
+
+  const handleCloseStatementCycle = async (card: CreditCardComputed) => {
+    const ok = await confirmAction(
+      `Prepare the ${card.name} bill?`,
+      `New purchases of ${formatCurrency(card.unbilled_balance, card.currency_code)} and this month's plan payments move into the bill you need to pay.`,
+      'Prepare bill'
+    );
+    if (!ok) return;
+    setBusyId(`prep-${card.id}`);
+    try {
+      await closeCreditCardStatementCycle(card.id);
+      await refreshAll();
+    } catch (e: any) {
+      notify('Could not prepare the bill', e?.message || 'Please try again.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDepositIncomeNow = async (
+    id: string,
+    title: string,
+    amount: number,
+    currency: string,
+    targetDebitId: string | null
+  ) => {
+    const dest = debitAccounts.find((a) => a.id === targetDebitId) ?? debitAccounts[0];
+    if (!dest) {
+      notify('Add a bank or cash account first', 'Income goes into one of your bank or cash accounts.');
+      return;
+    }
+    const ok = await confirmAction(
+      'Add this income now?',
+      `${formatCurrency(amount, currency)} from ${title} goes into ${dest.name}.`,
+      'Add income'
+    );
+    if (!ok) return;
+    setBusyId(`inc-${id}`);
+    try {
+      await recordTransaction({
+        title,
+        type: 'income',
+        amount,
+        currency_code: currency,
+        category: 'Salary & Income',
+        to_account_type: 'debit',
+        to_account_id: dest.id,
+      });
+      await refreshAll();
+    } catch (e: any) {
+      notify('Could not save that', e?.message || 'Please try again.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  /* ----------------------------- hero ------------------------------ */
+
+  const hero =
+    activeTab === 'cards' ? (
+      <NoteHero
+        bg={noteArt.card}
+        label="Left to spend on your cards"
+        value={heroAmount(cardsLeftBase, base)}
+        badge={
+          cardsLimitBase > 0 ? (
+            <NoteBadge
+              icon="card"
+              label={`${Math.round(((cardsLimitBase - cardsLeftBase) / cardsLimitBase) * 100)}% of limit used`}
+            />
+          ) : undefined
+        }
+      >
+        <NoteStat label="Bills to pay" value={formatCurrency(cardsBillBase, base, true)} />
+        <NoteStat label="New purchases" value={formatCurrency(cardsNewBase, base, true)} />
+        <NoteStat label="Total limit" value={formatCurrency(cardsLimitBase, base, true)} />
+      </NoteHero>
+    ) : activeTab === 'debit' ? (
+      <NoteHero label="Money in your accounts" value={heroAmount(cashBase, base)}>
+        <NoteStat label="Accounts" value={String(debitAccounts.length)} />
+        <NoteStat label="Card bills" value={formatCurrency(cardsBillBase, base, true)} />
+        <NoteStat label="After card bills" value={formatCurrency(cashBase - cardsBillBase, base, true)} />
+      </NoteHero>
+    ) : (
+      <NoteHero label="Income you expect each month" value={heroAmount(incomeBase, base)}>
+        <NoteStat label="Sources" value={String(recurringIncomes.length)} />
+        <NoteStat
+          label="Next one"
+          value={(() => {
+            const today = new Date().getDate();
+            const next = [...recurringIncomes].sort(
+              (a, b) => ((a.day_of_month - today + 31) % 31) - ((b.day_of_month - today + 31) % 31)
+            )[0];
+            return next ? `Day ${next.day_of_month}` : '—';
+          })()}
+        />
+      </NoteHero>
+    );
+
+  /* ----------------------------- render ---------------------------- */
+
+  return (
+    <>
+      <Screen onRefresh={refreshAll}>
+        <Segmented
+          style={{ width: '100%', maxWidth: 480 }}
+          value={activeTab}
+          onChange={setActiveTab}
+          options={[
+            { value: 'cards', label: 'Cards' },
+            { value: 'debit', label: 'Accounts' },
+            { value: 'income', label: 'Income' },
+          ]}
+        />
+
+        {hero}
+
+        {activeTab === 'cards' && (
+          <Section
+            title="Credit cards"
+            detail={
+              creditCards.length
+                ? `${creditCards.length} ${creditCards.length === 1 ? 'card' : 'cards'}`
+                : undefined
+            }
+            action={<Button variant="secondary" icon="add" label="Add card" onPress={() => setShowAddCard(true)} />}
+          >
+            {creditCards.length === 0 ? (
+              <Card padded={false}>
+                <EmptyState
+                  icon="card-outline"
+                  title="No cards yet"
+                  body="Add a credit card to track its bill, new purchases and what is left to spend."
+                />
+              </Card>
+            ) : (
+              <Grid min={340} max={3}>
+                {creditCards.map((card) => (
+                  <CreditCardPanel
+                    key={card.id}
+                    card={card}
+                    preparing={busyId === `prep-${card.id}`}
+                    onPay={() => openPayModal(card)}
+                    onPrepare={() => handleCloseStatementCycle(card)}
+                  />
+                ))}
+              </Grid>
+            )}
+          </Section>
+        )}
+
+        {activeTab === 'debit' && (
+          <Section
+            title="Bank and cash"
+            detail={
+              debitAccounts.length
+                ? `${debitAccounts.length} ${debitAccounts.length === 1 ? 'account' : 'accounts'}`
+                : undefined
+            }
+            action={<Button variant="secondary" icon="add" label="Add account" onPress={openAddDebit} />}
+          >
+            <Card padded={false}>
+              {debitAccounts.length === 0 ? (
+                <EmptyState
+                  icon="wallet-outline"
+                  title="No accounts yet"
+                  body="Add the bank accounts, wallets and cash you pay from."
+                />
+              ) : (
+                debitAccounts.map((acc, i) => {
+                  const info = accountTypeInfo(acc.account_type);
+                  return (
+                    <ListRow
+                      key={acc.id}
+                      first={i === 0}
+                      leading={<KindTile kind={info.kind} icon={info.icon} />}
+                      title={acc.name}
+                      subtitle={`${acc.bank_name} · ${info.label}`}
+                      trailing={formatCurrency(acc.current_balance, acc.currency_code)}
+                      trailingColor={acc.current_balance < 0 ? c.due : undefined}
+                    />
+                  );
+                })
+              )}
+            </Card>
+          </Section>
+        )}
+
+        {activeTab === 'income' && (
+          <Section
+            title="Monthly income"
+            detail={
+              recurringIncomes.length
+                ? `${recurringIncomes.length} ${recurringIncomes.length === 1 ? 'source' : 'sources'}`
+                : undefined
+            }
+            action={
+              <Button variant="secondary" icon="add" label="Add income" onPress={() => setShowAddIncome(true)} />
+            }
+          >
+            <Card padded={false}>
+              {recurringIncomes.length === 0 ? (
+                <EmptyState
+                  icon="arrow-down-circle-outline"
+                  title="No regular income yet"
+                  body="Add your salary or other money that arrives every month."
+                />
+              ) : (
+                recurringIncomes.map((inc, i) => {
+                  const dest = debitAccounts.find((a) => a.id === inc.target_debit_account_id) ?? debitAccounts[0];
+                  return (
+                    <ListRow
+                      key={inc.id}
+                      first={i === 0}
+                      leading={<KindTile kind="income" icon="arrow-down" />}
+                      title={inc.title}
+                      subtitle={`Around day ${inc.day_of_month}${dest ? ` · into ${dest.name}` : ''}`}
+                      trailing={`+${formatCurrency(inc.amount, inc.currency_code)}`}
+                      trailingColor={c.income}
+                      action={
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          color={c.income}
+                          icon="add"
+                          label="Add now"
+                          loading={busyId === `inc-${inc.id}`}
+                          accessibilityLabel={`Add ${inc.title} to your balance now`}
+                          onPress={() =>
+                            handleDepositIncomeNow(
+                              inc.id,
+                              inc.title,
+                              inc.amount,
+                              inc.currency_code,
+                              inc.target_debit_account_id
+                            )
+                          }
+                        />
+                      }
+                    />
+                  );
+                })
+              )}
+            </Card>
+          </Section>
+        )}
+      </Screen>
+
+      {/* Pay card bill */}
+      <FormSheet
+        visible={!!payingCard}
+        title={payingCard ? `Pay ${payingCard.name} bill` : 'Pay card bill'}
+        subtitle="The money comes out of the account you pick and your card limit frees up straight away."
+        confirmLabel="Pay bill"
+        saving={saving}
+        onCancel={() => setPayingCard(null)}
+        onConfirm={handleConfirmCardPayment}
+      >
+        {payingCard ? (
+          <>
+            {payingCard.current_statement_balance > 0 || payingCard.unbilled_balance > 0 ? (
+              <View style={{ gap: 6 }}>
+                <Text style={s.label}>Quick amount</Text>
+                <ChoiceChips
+                  value={
+                    Number(payAmount) === payingCard.current_statement_balance
+                      ? 'bill'
+                      : Number(payAmount) === payingCard.current_statement_balance + payingCard.unbilled_balance
+                      ? 'all'
+                      : null
+                  }
+                  onChange={(v) =>
+                    setPayAmount(
+                      String(
+                        v === 'bill'
+                          ? payingCard.current_statement_balance
+                          : payingCard.current_statement_balance + payingCard.unbilled_balance
+                      )
+                    )
+                  }
+                  options={[
+                    ...(payingCard.current_statement_balance > 0
+                      ? [
+                          {
+                            value: 'bill' as const,
+                            label: 'Bill',
+                            sub: formatCurrency(payingCard.current_statement_balance, payingCard.currency_code),
+                          },
+                        ]
+                      : []),
+                    ...(payingCard.unbilled_balance > 0
+                      ? [
+                          {
+                            value: 'all' as const,
+                            label: 'Bill and new purchases',
+                            sub: formatCurrency(
+                              payingCard.current_statement_balance + payingCard.unbilled_balance,
+                              payingCard.currency_code
+                            ),
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
+              </View>
+            ) : null}
+            <Field
+              label={`Amount (${payingCard.currency_code})`}
+              keyboardType="numeric"
+              value={payAmount}
+              onChangeText={setPayAmount}
+              placeholder="0"
+              inputStyle={tabular}
+            />
+            <View style={{ gap: 6 }}>
+              <Text style={s.label}>Pay from</Text>
+              {debitAccounts.length === 0 ? (
+                <Text style={s.help}>Add a bank or cash account first, then come back to pay this bill.</Text>
+              ) : (
+                <ChoiceChips
+                  value={selectedDebitId}
+                  onChange={setSelectedDebitId}
+                  options={debitAccounts.map((acc) => ({
+                    value: acc.id,
+                    label: acc.name,
+                    sub: formatCurrency(acc.current_balance, acc.currency_code, true),
+                  }))}
+                />
+              )}
+            </View>
+          </>
+        ) : null}
+      </FormSheet>
+
+      {/* Add credit card */}
+      <FormSheet
+        visible={showAddCard}
+        title="Add credit card"
+        confirmLabel="Save card"
+        saving={saving}
+        onCancel={() => setShowAddCard(false)}
+        onConfirm={handleCreateCard}
+      >
+        <Field label="Card name" value={cardName} onChangeText={setCardName} placeholder="e.g. CIB Titanium" />
+        <FieldPair>
+          <Field label="Bank" value={cardBank} onChangeText={setCardBank} placeholder="e.g. CIB" />
+          <Field
+            label="Last 4 digits"
+            value={cardLastFour}
+            onChangeText={setCardLastFour}
+            maxLength={4}
+            keyboardType="numeric"
+            placeholder="4821"
+            inputStyle={tabular}
+          />
+        </FieldPair>
+        <Field
+          label={`Total card limit (${settings.base_currency})`}
+          keyboardType="numeric"
+          value={cardLimit}
+          onChangeText={setCardLimit}
+          placeholder="120000"
+          inputStyle={tabular}
+        />
+        <FieldPair>
+          <Field
+            label="Bill closes on day"
+            keyboardType="numeric"
+            value={cardStmtDay}
+            onChangeText={setCardStmtDay}
+            placeholder="25"
+            maxLength={2}
+            inputStyle={tabular}
+          />
+          <Field
+            label="Payment due on day"
+            keyboardType="numeric"
+            value={cardDueDay}
+            onChangeText={setCardDueDay}
+            placeholder="15"
+            maxLength={2}
+            inputStyle={tabular}
+          />
+        </FieldPair>
+        <FieldPair>
+          <Field
+            label="Current bill"
+            keyboardType="numeric"
+            value={cardStmtBalance}
+            onChangeText={setCardStmtBalance}
+            inputStyle={tabular}
+          />
+          <Field
+            label="New purchases"
+            keyboardType="numeric"
+            value={cardUnbilled}
+            onChangeText={setCardUnbilled}
+            inputStyle={tabular}
+          />
+        </FieldPair>
+        <Text style={s.help}>Days run from 1 to 28 so the bill lands every month.</Text>
+      </FormSheet>
+
+      {/* Add bank / cash account */}
+      <FormSheet
+        visible={showAddDebit}
+        title="Add bank or cash account"
+        confirmLabel="Save account"
+        saving={saving}
+        onCancel={() => setShowAddDebit(false)}
+        onConfirm={handleCreateDebit}
+      >
+        <Field label="Account name" value={debitName} onChangeText={setDebitName} placeholder="e.g. Salary account" />
+        <Field
+          label="Bank or wallet"
+          value={debitBank}
+          onChangeText={setDebitBank}
+          placeholder="e.g. NBE, CIB, InstaPay"
+        />
+        <View style={{ gap: 6 }}>
+          <Text style={s.label}>Type</Text>
+          <ChoiceChips
+            value={debitType}
+            onChange={setDebitType}
+            options={ACCOUNT_TYPES.map((t) => ({ value: t.value, label: t.label }))}
+          />
+        </View>
+        {currencies.length > 0 ? (
+          <View style={{ gap: 6 }}>
+            <Text style={s.label}>Currency</Text>
+            <ChoiceChips
+              value={debitCurrency}
+              onChange={setDebitCurrency}
+              options={currencies.map((cur) => ({ value: cur.code, label: cur.code }))}
+            />
+          </View>
+        ) : null}
+        <Field
+          label="Current balance"
+          keyboardType="numeric"
+          value={debitBalance}
+          onChangeText={setDebitBalance}
+          placeholder="25000"
+          inputStyle={tabular}
+        />
+      </FormSheet>
+
+      {/* Add monthly income */}
+      <FormSheet
+        visible={showAddIncome}
+        title="Add monthly income"
+        confirmLabel="Save income"
+        saving={saving}
+        onCancel={() => setShowAddIncome(false)}
+        onConfirm={handleCreateIncome}
+      >
+        <Field label="Name" value={incTitle} onChangeText={setIncTitle} placeholder="e.g. Monthly salary" />
+        <FieldPair>
+          <Field
+            label={`Amount (${settings.base_currency})`}
+            keyboardType="numeric"
+            value={incAmount}
+            onChangeText={setIncAmount}
+            placeholder="55000"
+            inputStyle={tabular}
+          />
+          <Field
+            label="Arrives on day"
+            keyboardType="numeric"
+            value={incDay}
+            onChangeText={setIncDay}
+            placeholder="28"
+            maxLength={2}
+            inputStyle={tabular}
+          />
+        </FieldPair>
+        {debitAccounts[0] ? <Text style={s.help}>It goes into {debitAccounts[0].name}.</Text> : null}
+      </FormSheet>
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Credit card panel: wallet-style art + what the limit is made of     */
+/* ------------------------------------------------------------------ */
+
+function CreditCardPanel({
+  card,
+  preparing,
+  onPay,
+  onPrepare,
+}: {
+  card: CreditCardComputed;
+  preparing: boolean;
+  onPay: () => void;
+  onPrepare: () => void;
+}) {
+  const c = usePalette();
+  const s = useThemedStyles(styles);
+  const parts = [
+    {
+      key: 'bill',
+      label: card.next_due_date ? `Bill due ${formatDateShort(card.next_due_date)}` : 'Bill',
+      value: card.current_statement_balance,
+      color: c.due,
+    },
+    { key: 'new', label: 'New purchases', value: card.unbilled_balance, color: c.ink3 },
+    { key: 'plans', label: 'Held by plans', value: card.locked_installment_principal, color: c.card },
+  ];
+
+  return (
+    <Card style={{ gap: space.md }}>
+      <View style={s.art} accessibilityLabel={`${card.bank_name} ${card.name} ending ${card.last_four}`}>
+        <View style={[s.artTop, { justifyContent: 'flex-end' }]}>
+          <View style={s.artBadge}>
+            <Text style={[s.artBadgeText, tabular]}>{card.utilization_percent}% used</Text>
+          </View>
+        </View>
+        <Text style={s.artName} numberOfLines={2}>
+          {card.name}
+        </Text>
+        <View style={s.artBottom}>
+          <Text style={[s.artPan, tabular]}>•••• {card.last_four}</Text>
+          <View style={s.artLeft}>
+            <Text style={s.artLeftLabel}>Left to spend</Text>
+            <Text style={[s.artLeftValue, tabular]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+              {formatCurrency(card.available_limit, card.currency_code)}
+            </Text>
+          </View>
+        </View>
+      </View>
+
+      <View style={{ gap: space.xs }}>
+        <StackBar height={10} total={card.credit_limit} parts={parts} />
+        <View style={s.legend}>
+          {parts.map((p) => (
+            <View key={p.key} style={s.legendRow}>
+              <View style={[s.dot, { backgroundColor: p.color }]} />
+              <Text style={s.legendLabel} numberOfLines={1}>
+                {p.label}
+              </Text>
+              <Text style={[s.legendValue, p.key === 'bill' && p.value > 0 ? { color: c.due } : null]}>
+                {formatCurrency(p.value, card.currency_code)}
+              </Text>
+            </View>
+          ))}
+          <View style={s.legendRow}>
+            <View style={[s.dot, { backgroundColor: c.well, borderWidth: 1, borderColor: c.border }]} />
+            <Text style={s.legendLabel} numberOfLines={1}>
+              Card limit
+            </Text>
+            <Text style={s.legendValue}>{formatCurrency(card.credit_limit, card.currency_code)}</Text>
+          </View>
+        </View>
+      </View>
+
+      <View style={s.actions}>
+        <Button label="Pay card bill" icon="checkmark-circle" onPress={onPay} style={s.action} />
+        <Button
+          label="Prepare bill"
+          icon="document-text-outline"
+          variant="secondary"
+          onPress={onPrepare}
+          loading={preparing}
+          style={s.action}
+        />
+      </View>
+    </Card>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Form sheet: fits 360pt wide, scrolls, keyboard aware                */
+/* ------------------------------------------------------------------ */
+
+function FormSheet({
+  visible,
+  title,
+  subtitle,
+  confirmLabel,
+  saving,
+  onCancel,
+  onConfirm,
+  children,
+}: {
+  visible: boolean;
+  title: string;
+  subtitle?: string;
+  confirmLabel: string;
+  saving?: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+  children: React.ReactNode;
+}) {
+  const s = useThemedStyles(styles);
+  const { isCompact } = useLayout();
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={s.backdrop}>
+        <Pressable style={s.backdropTap} onPress={onCancel} accessibilityLabel="Close" />
+        <ScrollView
+          style={{ width: '100%', flexGrow: 0 }}
+          contentContainerStyle={[s.sheetScroll, isCompact && { padding: space.xs }]}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={[s.sheet, isCompact && { padding: space.md }]}>
+            <View style={{ gap: 4 }}>
+              <Text style={s.sheetTitle} accessibilityRole="header">
+                {title}
+              </Text>
+              {subtitle ? <Text style={s.sheetSub}>{subtitle}</Text> : null}
+            </View>
+            {children}
+            <View style={s.sheetActions}>
+              <Button variant="plain" label="Cancel" onPress={onCancel} />
+              <Button label={confirmLabel} onPress={onConfirm} loading={saving} />
+            </View>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+/** Kit-style list row whose name and details wrap instead of being cut off. */
+function ListRow({
+  leading,
+  title,
+  subtitle,
+  trailing,
+  trailingColor,
+  action,
+  first,
+}: {
+  leading?: React.ReactNode;
+  title: string;
+  subtitle?: string;
+  trailing: string;
+  trailingColor?: string;
+  action?: React.ReactNode;
+  first?: boolean;
+}) {
+  const c = usePalette();
+  const s = useThemedStyles(styles);
+  return (
+    <View style={[s.row, !first && s.rowRule]}>
+      {leading}
+      <View style={s.rowCenter}>
+        <Text style={s.rowTitle}>{title}</Text>
+        {subtitle ? <Text style={s.rowSub}>{subtitle}</Text> : null}
+      </View>
+      <View style={s.rowRight}>
+        <Text style={[s.rowAmount, { color: trailingColor ?? c.ink }]} numberOfLines={1}>
+          {trailing}
+        </Text>
+        {action}
+      </View>
+    </View>
+  );
+}
+
+/** Two fields side by side; each shrinks rather than overflowing. */
+function FieldPair({ children }: { children: [React.ReactNode, React.ReactNode] }) {
+  return (
+    <View style={{ flexDirection: 'row', gap: space.sm }}>
+      <View style={{ flex: 1, minWidth: 0 }}>{children[0]}</View>
+      <View style={{ flex: 1, minWidth: 0 }}>{children[1]}</View>
+    </View>
+  );
+}
+
+const ART_INK = '#FFFFFF';
+const ART_INK2 = 'rgba(255,255,255,0.74)';
+
+const styles = (c: Palette) => ({
+  /* card art */
+  art: {
+    backgroundColor: noteArt.card,
+    borderRadius: radius.lg,
+    padding: space.md,
+    gap: space.sm,
+    minHeight: 168,
+    justifyContent: 'space-between' as const,
+  },
+  artTop: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'space-between' as const,
+    gap: space.xs,
+  },
+  artBadge: {
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderRadius: radius.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  artBadgeText: { ...type.caption, color: ART_INK },
+  artName: { ...type.title3, color: ART_INK },
+  artBottom: {
+    flexDirection: 'row' as const,
+    alignItems: 'flex-end' as const,
+    justifyContent: 'space-between' as const,
+    flexWrap: 'wrap' as const,
+    gap: space.xs,
+  },
+  artPan: { ...type.callout, letterSpacing: 1.5, color: ART_INK2 },
+  artLeft: { alignItems: 'flex-end' as const, flexShrink: 1, minWidth: 0, marginLeft: 'auto' as const },
+  artLeftLabel: { ...type.caption, color: ART_INK2 },
+  artLeftValue: { ...type.title2, color: ART_INK },
+
+  /* breakdown */
+  legend: { gap: 6, marginTop: 4 },
+  legendRow: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.xs, minHeight: 24 },
+  dot: { width: 10, height: 10, borderRadius: 3 },
+  legendLabel: { ...type.subhead, color: c.ink2, flex: 1, minWidth: 0 },
+  legendValue: { ...type.subhead, ...tabular, fontWeight: '600' as const, color: c.ink },
+
+  /* list rows */
+  row: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: space.sm,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    minHeight: 64,
+  },
+  rowRule: { borderTopWidth: 1, borderTopColor: c.separator },
+  rowCenter: { flex: 1, minWidth: 0 },
+  rowTitle: { ...type.bodyStrong, color: c.ink },
+  rowSub: { ...type.footnote, ...tabular, color: c.ink3, marginTop: 2 },
+  rowRight: { alignItems: 'flex-end' as const, gap: 6, flexShrink: 0 },
+  rowAmount: { ...type.bodyStrong, ...tabular },
+
+  actions: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, gap: space.xs },
+  action: { flexGrow: 1, flexBasis: 140 },
+
+  /* forms */
+  label: { ...type.footnote, fontWeight: '600' as const, color: c.ink2 },
+  help: { ...type.footnote, color: c.ink3 },
+
+  /* sheet */
+  backdrop: {
+    flex: 1,
+    backgroundColor: c.overlay,
+    justifyContent: 'center' as const,
+    alignItems: 'center' as const,
+  },
+  backdropTap: { position: 'absolute' as const, top: 0, left: 0, right: 0, bottom: 0 },
+  sheetScroll: {
+    flexGrow: 1,
+    justifyContent: 'center' as const,
+    alignItems: 'center' as const,
+    padding: space.sm,
+    paddingVertical: space.xl,
+  },
+  sheet: {
+    width: '100%' as const,
+    maxWidth: 520,
+    backgroundColor: c.bg,
+    borderRadius: radius.xl,
+    padding: space.lg,
+    gap: space.md,
+    borderWidth: 1,
+    borderColor: c.separator,
+  },
+  sheetTitle: { ...type.title2, color: c.ink },
+  sheetSub: { ...type.subhead, color: c.ink3 },
+  sheetActions: {
+    flexDirection: 'row' as const,
+    justifyContent: 'flex-end' as const,
+    flexWrap: 'wrap' as const,
+    gap: space.xs,
+    marginTop: space.xs,
+  },
+});

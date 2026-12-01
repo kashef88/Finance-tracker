@@ -29,11 +29,18 @@ export default function Root({ children }: { children: ReactNode }) {
 }
 
 const responsiveBackground = `
+:root { color-scheme: light dark; }
 body {
-  background-color: #fff;
+  background-color: #F1F4F0;
+  color: #13211D;
+  scrollbar-color: #C4CEC4 #F1F4F0;
 }
+::selection { background: #DCEDE6; color: #13211D; }
 @media (prefers-color-scheme: dark) {
   body {
-    background-color: #000;
+    background-color: #0D1512;
+    color: #E9F0EC;
+    scrollbar-color: #2E3E37 #0D1512;
   }
+  ::selection { background: #1D3A30; color: #E9F0EC; }
 }`;

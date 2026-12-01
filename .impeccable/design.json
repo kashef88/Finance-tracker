@@ -1,0 +1,189 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-29T18:00:00.000Z",
+  "title": "Design System: Passbook",
+  "extensions": {
+    "colorMeta": {
+      "note-green": { "role": "primary", "displayName": "Note Green", "canonical": "#1A6B57", "dark": "#56C09F", "tonalRamp": ["#0B2E25", "#114437", "#1A6B57", "#2A8A70", "#4FA98E", "#86C8B2", "#BFE2D5", "#E8F4EF"] },
+      "note-green-soft": { "role": "primary", "displayName": "Note Green Soft", "canonical": "#DCEDE6", "dark": "#1D3A30" },
+      "note-field": { "role": "primary", "displayName": "Note Field", "canonical": "#1A6B57", "dark": "#14473A" },
+      "note-ink": { "role": "neutral", "displayName": "Note Ink", "canonical": "#FFFFFF", "dark": "#F2FAF6" },
+      "note-ink-muted": { "role": "neutral", "displayName": "Note Ink Muted", "canonical": "#CFE6DC", "dark": "#A9D6C4" },
+      "note-line": { "role": "neutral", "displayName": "Note Line", "canonical": "rgba(255,255,255,0.22)", "dark": "rgba(200,255,230,0.16)" },
+      "card-violet": { "role": "secondary", "displayName": "Card Violet", "canonical": "#6A3EA1", "dark": "#B395E8", "tonalRamp": ["#2A1844", "#3E2466", "#6A3EA1", "#8059B8", "#9C7ACC", "#BBA2DF", "#DACCF0", "#F2ECFA"] },
+      "card-violet-soft": { "role": "secondary", "displayName": "Card Violet Soft", "canonical": "#EEE6F8", "dark": "#2A2140" },
+      "paylater-petrol": { "role": "secondary", "displayName": "Pay-later Petrol", "canonical": "#17708F", "dark": "#62BCD9", "tonalRamp": ["#082C39", "#0F4659", "#17708F", "#2A8BAB", "#53A6C2", "#89C4D8", "#BEE0EC", "#E8F4F8"] },
+      "paylater-petrol-soft": { "role": "secondary", "displayName": "Pay-later Petrol Soft", "canonical": "#DDEFF5", "dark": "#14303A" },
+      "loan-sienna": { "role": "secondary", "displayName": "Loan Sienna", "canonical": "#AD4D24", "dark": "#E89268", "tonalRamp": ["#3E1A0B", "#682D14", "#AD4D24", "#C66A40", "#D98A66", "#E8AF94", "#F3D3C4", "#FBEEE8"] },
+      "loan-sienna-soft": { "role": "secondary", "displayName": "Loan Sienna Soft", "canonical": "#F8E6DC", "dark": "#38231A" },
+      "savings-blue": { "role": "secondary", "displayName": "Savings Blue", "canonical": "#2C4FA6", "dark": "#8DA6F0", "tonalRamp": ["#101D42", "#1B3169", "#2C4FA6", "#4769BF", "#6E8AD3", "#9DB1E5", "#CAD6F3", "#EDF1FB"] },
+      "savings-blue-soft": { "role": "secondary", "displayName": "Savings Blue Soft", "canonical": "#E2E9FA", "dark": "#1D2640" },
+      "gold-ochre": { "role": "secondary", "displayName": "Gold Ochre", "canonical": "#8C6210", "dark": "#DDB459", "tonalRamp": ["#332305", "#563C09", "#8C6210", "#AA7D1E", "#C49B42", "#D9BC78", "#ECDAB0", "#F8F1E0"] },
+      "gold-ochre-soft": { "role": "secondary", "displayName": "Gold Ochre Soft", "canonical": "#F5ECD3", "dark": "#33290F" },
+      "fund-blue": { "role": "secondary", "displayName": "Fund Blue", "canonical": "#2F6FBF", "dark": "#7EAEEB" },
+      "fund-blue-soft": { "role": "secondary", "displayName": "Fund Blue Soft", "canonical": "#E0EBF8", "dark": "#172A3F" },
+      "property-olive": { "role": "secondary", "displayName": "Property Olive", "canonical": "#5B6820", "dark": "#B9C66C" },
+      "property-olive-soft": { "role": "secondary", "displayName": "Property Olive Soft", "canonical": "#ECEFD8", "dark": "#2A3014" },
+      "income-green": { "role": "tertiary", "displayName": "Income Green", "canonical": "#17784A", "dark": "#5CCB8F" },
+      "income-green-soft": { "role": "tertiary", "displayName": "Income Green Soft", "canonical": "#DDF1E5", "dark": "#173326" },
+      "due-red": { "role": "tertiary", "displayName": "Due Red", "canonical": "#BF3129", "dark": "#F27A6E" },
+      "due-red-soft": { "role": "tertiary", "displayName": "Due Red Soft", "canonical": "#FBE4E1", "dark": "#3A1D1A" },
+      "warn-amber": { "role": "tertiary", "displayName": "Warn Amber", "canonical": "#9A5A0B", "dark": "#E2A64C" },
+      "warn-amber-soft": { "role": "tertiary", "displayName": "Warn Amber Soft", "canonical": "#F8EBD3", "dark": "#35280F" },
+      "note-art-card": { "role": "secondary", "displayName": "Note Art Violet", "canonical": "#4E2D80", "dark": "#4E2D80" },
+      "note-art-paylater": { "role": "secondary", "displayName": "Note Art Petrol", "canonical": "#0F5670", "dark": "#0F5670" },
+      "note-art-loan": { "role": "secondary", "displayName": "Note Art Sienna", "canonical": "#86391A", "dark": "#86391A" },
+      "note-art-savings": { "role": "secondary", "displayName": "Note Art Blue", "canonical": "#1F3C86", "dark": "#1F3C86" },
+      "note-art-gold": { "role": "secondary", "displayName": "Note Art Ochre", "canonical": "#6E4C0C", "dark": "#6E4C0C" },
+      "note-art-tint": { "role": "primary", "displayName": "Note Art Green", "canonical": "#14574A", "dark": "#14574A" },
+      "security-paper": { "role": "neutral", "displayName": "Security Paper", "canonical": "#F1F4F0", "dark": "#0D1512", "tonalRamp": ["#0D1512", "#16201C", "#22302A", "#46564F", "#8C9C95", "#D5DDD5", "#E6ECE6", "#F1F4F0"] },
+      "surface": { "role": "neutral", "displayName": "Surface", "canonical": "#FFFFFF", "dark": "#16201C" },
+      "surface-alt": { "role": "neutral", "displayName": "Surface Alt", "canonical": "#F7F9F6", "dark": "#1A2521" },
+      "well": { "role": "neutral", "displayName": "Well", "canonical": "#E6ECE6", "dark": "#22302A" },
+      "separator": { "role": "neutral", "displayName": "Separator", "canonical": "#E1E7E1", "dark": "#25332D" },
+      "border": { "role": "neutral", "displayName": "Border", "canonical": "#D5DDD5", "dark": "#2E3E37" },
+      "ink": { "role": "neutral", "displayName": "Ink", "canonical": "#13211D", "dark": "#E9F0EC" },
+      "ink-secondary": { "role": "neutral", "displayName": "Ink Secondary", "canonical": "#46564F", "dark": "#B0BFB8" },
+      "ink-tertiary": { "role": "neutral", "displayName": "Ink Tertiary", "canonical": "#5E6E68", "dark": "#8C9C95" },
+      "overlay": { "role": "neutral", "displayName": "Overlay", "canonical": "rgba(10,20,16,0.45)", "dark": "rgba(0,0,0,0.6)" }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "The note field's headline figure only; 36px under 360pt wide, stepped down by length to 26px." },
+      "title1": { "displayName": "Title 1", "purpose": "Screen header titles and the large figure inside a card." },
+      "title2": { "displayName": "Title 2", "purpose": "Section titles; figures on credit card faces." },
+      "title3": { "displayName": "Title 3", "purpose": "Note stats and detail stats." },
+      "body": { "displayName": "Body", "purpose": "Field text." },
+      "body-strong": { "displayName": "Body Strong", "purpose": "Row titles, row amounts, button labels." },
+      "callout": { "displayName": "Callout", "purpose": "Note field label, sidebar nav items." },
+      "subhead": { "displayName": "Subhead", "purpose": "Chip and segment labels, legend values." },
+      "footnote": { "displayName": "Footnote", "purpose": "Section details, row subtitles, stat and field labels." },
+      "caption": { "displayName": "Caption", "purpose": "Pills, badges, secondary amounts, hints; the size floor." }
+    },
+    "shadows": [
+      { "name": "segment-lift", "value": "0 1px 4px rgba(11,26,21,0.08)", "purpose": "Selected segment of a segmented control only." },
+      { "name": "sheet", "value": "0 8px 20px rgba(11,26,21,0.10)", "purpose": "Floating bottom sheets above an overlay; opacity 0.4 on black in Dark." }
+    ],
+    "motion": [
+      { "name": "press-fade", "value": "opacity 0.75 while pressed", "purpose": "Buttons, icon buttons and the space pill acknowledge a press by dimming; rows fill with Well instead." }
+    ],
+    "breakpoints": [
+      { "name": "compact", "value": "<360px", "purpose": "14pt gutter, 36px display figure." },
+      { "name": "phone", "value": "360-767px", "purpose": "16pt gutter, bottom tab bar, header add button." },
+      { "name": "sidebar", "value": "768px", "purpose": "248pt sidebar replaces the tab bar; 24pt gutter." },
+      { "name": "wide", "value": "1100px", "purpose": "32pt gutter; content capped at 1120pt." }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The main action on a screen or sheet: Add entry, Mark paid, Save.",
+      "html": "<button class=\"ds-btn-primary\"><svg width=\"19\" height=\"19\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\"><path d=\"M12 5v14M5 12h14\"/></svg>Add entry</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 46px; padding: 0 18px; border: none; border-radius: 12px; background: #1A6B57; color: #FFFFFF; font: 600 16px/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; cursor: pointer; transition: opacity 0.12s; } .ds-btn-primary:hover { opacity: 0.9; } .ds-btn-primary:active { opacity: 0.75; } .ds-btn-primary:focus-visible { outline: 2px solid #1A6B57; outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Button (small)",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Inline row action such as Mark paid when the bill is not yet urgent.",
+      "html": "<button class=\"ds-btn-secondary\">Mark paid</button>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 12px; border: none; border-radius: 10px; background: #DCEDE6; color: #1A6B57; font: 600 14px/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; cursor: pointer; transition: opacity 0.12s; } .ds-btn-secondary:hover { opacity: 0.9; } .ds-btn-secondary:active { opacity: 0.75; } .ds-btn-secondary:focus-visible { outline: 2px solid #1A6B57; outline-offset: 2px; }"
+    },
+    {
+      "name": "Field",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "Labelled text input with optional hint.",
+      "html": "<label class=\"ds-field\"><span class=\"ds-field-label\">Amount</span><input class=\"ds-field-input\" placeholder=\"0.00 EGP\"/><span class=\"ds-field-hint\">What you paid today</span></label>",
+      "css": ".ds-field { display: flex; flex-direction: column; gap: 6px; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; } .ds-field-label { font-size: 13px; font-weight: 600; color: #46564F; } .ds-field-input { min-height: 48px; padding: 12px 14px; border: 1px solid #D5DDD5; border-radius: 12px; background: #FFFFFF; color: #13211D; font-size: 16px; } .ds-field-input::placeholder { color: #5E6E68; } .ds-field-input:focus-visible { outline: none; border-color: #1A6B57; } .ds-field-hint { font-size: 12px; font-weight: 500; color: #5E6E68; }"
+    },
+    {
+      "name": "Filter Chips",
+      "kind": "chip",
+      "refersTo": "chip-filter",
+      "description": "Horizontally scrolling filters with tabular counts; selected inverts to ink.",
+      "html": "<div class=\"ds-chips\"><button class=\"ds-chip ds-chip-on\">All <span>6</span></button><button class=\"ds-chip\">Cards <span>3</span></button><button class=\"ds-chip\">Pay-later <span>2</span></button></div>",
+      "css": ".ds-chips { display: flex; gap: 8px; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; } .ds-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid #D5DDD5; background: #FFFFFF; color: #46564F; font-size: 14px; font-weight: 600; cursor: pointer; } .ds-chip span { font-size: 12px; font-weight: 500; color: #5E6E68; font-variant-numeric: tabular-nums; } .ds-chip:hover { background: #F7F9F6; } .ds-chip:focus-visible { outline: 2px solid #1A6B57; outline-offset: 2px; } .ds-chip-on, .ds-chip-on:hover { background: #13211D; border-color: #13211D; color: #F1F4F0; } .ds-chip-on span { color: #F1F4F0; }"
+    },
+    {
+      "name": "Sidebar Navigation",
+      "kind": "nav",
+      "refersTo": "nav-sidebar",
+      "description": "Wide-screen navigation from 768pt; selected item on Note Green Soft.",
+      "html": "<nav class=\"ds-nav\"><a class=\"ds-nav-item ds-nav-on\" href=\"#\">Home</a><a class=\"ds-nav-item\" href=\"#\">Cards &amp; Cash</a><a class=\"ds-nav-item\" href=\"#\">Monthly Plans</a><a class=\"ds-nav-item\" href=\"#\">Savings &amp; Gold</a></nav>",
+      "css": ".ds-nav { display: flex; flex-direction: column; gap: 2px; width: 216px; padding: 16px; background: #F7F9F6; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; } .ds-nav-item { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 12px; color: #46564F; font-size: 15px; font-weight: 500; text-decoration: none; } .ds-nav-item:hover { background: #E6ECE6; } .ds-nav-item:focus-visible { outline: 2px solid #1A6B57; outline-offset: 2px; } .ds-nav-on, .ds-nav-on:hover { background: #DCEDE6; color: #1A6B57; font-weight: 600; }"
+    },
+    {
+      "name": "Note Hero",
+      "kind": "custom",
+      "refersTo": "note-hero",
+      "description": "The one headline figure per screen on a tinted note field with guilloche behind it.",
+      "html": "<section class=\"ds-note\"><svg class=\"ds-note-rosette\" viewBox=\"0 0 100 100\" width=\"300\" height=\"300\"><g fill=\"none\" stroke=\"rgba(255,255,255,0.22)\" stroke-width=\"0.35\"><circle cx=\"50\" cy=\"50\" r=\"44\"/><circle cx=\"50\" cy=\"50\" r=\"38\"/><circle cx=\"50\" cy=\"50\" r=\"32\"/><circle cx=\"50\" cy=\"50\" r=\"26\"/><ellipse cx=\"50\" cy=\"50\" rx=\"46\" ry=\"13\"/><ellipse cx=\"50\" cy=\"50\" rx=\"46\" ry=\"13\" transform=\"rotate(30 50 50)\"/><ellipse cx=\"50\" cy=\"50\" rx=\"46\" ry=\"13\" transform=\"rotate(60 50 50)\"/><ellipse cx=\"50\" cy=\"50\" rx=\"46\" ry=\"13\" transform=\"rotate(90 50 50)\"/><ellipse cx=\"50\" cy=\"50\" rx=\"46\" ry=\"13\" transform=\"rotate(120 50 50)\"/><ellipse cx=\"50\" cy=\"50\" rx=\"46\" ry=\"13\" transform=\"rotate(150 50 50)\"/></g></svg><div class=\"ds-note-top\"><span class=\"ds-note-label\">Left to spend this month</span><span class=\"ds-note-badge\">Comfortable month</span></div><div class=\"ds-note-value\">19,300 EGP</div><div class=\"ds-note-stats\"><div><span>Income</span><b>+61.8K EGP</b></div><div><span>Bills due</span><b>13.3K EGP</b></div><div><span>Spent so far</span><b>6,500 EGP</b></div></div></section>",
+      "css": ".ds-note { position: relative; overflow: hidden; padding: 20px; border-radius: 22px; background: #1A6B57; color: #FFFFFF; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; } .ds-note-rosette { position: absolute; right: -90px; top: -80px; pointer-events: none; } .ds-note-top { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; } .ds-note-label { font-size: 15px; font-weight: 500; color: #CFE6DC; } .ds-note-badge { padding: 5px 10px; border-radius: 999px; background: rgba(255,255,255,0.14); font-size: 12px; font-weight: 500; } .ds-note-value { position: relative; margin-top: 8px; font-size: 44px; font-weight: 700; letter-spacing: -1.2px; font-variant-numeric: tabular-nums; } .ds-note-stats { position: relative; display: flex; flex-wrap: wrap; margin-top: 20px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.22); } .ds-note-stats div { flex: 1 1 96px; display: flex; flex-direction: column; gap: 2px; } .ds-note-stats span { font-size: 13px; color: #CFE6DC; } .ds-note-stats b { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }"
+    },
+    {
+      "name": "Card with Rows",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Flat grouped surface of money rows, each led by a kind tile.",
+      "html": "<div class=\"ds-card\"><div class=\"ds-row\"><span class=\"ds-tile ds-tile-card\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2\"/><path d=\"M3 10h18\"/></svg></span><span class=\"ds-row-text\"><b>CIB Titanium card bill</b><small>In 15 days · Dec 15 · Card bill</small></span><span class=\"ds-row-amt\">9,250 EGP</span></div><div class=\"ds-row\"><span class=\"ds-tile ds-tile-paylater\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"M6 7h12l-1 13H7L6 7z\"/><path d=\"M9 7a3 3 0 0 1 6 0\"/></svg></span><span class=\"ds-row-text\"><b>Fridge (3/12)</b><small>In 11 days · Dec 10 · Pay-later</small></span><span class=\"ds-row-amt\">4,600 EGP</span></div></div>",
+      "css": ".ds-card { background: #FFFFFF; border: 1px solid #E1E7E1; border-radius: 16px; overflow: hidden; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; } .ds-row { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 12px 16px; } .ds-row + .ds-row { border-top: 1px solid #E1E7E1; } .ds-row:hover { background: #E6ECE6; } .ds-tile { width: 40px; height: 40px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; } .ds-tile-card { background: #EEE6F8; color: #6A3EA1; } .ds-tile-paylater { background: #DDEFF5; color: #17708F; } .ds-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; } .ds-row-text b { font-size: 16px; font-weight: 600; color: #13211D; } .ds-row-text small { font-size: 13px; color: #5E6E68; font-variant-numeric: tabular-nums; } .ds-row-amt { font-size: 16px; font-weight: 600; color: #13211D; font-variant-numeric: tabular-nums; }"
+    },
+    {
+      "name": "Segmented Control",
+      "kind": "custom",
+      "refersTo": "segmented",
+      "description": "Two to four equal options in a Well trough; selected segment lifts slightly.",
+      "html": "<div class=\"ds-seg\" role=\"tablist\"><button class=\"ds-seg-on\" role=\"tab\">6M</button><button role=\"tab\">12M</button></div>",
+      "css": ".ds-seg { display: inline-flex; gap: 3px; padding: 3px; min-height: 46px; border-radius: 12px; background: #E6ECE6; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; } .ds-seg button { flex: 1; min-width: 52px; min-height: 40px; padding: 0 6px; border: none; border-radius: 9px; background: transparent; color: #46564F; font-size: 14px; font-weight: 500; cursor: pointer; } .ds-seg button:hover { color: #13211D; } .ds-seg button:focus-visible { outline: 2px solid #1A6B57; outline-offset: 1px; } .ds-seg .ds-seg-on { background: #FFFFFF; color: #13211D; font-weight: 600; box-shadow: 0 1px 4px rgba(11,26,21,0.08); }"
+    },
+    {
+      "name": "Kind Pills",
+      "kind": "chip",
+      "refersTo": "pill",
+      "description": "Non-interactive status in a kind's soft wash and hue.",
+      "html": "<div class=\"ds-pills\"><span class=\"ds-pill ds-pill-loan\">Loan</span><span class=\"ds-pill ds-pill-gold\">Gold</span><span class=\"ds-pill ds-pill-due\">Due in 2 days</span></div>",
+      "css": ".ds-pills { display: flex; gap: 8px; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; } .ds-pill { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; } .ds-pill-loan { background: #F8E6DC; color: #AD4D24; } .ds-pill-gold { background: #F5ECD3; color: #8C6210; } .ds-pill-due { background: #FBE4E1; color: #BF3129; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Banknote Security Print",
+    "overview": "Money that looks like money. Each kind of money wears its own note colour, the way Egyptian pound notes are told apart at a glance, and every screen's one headline figure is printed on a tinted note field with fine-line guilloche behind it. Everything else is calm security paper: a cool green-grey ground, white grouped surfaces with hairline separators, and ink in three steps.\n\nDensity is moderate and list-led. A screen opens on its note field, then reads as titled sections of flat cards made of rows, each row led by a small denomination tile. On phones the app is a single column under a large title with a bottom tab bar; from 768pt wide a sidebar takes over navigation and the content splits into two areas or a measured grid. Light and Dark both follow the system and are built from the same palette roles.\n\nThe system refuses the dark-navy fintech dashboard and the warm cream paper look it replaced: no cream grounds, no pure black, no perforations or boarding-pass motifs, no neon charts.",
+    "keyCharacteristics": [
+      "Denomination hues are data colour: violet cards, petrol-blue pay-later, sienna loans, blue savings, ochre gold, green income, red due.",
+      "One note field per screen, carrying the screen's headline figure at display size with tabular numerals.",
+      "Guilloche rosette line work only behind that headline figure.",
+      "Flat white cards on security-paper ground, separated by 1px hairlines rather than shadow.",
+      "Platform-native controls: system type, Ionicons, native tab bar and alerts, modal sheet for new entries."
+    ],
+    "rules": [
+      { "name": "The Denomination Rule", "body": "Every kind of money has exactly one hue, and that hue appears wherever the money does: its row tile, its pill, its meter, its legend dot, its chart segment and its section's note field. A denomination hue never decorates anything that is not that kind of money, and the tint never stands in for one.", "section": "colors" },
+      { "name": "The Palette Tokens Rule", "body": "Light and Dark are two values of the same named roles. Screens read colour only through the active palette (usePalette, useThemedStyles, kindColors) or the fixed note-art hues; no screen hard-codes a hex for a role the palette already names.", "section": "colors" },
+      { "name": "The Tabular Figures Rule", "body": "Every amount, count, percentage and date in a row subtitle uses tabular numerals (tabular), so columns of money align and figures do not jitter when they update.", "section": "typography" },
+      { "name": "The Plain Words Rule", "body": "Labels are sentence case and plain language (\"Left to spend this month\", \"Bills due\", \"Mark paid\", \"What you're worth\"). No uppercase tracking, no banking or developer jargon in any visible string.", "section": "typography" },
+      { "name": "The No Kicker Rule", "body": "A section is introduced by its Title 2 and an optional footnote detail line beneath it. No small uppercase or tracked eyebrow label above a title or a figure.", "section": "typography" },
+      { "name": "The Measured Grid Rule", "body": "Columns are computed from the measured container width (onLayout), so a sidebar or a Split can never squeeze a multi-column layout into overflow. Never pick a column count from the window width.", "section": "layout" },
+      { "name": "The One Add Rule", "body": "Each screen context has one primary add action: the sidebar button on wide screens, the header icon button on phones, or a small \"Add\" in a section header where the section owns its own kind of entry.", "section": "layout" },
+      { "name": "The Flat Card Rule", "body": "Cards never cast a shadow and never nest. A card holds rows, stats or a chart directly; if content needs grouping inside a card, use a hairline divider or a Well-tinted block, never another bordered card.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do colour every piece of money by its kind through kindColors: violet cards, petrol-blue pay-later, sienna loans, blue savings, blue funds, olive property, ochre gold, green income, red due.",
+      "Do give each screen exactly one Note Hero for its headline figure, and keep the guilloche behind that figure only.",
+      "Do lead every money row with a Kind Tile.",
+      "Do set every figure in tabular numerals and every label in sentence case plain language.",
+      "Do build both schemes from palette roles; test every new surface in Light and Dark.",
+      "Do keep touch targets at least 44pt on iOS and 48dp on Android, using hitSlop to extend visually smaller controls (small buttons 40pt + 4, icon buttons 40pt + 6, the space pill 36pt + 6).",
+      "Do size columns with Grid and Split from the measured width."
+    ],
+    "donts": [
+      "Don't mark a kind of money with a coloured side bar or left border stripe; the leading tile is the marker.",
+      "Don't put a second note field, or a guilloche, anywhere else on a screen; no rosettes on cards, sheets, empty states or credit card faces.",
+      "Don't nest a card inside a card.",
+      "Don't add eyebrow kickers: no small uppercase tracked label above a title or figure.",
+      "Don't hard-code hex values for roles the palette already names, and don't use cream grounds or pure black.",
+      "Don't use a denomination hue for decoration, emphasis or branding; Note Green is the only non-data accent.",
+      "Don't choose column counts from the window width."
+    ]
+  }
+}

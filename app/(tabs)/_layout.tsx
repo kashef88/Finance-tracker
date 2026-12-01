@@ -1,70 +1,220 @@
-import { SymbolView } from 'expo-symbols';
-import { Link, Tabs } from 'expo-router';
-import { Platform, Pressable } from 'react-native';
+import React from 'react';
+import { Tabs, usePathname, useRouter } from 'expo-router';
+import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useFinance } from '@/src/context/FinanceContext';
+import { Palette, radius, space, type, usePalette, useThemedStyles } from '@/src/ui/theme';
+import { SIDEBAR_WIDTH, useLayout } from '@/src/ui/layout';
+import { Button, IconButton } from '@/src/ui/kit';
 
-import Colors from '@/constants/Colors';
-import { useColorScheme } from '@/components/useColorScheme';
-import { useClientOnlyValue } from '@/components/useClientOnlyValue';
+type IconName = React.ComponentProps<typeof Ionicons>['name'];
+
+const NAV: {
+  name: 'index' | 'accounts' | 'installments' | 'investments' | 'settings';
+  href: string;
+  match: string;
+  tab: string;
+  title: string;
+  icon: IconName;
+  iconOn: IconName;
+}[] = [
+  { name: 'index', href: '/', match: '/', tab: 'Home', title: 'Home', icon: 'home-outline', iconOn: 'home' },
+  { name: 'accounts', href: '/accounts', match: '/accounts', tab: 'Cards', title: 'Cards & Cash', icon: 'card-outline', iconOn: 'card' },
+  { name: 'installments', href: '/installments', match: '/installments', tab: 'Plans', title: 'Monthly Plans', icon: 'calendar-outline', iconOn: 'calendar' },
+  { name: 'investments', href: '/investments', match: '/investments', tab: 'Savings', title: 'Savings & Gold', icon: 'trending-up-outline', iconOn: 'trending-up' },
+  { name: 'settings', href: '/settings', match: '/settings', tab: 'Settings', title: 'Settings', icon: 'settings-outline', iconOn: 'settings' },
+];
+
+function cleanSpaceName(name?: string) {
+  return (name || 'Personal').replace(/\s*Vault$/i, '');
+}
 
 export default function TabLayout() {
-  const colorScheme = useColorScheme();
+  const c = usePalette();
+  const s = useThemedStyles(styles);
+  const { hasSidebar } = useLayout();
+  const router = useRouter();
+  const pathname = usePathname();
+  const { activeVault, vaultProfiles, switchVault } = useFinance();
+  const spaceName = cleanSpaceName(activeVault?.name);
+
+  const isActive = (match: string) =>
+    match === '/' ? pathname === '/' || pathname === '/index' : pathname.startsWith(match);
+
+  const SpaceButton = (
+    <Pressable
+      onPress={() => router.push('/settings')}
+      accessibilityRole="button"
+      accessibilityLabel={`Space: ${spaceName}. Manage spaces in Settings`}
+      hitSlop={6}
+      style={({ pressed }) => [s.spacePill, pressed && { opacity: 0.7 }]}
+    >
+      <View style={[s.spaceDot, { backgroundColor: c.tint }]} />
+      <Text style={s.spacePillText} numberOfLines={1}>
+        {spaceName}
+      </Text>
+    </Pressable>
+  );
 
   return (
-    <Tabs
-      screenOptions={{
-        tabBarActiveTintColor: Colors[colorScheme].tint,
-        // Disable the static render of the header on web
-        // to prevent a hydration error in React Navigation v6.
-        headerShown: useClientOnlyValue(false, true),
-      }}>
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: 'Tab One',
-          tabBarIcon: ({ color }) => (
-            <SymbolView
-              name={{
-                ios: 'chevron.left.forwardslash.chevron.right',
-                android: 'code',
-                web: 'code',
-              }}
-              tintColor={color}
-              size={28}
-            />
-          ),
-          headerRight: () => (
-            <Link href="/modal" asChild>
-              <Pressable style={{ marginRight: 15 }}>
-                {({ pressed }) => (
-                  <SymbolView
-                    name={{ ios: 'info.circle', android: 'info', web: 'info' }}
-                    size={25}
-                    tintColor={Colors[colorScheme].text}
-                    style={{ opacity: pressed ? 0.5 : 1 }}
-                  />
+    <View style={[s.root, { flexDirection: hasSidebar ? 'row' : 'column' }]}>
+      {hasSidebar && (
+        <View style={s.sidebar}>
+          <ScrollView contentContainerStyle={{ flexGrow: 1, padding: space.md, gap: space.lg }}>
+            <View style={s.brand}>
+              <View style={s.brandMark}>
+                <Ionicons name="wallet" size={18} color="#FFFFFF" />
+              </View>
+              <Text style={s.brandName}>Passbook</Text>
+            </View>
+
+            <Button label="Add entry" icon="add" onPress={() => router.push('/modal')} full />
+
+            <View style={{ gap: 2 }} accessibilityRole="tablist">
+              {NAV.map((item) => {
+                const on = isActive(item.match);
+                return (
+                  <Pressable
+                    key={item.name}
+                    onPress={() => router.push(item.href as never)}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: on }}
+                    style={({ pressed }) => [
+                      s.navItem,
+                      on && { backgroundColor: c.tintSoft },
+                      pressed && !on && { backgroundColor: c.well },
+                    ]}
+                  >
+                    <Ionicons name={on ? item.iconOn : item.icon} size={20} color={on ? c.tint : c.ink2} />
+                    <Text style={[s.navText, on && { color: c.tint, fontWeight: '600' }]}>{item.title}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <View style={{ flex: 1 }} />
+
+            <View style={{ gap: 2 }}>
+              <Text style={s.sideHeading}>Spaces</Text>
+              {vaultProfiles.map((space_) => {
+                const on = activeVault?.id === space_.id;
+                return (
+                  <Pressable
+                    key={space_.id}
+                    onPress={() => switchVault(space_.id)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: on }}
+                    style={({ pressed }) => [s.navItem, pressed && { backgroundColor: c.well }]}
+                  >
+                    <View style={[s.spaceDot, { backgroundColor: on ? c.tint : c.border }]} />
+                    <Text style={[s.navText, on && { color: c.ink, fontWeight: '600' }]} numberOfLines={1}>
+                      {cleanSpaceName(space_.name)}
+                    </Text>
+                    {on ? <Ionicons name="checkmark" size={18} color={c.tint} /> : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+          </ScrollView>
+        </View>
+      )}
+
+      <View style={{ flex: 1 }}>
+        <Tabs
+          screenOptions={{
+            sceneStyle: { backgroundColor: c.bg },
+            tabBarActiveTintColor: c.tint,
+            tabBarInactiveTintColor: c.ink3,
+            tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
+            tabBarStyle: hasSidebar
+              ? { display: 'none' }
+              : {
+                  backgroundColor: c.surface,
+                  borderTopColor: c.separator,
+                  borderTopWidth: 1,
+                  ...(Platform.OS === 'web' ? { height: 70, paddingTop: 6, paddingBottom: 12 } : null),
+                },
+            headerStyle: {
+              backgroundColor: c.bg,
+              borderBottomWidth: 0,
+              elevation: 0,
+              shadowOpacity: 0,
+            },
+            headerShadowVisible: false,
+            headerTitleAlign: 'left',
+            headerTitleStyle: { ...type.title1, color: c.ink },
+            headerRight: () => (
+              <View style={s.headerActions}>
+                {hasSidebar ? null : SpaceButton}
+                {hasSidebar ? null : (
+                  <IconButton icon="add" label="Add entry" onPress={() => router.push('/modal')} />
                 )}
-              </Pressable>
-            </Link>
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="two"
-        options={{
-          title: 'Tab Two',
-          tabBarIcon: ({ color }) => (
-            <SymbolView
-              name={{
-                ios: 'chevron.left.forwardslash.chevron.right',
-                android: 'code',
-                web: 'code',
+              </View>
+            ),
+          }}
+        >
+          {NAV.map((item) => (
+            <Tabs.Screen
+              key={item.name}
+              name={item.name}
+              options={{
+                // Short titles on phones keep the header clear of the space switcher.
+                title: hasSidebar ? item.title : item.tab,
+                tabBarLabel: item.tab,
+                tabBarIcon: ({ color, focused }) => (
+                  <Ionicons name={focused ? item.iconOn : item.icon} size={23} color={String(color)} />
+                ),
               }}
-              tintColor={color}
-              size={28}
             />
-          ),
-        }}
-      />
-    </Tabs>
+          ))}
+          <Tabs.Screen name="two" options={{ href: null }} />
+        </Tabs>
+      </View>
+    </View>
   );
 }
+
+const styles = (c: Palette) => ({
+  root: { flex: 1, backgroundColor: c.bg },
+  sidebar: {
+    width: SIDEBAR_WIDTH,
+    backgroundColor: c.surfaceAlt,
+    borderRightWidth: 1,
+    borderRightColor: c.separator,
+  },
+  brand: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 10, paddingHorizontal: 4, paddingTop: 8 },
+  brandMark: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: c.note,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+  },
+  brandName: { ...type.title3, color: c.ink },
+  navItem: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: 12,
+    minHeight: 44,
+    paddingHorizontal: 12,
+    borderRadius: radius.md,
+  },
+  navText: { ...type.callout, color: c.ink2, flex: 1 },
+  sideHeading: { ...type.footnote, fontWeight: '600' as const, color: c.ink3, paddingHorizontal: 12, marginBottom: 4 },
+  headerActions: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 10, marginRight: 16 },
+  spacePill: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: 6,
+    height: 36,
+    maxWidth: 132,
+    paddingHorizontal: 12,
+    borderRadius: radius.pill,
+    backgroundColor: c.surface,
+    borderWidth: 1,
+    borderColor: c.border,
+  },
+  spaceDot: { width: 8, height: 8, borderRadius: 4 },
+  spacePillText: { ...type.subhead, fontWeight: '600' as const, color: c.ink, flexShrink: 1 },
+});
