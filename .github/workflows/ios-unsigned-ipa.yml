@@ -1,4 +1,4 @@
-# Builds an UNSIGNED iPhone app file (Passbook.ipa) on GitHub's free macOS
+# Builds an UNSIGNED iPhone app file (finance-tracker.ipa) on GitHub's free macOS
 # machines. Install it on your iPhone with SideStore, which signs it with your
 # free Apple Account. See docs/install-ios-sidestore.md.
 #
@@ -63,19 +63,19 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             build | tail -n 200
 
-      - name: Package Passbook.ipa
+      - name: Package finance-tracker.ipa
         run: |
           APP=$(ls -d ios/build/Build/Products/Release-iphoneos/*.app | head -1)
           echo "App bundle: $APP"
           mkdir -p out/Payload
           cp -R "$APP" out/Payload/
           cd out
-          zip -qry Passbook.ipa Payload
-          ls -lh Passbook.ipa
+          zip -qry finance-tracker.ipa Payload
+          ls -lh finance-tracker.ipa
 
       - name: Upload the .ipa
         uses: actions/upload-artifact@v4
         with:
-          name: Passbook-ipa
-          path: out/Passbook.ipa
+          name: finance-tracker-ipa
+          path: out/finance-tracker.ipa
           retention-days: 30
