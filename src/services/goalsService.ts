@@ -122,8 +122,10 @@ export async function deleteSavingsGoal(id: string): Promise<void> {
       ts,
       id,
     ]);
+    // Only lines still showing; ones removed earlier must stay removed if the goal is restored.
     await db.runAsync(
-      `UPDATE goal_contributions SET deleted_at = ?, updated_at = ?, sync_status = 'pending' WHERE goal_id = ?;`,
+      `UPDATE goal_contributions SET deleted_at = ?, updated_at = ?, sync_status = 'pending'
+       WHERE goal_id = ? AND deleted_at IS NULL;`,
       [ts, ts, id]
     );
   });

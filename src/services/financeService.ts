@@ -1476,6 +1476,16 @@ export async function getAllTransactions(): Promise<Transaction[]> {
   );
 }
 
+/**
+ * Card bill, plan and savings payments also changed a card statement, plan
+ * schedule or holding. Deleting or re-pricing just the entry would leave those
+ * out of step with the bank balance, so only their text and date can change.
+ */
+const LOCKED_ENTRY_TYPES: Transaction['type'][] = ['cc_payment', 'installment_payment', 'investment_buy'];
+export function isLockedEntry(type: Transaction['type']): boolean {
+  return LOCKED_ENTRY_TYPES.includes(type);
+}
+
 type BalanceSide = Pick<
   Transaction,
   'type' | 'amount' | 'from_account_type' | 'from_account_id' | 'to_account_type' | 'to_account_id'
@@ -1543,6 +1553,9 @@ export async function updateTransaction(
     [id]
   );
   if (!existing) return;
+  if (isLockedEntry(existing.type) && Math.abs(input.amount - existing.amount) > 0.0001) {
+    throw new Error(t('The amount of this payment can’t be changed here.'));
+  }
 
   const canMove = existing.type === 'expense' || existing.type === 'income' || existing.type === 'transfer';
   const next: BalanceSide = {
@@ -1653,6 +1666,9 @@ export async function deleteTransaction(id: string): Promise<void> {
     [id]
   );
   if (!existing) return;
+  if (isLockedEntry(existing.type)) {
+    throw new Error(t('This payment also changed a card, plan or savings, so it can’t be deleted here.'));
+  }
 
   if (existing.type === 'expense') {
     if (existing.from_account_type === 'debit' && existing.from_account_id) {

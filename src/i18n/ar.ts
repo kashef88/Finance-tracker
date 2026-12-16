@@ -835,4 +835,8 @@ export const AR: Record<string, string> = {
   'Next: {a} · {b} · {c}': 'التالي: {a} · {b} · {c}',
   'No bills coming up': 'لا توجد فواتير قادمة',
   'Spent {a} · Bills due {b}': 'المصروف {a} · فواتير مستحقة {b}',
+  // Locked payment entries
+  'The amount of this payment can’t be changed here.': 'لا يمكن تغيير مبلغ هذه الدفعة هنا.',
+  'This payment also changed a card, plan or savings, so it can’t be deleted here.': 'هذه الدفعة غيّرت أيضًا بطاقة أو خطة أو مدخرات، لذا لا يمكن حذفها هنا.',
+  'This payment also changed a card, plan or savings, so its amount stays as it is.': 'هذه الدفعة غيّرت أيضًا بطاقة أو خطة أو مدخرات، لذا يبقى مبلغها كما هو.',
 };

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
 import { useFinance } from '@/src/context/FinanceContext';
-import { deleteTransaction, restoreTransaction, updateTransaction } from '@/src/services/financeService';
+import { deleteTransaction, isLockedEntry, restoreTransaction, updateTransaction } from '@/src/services/financeService';
 import { PaymentSourceType, Transaction } from '@/src/types/finance';
 import { categoriesFor } from '@/src/utils/categories';
 import { formatCurrency } from '@/src/utils/format';
@@ -36,6 +36,7 @@ function EditForm({ tx, onClose }: { tx: Transaction; onClose: () => void }) {
   );
   const [toId, setToId] = useState(tx.to_account_id || '');
   const [saving, setSaving] = useState(false);
+  const locked = isLockedEntry(tx.type);
 
   const chipKind = tx.type === 'expense' ? 'expense' : tx.type === 'income' ? 'income' : null;
   const categoryOptions = chipKind
@@ -120,6 +121,8 @@ function EditForm({ tx, onClose }: { tx: Transaction; onClose: () => void }) {
         value={amount}
         onChangeText={setAmount}
         inputStyle={tabular}
+        editable={!locked}
+        hint={locked ? t('This payment also changed a card, plan or savings, so its amount stays as it is.') : undefined}
       />
       {chipKind ? (
         <View style={{ gap: 6 }}>
@@ -158,14 +161,16 @@ function EditForm({ tx, onClose }: { tx: Transaction; onClose: () => void }) {
           marginTop: space.xs,
         }}
       >
-        <Button
-          variant="danger"
-          icon="trash-outline"
-          label={t('Delete')}
-          onPress={handleDelete}
-          loading={saving}
-          style={{ marginRight: 'auto' }}
-        />
+        {locked ? null : (
+          <Button
+            variant="danger"
+            icon="trash-outline"
+            label={t('Delete')}
+            onPress={handleDelete}
+            loading={saving}
+            style={{ marginRight: 'auto' }}
+          />
+        )}
         <Button variant="plain" label={t('Cancel')} onPress={onClose} />
         <Button label={t('Save changes')} onPress={handleSave} loading={saving} />
       </View>

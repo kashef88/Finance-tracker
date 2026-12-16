@@ -1,0 +1,356 @@
+import { freshServices } from '@/test-utils/db';
+import { restoreClock, setToday } from '@/test-utils/clock';
+
+type Services = Awaited<ReturnType<typeof freshServices>>;
+let s: Services;
+let bank: string;
+
+beforeEach(async () => {
+  setToday('2026-12-16T10:00:00');
+  s = await freshServices();
+  bank = await s.finance.createDebitAccount({
+    name: 'Main',
+    bank_name: 'NBE',
+    account_type: 'checking',
+    currency_code: 'EGP',
+    initial_balance: 1000,
+  });
+});
+afterEach(restoreClock);
+
+const balance = async (id = bank) => (await s.finance.getDebitAccounts()).find((a) => a.id === id)!.current_balance;
+const card = async (id: string) => (await s.finance.getCreditCardsComputed()).find((c) => c.id === id)!;
+const expense = (amount: number, over: Record<string, unknown> = {}) =>
+  s.finance.recordTransaction({
+    title: 'Groceries',
+    type: 'expense',
+    amount,
+    currency_code: 'EGP',
+    category: 'Groceries',
+    from_account_type: 'debit',
+    from_account_id: bank,
+    ...over,
+  });
+const newCard = () =>
+  s.finance.createCreditCard({
+    name: 'CIB Visa',
+    bank_name: 'CIB',
+    last_four: '1234',
+    credit_limit: 10000,
+    statement_day: 25,
+    due_day: 10,
+    currency_code: 'EGP',
+    current_statement_balance: 0,
+    unbilled_balance: 0,
+  });
+
+describe('everyday entries and balances', () => {
+  test('expense, income and transfer move the right balances', async () => {
+    const savings = await s.finance.createDebitAccount({
+      name: 'Savings', bank_name: 'CIB', account_type: 'checking', currency_code: 'EGP', initial_balance: 0,
+    });
+    await expense(200);
+    await s.finance.recordTransaction({
+      title: 'Salary', type: 'income', amount: 5000, currency_code: 'EGP', category: 'Salary',
+      to_account_type: 'debit', to_account_id: bank,
+    });
+    await s.finance.recordTransaction({
+      title: 'Move', type: 'transfer', amount: 300, currency_code: 'EGP', category: 'Transfer',
+      from_account_type: 'debit', from_account_id: bank, to_account_type: 'debit', to_account_id: savings,
+    });
+    expect(await balance()).toBe(1000 - 200 + 5000 - 300);
+    expect(await balance(savings)).toBe(300);
+  });
+
+  test('card purchase adds to the card, not the bank', async () => {
+    const cc = await newCard();
+    await expense(150, { from_account_type: 'credit_card', from_account_id: cc });
+    expect(await balance()).toBe(1000);
+    expect((await card(cc)).unbilled_balance).toBe(150);
+    expect((await card(cc)).available_limit).toBe(9850);
+  });
+
+  test('editing the amount applies only the difference', async () => {
+    const id = await expense(200);
+    await s.finance.updateTransaction(id, { title: 'Groceries', amount: 260, category: 'Groceries', date: '2026-12-16' });
+    expect(await balance()).toBe(740);
+  });
+
+  test('moving an entry to another account fixes both balances', async () => {
+    const other = await s.finance.createDebitAccount({
+      name: 'Cash', bank_name: '', account_type: 'cash', currency_code: 'EGP', initial_balance: 100,
+    });
+    const id = await expense(50);
+    await s.finance.updateTransaction(id, {
+      title: 'Groceries', amount: 50, category: 'Groceries', date: '2026-12-16',
+      from_account_type: 'debit', from_account_id: other,
+    });
+    expect(await balance()).toBe(1000);
+    expect(await balance(other)).toBe(50);
+  });
+
+  test('moving a card purchase onto the bank clears the card', async () => {
+    const cc = await newCard();
+    const id = await expense(80, { from_account_type: 'credit_card', from_account_id: cc });
+    await s.finance.updateTransaction(id, {
+      title: 'Groceries', amount: 80, category: 'Groceries', date: '2026-12-16',
+      from_account_type: 'debit', from_account_id: bank,
+    });
+    expect((await card(cc)).unbilled_balance).toBe(0);
+    expect(await balance()).toBe(920);
+  });
+
+  test('a transfer cannot be edited to go to the same account', async () => {
+    const savings = await s.finance.createDebitAccount({
+      name: 'Savings', bank_name: '', account_type: 'checking', currency_code: 'EGP', initial_balance: 0,
+    });
+    const id = await s.finance.recordTransaction({
+      title: 'Move', type: 'transfer', amount: 10, currency_code: 'EGP', category: 'Transfer',
+      from_account_type: 'debit', from_account_id: bank, to_account_type: 'debit', to_account_id: savings,
+    });
+    await expect(
+      s.finance.updateTransaction(id, {
+        title: 'Move', amount: 10, category: 'Transfer', date: '2026-12-16', to_account_id: bank,
+      })
+    ).rejects.toThrow();
+    expect(await balance()).toBe(990);
+  });
+});
+
+describe('delete and undo', () => {
+  test.each(['expense', 'income', 'transfer'] as const)('deleting a(n) %s reverses it and Undo puts it back', async (type) => {
+    const savings = await s.finance.createDebitAccount({
+      name: 'Savings', bank_name: '', account_type: 'checking', currency_code: 'EGP', initial_balance: 500,
+    });
+    const id = await s.finance.recordTransaction({
+      title: 'Entry', type, amount: 120, currency_code: 'EGP', category: 'Other',
+      from_account_type: type === 'income' ? null : 'debit',
+      from_account_id: type === 'income' ? null : bank,
+      to_account_type: type === 'expense' ? null : 'debit',
+      to_account_id: type === 'expense' ? null : type === 'income' ? bank : savings,
+    });
+    const after = [await balance(), await balance(savings)];
+
+    await s.finance.deleteTransaction(id);
+    expect([await balance(), await balance(savings)]).toEqual([1000, 500]);
+    expect((await s.finance.getAllTransactions()).map((t) => t.id)).not.toContain(id);
+
+    await s.finance.restoreTransaction(id);
+    expect([await balance(), await balance(savings)]).toEqual(after);
+    expect((await s.finance.getAllTransactions()).map((t) => t.id)).toContain(id);
+  });
+
+  test('deleting twice or restoring twice changes nothing more', async () => {
+    const id = await expense(100);
+    await s.finance.deleteTransaction(id);
+    await s.finance.deleteTransaction(id);
+    expect(await balance()).toBe(1000);
+    await s.finance.restoreTransaction(id);
+    await s.finance.restoreTransaction(id);
+    expect(await balance()).toBe(900);
+  });
+
+  test('card purchase delete and Undo restore the card exactly', async () => {
+    const cc = await newCard();
+    const id = await expense(150, { from_account_type: 'credit_card', from_account_id: cc });
+    await s.finance.deleteTransaction(id);
+    expect((await card(cc)).unbilled_balance).toBe(0);
+    await s.finance.restoreTransaction(id);
+    expect((await card(cc)).unbilled_balance).toBe(150);
+  });
+
+  test('a card bill payment cannot be deleted without giving the money back', async () => {
+    const cc = await s.finance.createCreditCard({
+      name: 'CIB Visa', bank_name: 'CIB', last_four: '1234', credit_limit: 10000, statement_day: 25, due_day: 10,
+      currency_code: 'EGP', current_statement_balance: 400, unbilled_balance: 0,
+    });
+    await s.finance.payCreditCardStatement({ credit_card_id: cc, from_debit_account_id: bank, amount: 400 });
+    expect(await balance()).toBe(600);
+    const payment = (await s.finance.getAllTransactions()).find((t) => t.type === 'cc_payment')!;
+
+    // Deleting only the entry would leave the bank 400 short with no record of why.
+    await expect(s.finance.deleteTransaction(payment.id)).rejects.toThrow(/can’t be deleted/);
+    expect((await s.finance.getAllTransactions()).some((t) => t.id === payment.id)).toBe(true);
+    expect(await balance()).toBe(600);
+    expect(s.finance.isLockedEntry('cc_payment')).toBe(true);
+    expect(s.finance.isLockedEntry('expense')).toBe(false);
+  });
+
+  test('a card bill payment amount cannot be edited out of step with the bank', async () => {
+    const cc = await s.finance.createCreditCard({
+      name: 'CIB Visa', bank_name: 'CIB', last_four: '1234', credit_limit: 10000, statement_day: 25, due_day: 10,
+      currency_code: 'EGP', current_statement_balance: 400, unbilled_balance: 0,
+    });
+    await s.finance.payCreditCardStatement({ credit_card_id: cc, from_debit_account_id: bank, amount: 400 });
+    const payment = (await s.finance.getAllTransactions()).find((t) => t.type === 'cc_payment')!;
+    await expect(
+      s.finance.updateTransaction(payment.id, { title: payment.title, amount: 50, category: payment.category, date: payment.date })
+    ).rejects.toThrow(/can’t be changed/);
+    // Renaming is still fine, and the recorded amount still matches what left the bank.
+    await s.finance.updateTransaction(payment.id, { title: 'Visa bill', amount: 400, category: payment.category, date: payment.date });
+    const now = (await s.finance.getAllTransactions()).find((t) => t.id === payment.id)!;
+    expect(now.title).toBe('Visa bill');
+    expect(1000 - (await balance())).toBe(now.amount);
+  });
+});
+
+describe('regular bills', () => {
+  const rent = () =>
+    s.finance.createRecurringBill({
+      title: 'Rent', category: 'Bills & Utilities', amount: 300, currency_code: 'EGP', day_of_month: 20,
+      default_payment_source_type: 'debit', default_payment_source_id: bank,
+    });
+  const bill = async (id: string) => (await s.finance.getRecurringBills()).find((b) => b.id === id);
+
+  test('first due date is this month when the day is still ahead', async () => {
+    expect((await bill(await rent()))!.next_due_date).toBe('2026-12-20');
+    expect(s.finance.firstBillDueDate(5)).toBe('2027-01-05');
+  });
+
+  test('paying records the expense and moves the bill to next month; Undo reverses both', async () => {
+    const id = await rent();
+    const paid = await s.finance.payRecurringBill({ bill_id: id, amount: 320, source_type: 'debit', source_id: bank });
+    expect(await balance()).toBe(680);
+    expect((await bill(id))!.next_due_date).toBe('2027-01-20');
+
+    await s.finance.undoRecurringBillPayment({ bill_id: id, ...paid });
+    expect(await balance()).toBe(1000);
+    expect((await bill(id))!.next_due_date).toBe('2026-12-20');
+    expect(await s.finance.getAllTransactions()).toHaveLength(0);
+  });
+
+  test('paying zero is refused', async () => {
+    const id = await rent();
+    await expect(s.finance.payRecurringBill({ bill_id: id, amount: 0, source_type: 'debit', source_id: bank })).rejects.toThrow();
+    expect(await balance()).toBe(1000);
+  });
+
+  test('skip and Undo skip', async () => {
+    const id = await rent();
+    const previous = await s.finance.skipRecurringBill(id);
+    expect((await bill(id))!.next_due_date).toBe('2027-01-20');
+    await s.finance.setRecurringBillDueDate(id, previous!);
+    expect((await bill(id))!.next_due_date).toBe('2026-12-20');
+  });
+
+  test('a bill on the 31st keeps its day after a short month', async () => {
+    const id = await s.finance.createRecurringBill({
+      title: 'Internet', category: 'Bills & Utilities', amount: 50, currency_code: 'EGP', day_of_month: 31,
+      next_due_date: '2027-01-31', default_payment_source_type: 'debit', default_payment_source_id: bank,
+    });
+    await s.finance.skipRecurringBill(id);
+    expect((await bill(id))!.next_due_date).toBe('2027-02-28');
+    await s.finance.skipRecurringBill(id);
+    expect((await bill(id))!.next_due_date).toBe('2027-03-31');
+  });
+
+  test('delete and restore', async () => {
+    const id = await rent();
+    await s.finance.deleteRecurringBill(id);
+    expect(await bill(id)).toBeUndefined();
+    await s.finance.restoreRecurringBill(id);
+    expect(await bill(id)).toBeDefined();
+  });
+});
+
+describe('salary received and Undo', () => {
+  test('marking received remembers the payday; Undo puts back the earlier record', async () => {
+    const inc = await s.finance.createRecurringIncome({
+      title: 'Salary', source_category: 'salary', amount: 5000, currency_code: 'EGP', day_of_month: 28,
+      target_debit_account_id: bank,
+    });
+    const first = await s.finance.markRecurringIncomeReceived(inc, '2026-11-26');
+    expect(first).toBeNull();
+    const previous = await s.finance.markRecurringIncomeReceived(inc, '2026-12-28');
+    expect(previous).toBe('2026-11-26');
+
+    await s.finance.setRecurringIncomeReceived(inc, previous);
+    const upcoming = await s.finance.getUpcomingObligations(45);
+    expect(upcoming.some((o) => o.recurring_income_id === inc && o.due_date === '2026-12-28')).toBe(true);
+  });
+});
+
+describe('"Left to spend" on Home', () => {
+  test('income minus bills due minus spending this month', async () => {
+    await s.finance.createRecurringIncome({
+      title: 'Salary', source_category: 'salary', amount: 5000, currency_code: 'EGP', day_of_month: 28,
+      target_debit_account_id: bank,
+    });
+    const rentId = await s.finance.createRecurringBill({
+      title: 'Rent', category: 'Bills & Utilities', amount: 1500, currency_code: 'EGP', day_of_month: 20,
+      default_payment_source_type: 'debit', default_payment_source_id: bank,
+    });
+    await expense(400);
+    await expense(999, { date: '2026-11-30' }); // last month: does not count
+
+    let m = await s.finance.getDashboardMetrics();
+    expect(m.monthly_expected_income_base).toBe(5000);
+    expect(m.monthly_obligations_due_base).toBe(1500);
+    expect(m.monthly_daily_expenses_base).toBe(400);
+    expect(m.safe_to_spend_base).toBe(5000 - 1500 - 400);
+
+    // Paying the bill moves it from "due" to "spent"; the total left stays the same.
+    await s.finance.payRecurringBill({ bill_id: rentId, amount: 1500, source_type: 'debit', source_id: bank });
+    m = await s.finance.getDashboardMetrics();
+    expect(m.monthly_obligations_due_base).toBe(0);
+    expect(m.monthly_daily_expenses_base).toBe(1900);
+    expect(m.safe_to_spend_base).toBe(5000 - 1500 - 400);
+  });
+
+  test('deleted entries do not count', async () => {
+    const id = await expense(400);
+    await s.finance.deleteTransaction(id);
+    expect((await s.finance.getDashboardMetrics()).monthly_daily_expenses_base).toBe(0);
+  });
+});
+
+describe('category budgets', () => {
+  test('spend per category counts only this month and only expenses', async () => {
+    await expense(120);
+    await expense(30, { category: 'Food & Dining' });
+    await expense(500, { date: '2026-11-02' });
+    const spend = await s.finance.getCategorySpend('2026-12');
+    expect(spend).toEqual({ Groceries: 120, 'Food & Dining': 30 });
+  });
+});
+
+describe('savings goals', () => {
+  const makeGoal = () =>
+    s.goals.createSavingsGoal({
+      name: 'Emergency fund', target_amount: 6000, currency_code: 'EGP', target_date: '2027-11-30', icon: 'shield',
+      already_saved: 1200,
+    });
+  const goal = async (id: string) => (await s.goals.getSavingsGoals()).find((g) => g.id === id);
+
+  test('add, take out and Undo', async () => {
+    const id = await makeGoal();
+    const c = await s.goals.addGoalContribution(id, 400);
+    expect((await goal(id))!.saved).toBe(1600);
+    await s.goals.deleteGoalContribution(c);
+    expect((await goal(id))!.saved).toBe(1200);
+    await s.goals.restoreGoalContribution(c);
+    expect((await goal(id))!.saved).toBe(1600);
+  });
+
+  test('cannot take out more than saved', async () => {
+    const id = await makeGoal();
+    await expect(s.goals.addGoalContribution(id, -5000)).rejects.toThrow('more_than_saved');
+    await s.goals.addGoalContribution(id, -1200);
+    expect((await goal(id))!.saved).toBe(0);
+  });
+
+  test('deleting a goal and Undo brings back exactly the history it had', async () => {
+    const id = await makeGoal();
+    const removedEarlier = await s.goals.addGoalContribution(id, 300);
+    await s.goals.deleteGoalContribution(removedEarlier); // the person removed this line before
+    await s.goals.addGoalContribution(id, 100);
+
+    setToday('2026-12-16T10:00:02'); // the goal is deleted later than that removal
+    await s.goals.deleteSavingsGoal(id);
+    expect(await goal(id)).toBeUndefined();
+
+    setToday('2026-12-16T10:00:05'); // Undo happens a moment later
+    await s.goals.restoreSavingsGoal(id);
+    expect((await goal(id))!.saved).toBe(1300); // 1200 starting + 100, not the removed 300
+  });
+});
