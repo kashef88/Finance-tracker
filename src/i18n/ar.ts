@@ -830,4 +830,9 @@ export const AR: Record<string, string> = {
   'Undo available': 'يمكنك التراجع',
   'Could not undo that': 'تعذّر التراجع',
   'Entry removed': 'تمت الإزالة',
+  // Home screen widget
+  'Open the app to see your numbers': 'افتح التطبيق لرؤية أرقامك',
+  'Next: {a} · {b} · {c}': 'التالي: {a} · {b} · {c}',
+  'No bills coming up': 'لا توجد فواتير قادمة',
+  'Spent {a} · Bills due {b}': 'المصروف {a} · فواتير مستحقة {b}',
 };

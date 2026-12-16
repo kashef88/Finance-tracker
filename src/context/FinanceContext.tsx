@@ -49,6 +49,7 @@ import {
   syncDueNotifications,
 } from '@/src/services/systemService';
 import { getSavingsGoals } from '@/src/services/goalsService';
+import { syncBudgetWidget } from '@/src/widgets/syncWidget';
 
 interface FinanceContextValue {
   isLoading: boolean;
@@ -242,6 +243,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       setSavingsGoals(loadedGoals);
 
       setLoadError(null);
+      syncBudgetWidget({ metrics: loadedMetrics, upcoming: loadedUpcoming, settings: loadedSettings });
       await syncDueNotifications();
     } catch (err) {
       console.error('Failed to load finance data:', err);

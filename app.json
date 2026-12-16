@@ -66,6 +66,28 @@
             "ar"
           ]
         }
+      ],
+      [
+        "expo-widgets",
+        {
+          "enableAndroid": true,
+          "widgets": [
+            {
+              "name": "BudgetWidget",
+              "displayName": "Left to spend",
+              "description": "What is left to spend this month and your next bill.",
+              "ios": {
+                "supportedFamilies": ["systemSmall", "systemMedium"]
+              },
+              "android": {
+                "minWidth": 180,
+                "minHeight": 110,
+                "targetCellWidth": 3,
+                "targetCellHeight": 2
+              }
+            }
+          ]
+        }
       ]
     ],
     "experiments": {

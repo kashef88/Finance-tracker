@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "main": "expo-router/entry",
   "dependencies": {
+    "@expo/ui": "~58.1.2",
     "@expo/vector-icons": "^15.0.2",
     "@noble/ciphers": "^2.5.0",
     "@noble/hashes": "^2.5.0",
@@ -25,6 +26,7 @@
     "expo-symbols": "~58.0.5",
     "expo-updates": "~58.0.23",
     "expo-web-browser": "~58.1.0",
+    "expo-widgets": "~58.0.33",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.1",
