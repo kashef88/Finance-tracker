@@ -258,6 +258,27 @@ export async function createRecurringIncome(input: {
   return id;
 }
 
+/** Paydays already recorded, keyed by recurring income id -> payday date. */
+async function getReceivedPaydays(): Promise<Record<string, string>> {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<{ value: string }>(
+    "SELECT value FROM app_settings WHERE key = 'recurring_income_received_json';"
+  );
+  try {
+    const parsed = row?.value ? JSON.parse(row.value) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Remembers that this payday was recorded, so it leaves the upcoming list. */
+export async function markRecurringIncomeReceived(incomeId: string, paydayDate: string): Promise<void> {
+  const map = await getReceivedPaydays();
+  map[incomeId] = paydayDate;
+  await updateAppSetting('recurring_income_received_json', JSON.stringify(map));
+}
+
 export async function updateRecurringIncome(
   id: string,
   input: {
@@ -1224,6 +1245,52 @@ export async function getAllTransactions(): Promise<Transaction[]> {
   );
 }
 
+type BalanceSide = Pick<
+  Transaction,
+  'type' | 'amount' | 'from_account_type' | 'from_account_id' | 'to_account_type' | 'to_account_id'
+>;
+
+/**
+ * Applies (sign 1) or reverses (sign -1) an everyday entry's effect on account
+ * balances. Bill and plan payments are left alone, as before.
+ */
+async function applyEntryBalance(db: Awaited<ReturnType<typeof getDatabase>>, tx: BalanceSide, sign: 1 | -1, ts: string) {
+  const amt = tx.amount * sign;
+  if (tx.type === 'expense') {
+    if (tx.from_account_type === 'debit' && tx.from_account_id) {
+      await db.runAsync(
+        `UPDATE debit_accounts SET current_balance = current_balance - ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+        [amt, ts, tx.from_account_id]
+      );
+    } else if (tx.from_account_type === 'credit_card' && tx.from_account_id) {
+      await db.runAsync(
+        `UPDATE credit_cards SET unbilled_balance = MAX(0, unbilled_balance + ?), updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+        [amt, ts, tx.from_account_id]
+      );
+    }
+  } else if (tx.type === 'income' || tx.type === 'investment_yield') {
+    if (tx.to_account_type === 'debit' && tx.to_account_id) {
+      await db.runAsync(
+        `UPDATE debit_accounts SET current_balance = current_balance + ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+        [amt, ts, tx.to_account_id]
+      );
+    }
+  } else if (tx.type === 'transfer') {
+    if (tx.from_account_id) {
+      await db.runAsync(
+        `UPDATE debit_accounts SET current_balance = current_balance - ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+        [amt, ts, tx.from_account_id]
+      );
+    }
+    if (tx.to_account_id) {
+      await db.runAsync(
+        `UPDATE debit_accounts SET current_balance = current_balance + ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+        [amt, ts, tx.to_account_id]
+      );
+    }
+  }
+}
+
 export async function updateTransaction(
   id: string,
   input: {
@@ -1232,6 +1299,10 @@ export async function updateTransaction(
     category: string;
     date: string;
     notes?: string;
+    /** Optional account change, for expense / income / transfer entries. */
+    from_account_type?: PaymentSourceType | null;
+    from_account_id?: string | null;
+    to_account_id?: string | null;
   }
 ): Promise<void> {
   const db = await getDatabase();
@@ -1242,8 +1313,30 @@ export async function updateTransaction(
   );
   if (!existing) return;
 
+  const canMove = existing.type === 'expense' || existing.type === 'income' || existing.type === 'transfer';
+  const next: BalanceSide = {
+    type: existing.type,
+    amount: input.amount,
+    from_account_type:
+      canMove && input.from_account_type !== undefined ? input.from_account_type : existing.from_account_type,
+    from_account_id: canMove && input.from_account_id !== undefined ? input.from_account_id : existing.from_account_id,
+    to_account_type: existing.to_account_type,
+    to_account_id: canMove && input.to_account_id !== undefined ? input.to_account_id : existing.to_account_id,
+  };
+  if (existing.type === 'transfer' && next.from_account_id && next.from_account_id === next.to_account_id) {
+    throw new Error('Pick two different accounts.');
+  }
+  const moved =
+    next.from_account_type !== existing.from_account_type ||
+    next.from_account_id !== existing.from_account_id ||
+    next.to_account_id !== existing.to_account_id;
+
   const delta = input.amount - existing.amount;
-  if (delta !== 0) {
+  if (moved) {
+    // Undo the old account's change in full, then apply the entry to the new one.
+    await applyEntryBalance(db, existing, -1, ts);
+    await applyEntryBalance(db, next, 1, ts);
+  } else if (delta !== 0) {
     if (existing.type === 'expense') {
       if (existing.from_account_type === 'debit' && existing.from_account_id) {
         await db.runAsync(
@@ -1281,7 +1374,9 @@ export async function updateTransaction(
 
   await db.runAsync(
     `UPDATE transactions
-     SET title = ?, amount = ?, category = ?, date = ?, notes = ?, updated_at = ?, sync_status = 'pending'
+     SET title = ?, amount = ?, category = ?, date = ?, notes = ?,
+         from_account_type = ?, from_account_id = ?, to_account_id = ?,
+         updated_at = ?, sync_status = 'pending'
      WHERE id = ?;`,
     [
       input.title.trim(),
@@ -1289,6 +1384,9 @@ export async function updateTransaction(
       input.category.trim() || existing.category,
       input.date.trim() || existing.date,
       input.notes ?? existing.notes,
+      next.from_account_type,
+      next.from_account_id,
+      next.to_account_id,
       ts,
       id,
     ]
@@ -1684,9 +1782,11 @@ export async function getUpcomingObligations(daysHorizon = 45): Promise<
   }
 
   // 4. Recurring Incomes / Salary (adjusted backward for Fri-Sat weekends & holidays)
+  const receivedPaydays = await getReceivedPaydays();
   for (const inc of recurringIncomes) {
     if (inc.is_active !== 1 || inc.amount <= 0) continue;
     const payday = computeNextPayday(inc.day_of_month, settings.custom_holidays);
+    if (receivedPaydays[inc.id] === payday.adjustedDate) continue;
     const daysUntil = daysBetweenTodayAnd(payday.adjustedDate);
     if (daysUntil >= 0 && daysUntil <= daysHorizon) {
       const rate = rates[inc.currency_code] || 1;

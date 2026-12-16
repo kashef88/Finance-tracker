@@ -10,6 +10,7 @@ import {
   deleteCreditCard,
   deleteDebitAccount,
   deleteRecurringIncome,
+  markRecurringIncomeReceived,
   payCreditCardStatement,
   recordTransaction,
   updateCreditCard,
@@ -476,10 +477,15 @@ export default function AccountsAndCardsScreen() {
         type: 'income',
         amount,
         currency_code: currency,
-        category: 'Salary & Income',
+        category: 'Salary',
         to_account_type: 'debit',
         to_account_id: dest.id,
       });
+      // Take this payday off Home's upcoming list so it isn't recorded twice.
+      const inc = recurringIncomes.find((r) => r.id === id);
+      if (inc) {
+        await markRecurringIncomeReceived(id, computeNextPayday(inc.day_of_month, settings.custom_holidays).adjustedDate);
+      }
       await refreshAll();
     } catch (e: any) {
       notify('Could not save that', e?.message || 'Please try again.');

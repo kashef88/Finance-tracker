@@ -5,7 +5,7 @@ import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { getDatabase } from '@/src/db/database';
 import { getAppSettings, getUpcomingObligations } from '@/src/services/financeService';
-import { formatCurrency, nowISO, todayYMD } from '@/src/utils/format';
+import { formatCurrency, formatDateShort, nowISO, todayYMD } from '@/src/utils/format';
 
 if (Platform.OS !== 'web') {
   Notifications.setNotificationHandler({
@@ -49,6 +49,31 @@ export async function authenticateWithBiometrics(): Promise<{
   }
 }
 
+/**
+ * Calls `onUrl` with the link of a reminder the person tapped: the one that
+ * launched the app, then any tapped while it runs. Returns an unsubscribe.
+ */
+export function subscribeToReminderTaps(onUrl: (url: string) => void): () => void {
+  if (Platform.OS === 'web') return () => {};
+  const open = (response: Notifications.NotificationResponse | null) => {
+    const url = response?.notification.request.content.data?.url;
+    if (typeof url === 'string') onUrl(url);
+  };
+  let active = true;
+  Notifications.getLastNotificationResponseAsync()
+    .then((response) => {
+      if (!active || !response) return;
+      open(response);
+      return Notifications.clearLastNotificationResponseAsync();
+    })
+    .catch(() => {});
+  const sub = Notifications.addNotificationResponseReceivedListener(open);
+  return () => {
+    active = false;
+    sub.remove();
+  };
+}
+
 export async function syncDueNotifications(): Promise<number> {
   if (Platform.OS === 'web') {
     return 0;
@@ -81,9 +106,10 @@ export async function syncDueNotifications(): Promise<number> {
       if (reminderDate.getTime() > Date.now()) {
         await Notifications.scheduleNotificationAsync({
           content: {
-            title: `Upcoming Payment: ${item.title}`,
-            body: `${formatCurrency(item.amount, item.currency_code)} is due on ${item.due_date} (${item.subtitle})`,
-            data: { obligationId: item.id },
+            title: `${item.title} is due ${formatDateShort(item.due_date)}`,
+            body: `${formatCurrency(item.amount, item.currency_code)} · ${item.subtitle}. Tap to mark it paid.`,
+            // Opening this link shows the bill's "Mark paid" sheet on Home.
+            data: { obligationId: item.id, url: `/?pay=${encodeURIComponent(item.id)}` },
           },
           trigger: {
             type: Notifications.SchedulableTriggerInputTypes.DATE,

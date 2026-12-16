@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Tabs, usePathname, useRouter } from 'expo-router';
 import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -6,6 +6,7 @@ import { useFinance } from '@/src/context/FinanceContext';
 import { Palette, radius, space, type, usePalette, useThemedStyles } from '@/src/ui/theme';
 import { SIDEBAR_WIDTH, useLayout } from '@/src/ui/layout';
 import { Button, IconButton } from '@/src/ui/kit';
+import { Sheet } from '@/src/ui/controls';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -37,15 +38,16 @@ export default function TabLayout() {
   const pathname = usePathname();
   const { activeVault, vaultProfiles, switchVault } = useFinance();
   const spaceName = cleanSpaceName(activeVault?.name);
+  const [showSpaces, setShowSpaces] = useState(false);
 
   const isActive = (match: string) =>
     match === '/' ? pathname === '/' || pathname === '/index' : pathname.startsWith(match);
 
   const SpaceButton = (
     <Pressable
-      onPress={() => router.push('/settings')}
+      onPress={() => setShowSpaces(true)}
       accessibilityRole="button"
-      accessibilityLabel={`Space: ${spaceName}. Manage spaces in Settings`}
+      accessibilityLabel={`Space: ${spaceName}. Switch space`}
       hitSlop={6}
       style={({ pressed }) => [s.spacePill, pressed && { opacity: 0.7 }]}
     >
@@ -167,9 +169,43 @@ export default function TabLayout() {
               }}
             />
           ))}
-          <Tabs.Screen name="two" options={{ href: null }} />
         </Tabs>
       </View>
+
+      <Sheet visible={showSpaces} title="Switch space" onClose={() => setShowSpaces(false)}>
+        <View style={{ gap: 2, marginHorizontal: -space.sm }}>
+          {vaultProfiles.map((space_) => {
+            const on = activeVault?.id === space_.id;
+            return (
+              <Pressable
+                key={space_.id}
+                onPress={async () => {
+                  setShowSpaces(false);
+                  if (!on) await switchVault(space_.id);
+                }}
+                accessibilityRole="button"
+                accessibilityState={{ selected: on }}
+                style={({ pressed }) => [s.navItem, on && { backgroundColor: c.tintSoft }, pressed && !on && { backgroundColor: c.well }]}
+              >
+                <View style={[s.spaceDot, { backgroundColor: on ? c.tint : c.border }]} />
+                <Text style={[s.navText, on && { color: c.ink, fontWeight: '600' }]} numberOfLines={1}>
+                  {cleanSpaceName(space_.name)}
+                </Text>
+                {on ? <Ionicons name="checkmark" size={18} color={c.tint} /> : null}
+              </Pressable>
+            );
+          })}
+        </View>
+        <Button
+          variant="secondary"
+          icon="settings-outline"
+          label="Manage spaces"
+          onPress={() => {
+            setShowSpaces(false);
+            router.push('/settings');
+          }}
+        />
+      </Sheet>
     </View>
   );
 }

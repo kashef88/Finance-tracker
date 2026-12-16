@@ -4,17 +4,18 @@ import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useFinance } from '@/src/context/FinanceContext';
 import { parseBankSms } from '@/src/services/bankSmsParser';
-import { createInstallmentPlan, recordTransaction, updateAppSetting } from '@/src/services/financeService';
-import { AccountType, InstallmentSourceType, PaymentSourceType } from '@/src/types/finance';
+import { recordTransaction, updateAppSetting } from '@/src/services/financeService';
+import { AccountType, PaymentSourceType } from '@/src/types/finance';
 import { evaluateAmountExpression, hasMathOperator } from '@/src/utils/calc';
 import { categoriesFor } from '@/src/utils/categories';
 import { formatCurrency, todayYMD } from '@/src/utils/format';
 import { Button, ChoiceChips, Field, Segmented } from '@/src/ui/kit';
 import { DateStepper } from '@/src/ui/controls';
+import { useToast } from '@/src/ui/toast';
 import { Palette, radius, space, tabular, type, usePalette, useThemedStyles } from '@/src/ui/theme';
 import { useLayout } from '@/src/ui/layout';
 
-type Mode = 'expense' | 'income' | 'transfer' | 'installment';
+type Mode = 'expense' | 'income' | 'transfer';
 type Errors = { amount?: string; title?: string; accounts?: string; save?: string };
 
 function accountPrefix(type: AccountType) {
@@ -34,7 +35,8 @@ export default function QuickEntryModal() {
   const c = usePalette();
   const s = useThemedStyles(styles);
   const { gutter } = useLayout();
-  const { debitAccounts, creditCards, microfinanceProviders, settings, refreshAll } = useFinance();
+  const toast = useToast();
+  const { debitAccounts, creditCards, settings, refreshAll } = useFinance();
 
   const incomingSms = typeof params.sms === 'string' ? params.sms.trim() : '';
   const shouldAutoSave = params.autoSave === '1' || params.autoSave === 'true';
@@ -47,12 +49,36 @@ export default function QuickEntryModal() {
       })
     : null;
 
+  // SMS auto-save only runs when we know which account the money belongs to:
+  // a matched account, or the only one there is. Transfers always need a look.
+  const autoSaveAccount: { type: PaymentSourceType; id: string } | null = (() => {
+    if (!shouldAutoSave || !initialParsed?.amount) return null;
+    const matchedDebit = initialParsed.matched_account_type === 'debit' ? initialParsed.matched_account_id : null;
+    const onlyDebit = debitAccounts.length === 1 ? debitAccounts[0].id : null;
+    if (initialParsed.type === 'expense') {
+      if (initialParsed.matched_account_id && initialParsed.matched_account_type) {
+        return { type: initialParsed.matched_account_type, id: initialParsed.matched_account_id };
+      }
+      return debitAccounts.length + creditCards.length === 1 && onlyDebit ? { type: 'debit', id: onlyDebit } : null;
+    }
+    if (initialParsed.type === 'income') {
+      const id = matchedDebit || onlyDebit;
+      return id ? { type: 'debit', id } : null;
+    }
+    return null;
+  })();
+
   const initialMode: Mode =
     initialParsed?.amount
       ? initialParsed.type
-      : params.mode === 'income' || params.mode === 'transfer' || params.mode === 'installment'
+      : params.mode === 'income' || params.mode === 'transfer'
       ? params.mode
       : 'expense';
+  // Old links (e.g. Shortcuts) to ?mode=installment now open the Plans form.
+  useEffect(() => {
+    if (params.mode === 'installment') router.replace({ pathname: '/installments', params: { add: 'plan' } });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const paramAccountId = typeof params.fromAccountId === 'string' ? params.fromAccountId : '';
 
   const [mode, setMode] = useState<Mode>(initialMode);
@@ -75,6 +101,11 @@ export default function QuickEntryModal() {
     if (!incomingSms) return null;
     if (!initialParsed?.amount) {
       return 'Received SMS, but could not detect an amount. Please enter it below.';
+    }
+    if (shouldAutoSave && !autoSaveAccount) {
+      return initialParsed.type === 'transfer'
+        ? 'Not saved yet: check which accounts the transfer is between, then tap Save.'
+        : 'Not saved yet: we couldn’t tell which account this was. Pick it below, then tap Save.';
     }
     const parts = [
       initialParsed.type.charAt(0).toUpperCase() + initialParsed.type.slice(1),
@@ -139,76 +170,34 @@ export default function QuickEntryModal() {
   useEffect(() => {
     if (!shouldAutoSave || autoSavedRef.current || !initialParsed?.amount) return;
     autoSavedRef.current = true;
+
+    if (!autoSaveAccount) return;
+    const acct = autoSaveAccount;
     (async () => {
       try {
         const cur = initialParsed.currency_code || settings.base_currency;
-        if (initialParsed.type === 'expense') {
-          await recordTransaction({
-            title: initialParsed.title,
-            type: 'expense',
-            amount: initialParsed.amount!,
-            currency_code: cur,
-            category: initialParsed.category,
-            date: initialParsed.date,
-            notes: initialParsed.raw.slice(0, 140),
-            from_account_type: initialParsed.matched_account_type || 'debit',
-            from_account_id: initialParsed.matched_account_id || debitAccounts[0]?.id || null,
-          });
-        } else if (initialParsed.type === 'income') {
-          await recordTransaction({
-            title: initialParsed.title,
-            type: 'income',
-            amount: initialParsed.amount!,
-            currency_code: cur,
-            category: initialParsed.category,
-            date: initialParsed.date,
-            notes: initialParsed.raw.slice(0, 140),
-            to_account_type: 'debit',
-            to_account_id:
-              (initialParsed.matched_account_type === 'debit' ? initialParsed.matched_account_id : null) ||
-              debitAccounts[0]?.id ||
-              null,
-          });
-        } else {
-          await recordTransaction({
-            title: initialParsed.title || 'Account Transfer',
-            type: 'transfer',
-            amount: initialParsed.amount!,
-            currency_code: cur,
-            category: 'Transfer',
-            date: initialParsed.date,
-            notes: initialParsed.raw.slice(0, 140),
-            from_account_type: 'debit',
-            from_account_id:
-              (initialParsed.matched_account_type === 'debit' ? initialParsed.matched_account_id : null) ||
-              debitAccounts[0]?.id ||
-              null,
-            to_account_type: 'debit',
-            to_account_id: debitAccounts[1]?.id || null,
-          });
-        }
+        await recordTransaction({
+          title: initialParsed.title,
+          type: initialParsed.type === 'income' ? 'income' : 'expense',
+          amount: initialParsed.amount!,
+          currency_code: cur,
+          category: initialParsed.category,
+          date: initialParsed.date,
+          notes: initialParsed.raw.slice(0, 140),
+          ...(initialParsed.type === 'income'
+            ? { to_account_type: 'debit' as const, to_account_id: acct.id }
+            : { from_account_type: acct.type, from_account_id: acct.id }),
+        });
         await refreshAll();
+        toast(`Saved from SMS: ${formatCurrency(initialParsed.amount!, cur)} · ${initialParsed.title}`);
         router.replace('/');
-      } catch {
-        // Leave form pre-filled so the user can review and tap Save manually.
+      } catch (e: any) {
+        // Leave the form filled so the person can review and tap Save.
+        setSmsStatus(`Couldn’t save automatically (${e?.message || 'unknown error'}). Check the details and tap Save.`);
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  // Installment fields
-  const [instMerchant, setInstMerchant] = useState('');
-  const [instSourceType, setInstSourceType] = useState<InstallmentSourceType>('microfinance');
-  const [instCardId, setInstCardId] = useState(creditCards[0]?.id || '');
-  const [instProviderId, setInstProviderId] = useState(microfinanceProviders[0]?.id || '');
-  const [instDownPayment, setInstDownPayment] = useState('0');
-  const [instAdminFee, setInstAdminFee] = useState('0');
-  const [instInterest, setInstInterest] = useState('0');
-  const [instTenure, setInstTenure] = useState('12');
-  const [instDueDay, setInstDueDay] = useState('10');
-
-  const effInstCardId = instCardId || creditCards[0]?.id || '';
-  const effInstProviderId = instProviderId || microfinanceProviders[0]?.id || '';
 
   const activeAccountCurrency = (() => {
     if (mode === 'expense') {
@@ -220,9 +209,6 @@ export default function QuickEntryModal() {
     if (mode === 'income') {
       return debitAccounts.find((x) => x.id === (toDebitId || debitAccounts[0]?.id))?.currency_code || settings.base_currency;
     }
-    if (mode === 'installment') {
-      return settings.base_currency;
-    }
     return debitAccounts.find((x) => x.id === (fromId || debitAccounts[0]?.id))?.currency_code || settings.base_currency;
   })();
 
@@ -233,13 +219,7 @@ export default function QuickEntryModal() {
     setErrors({});
     if (m === 'income') setCategory('Salary');
     else if (m === 'expense') setCategory('Groceries');
-    else if (m === 'installment') {
-      setCategory('Installment');
-      if (fromType === 'credit_card' && instSourceType !== 'microfinance') {
-        setFromType('debit');
-        setFromId(debitAccounts[0]?.id || '');
-      }
-    } else {
+    else {
       setCategory('Transfer');
       // Transfers only move money between bank/cash accounts.
       if (fromType === 'credit_card') {
@@ -342,37 +322,12 @@ export default function QuickEntryModal() {
       const to = toDebitId || debitAccounts[1]?.id;
       if (from && to && from === to) next.accounts = 'Pick two different accounts.';
     }
-    if (mode === 'installment') {
-      const down = Number(instDownPayment.replace(/,/g, '')) || 0;
-      if (down > numAmount) next.amount = 'Upfront payment cannot exceed total price.';
-    }
     setErrors(next);
     if (Object.keys(next).length) return;
 
     setSaving(true);
     try {
-      if (mode === 'installment') {
-        await createInstallmentPlan({
-          title: title.trim(),
-          merchant_or_lender: instMerchant.trim() || 'Store',
-          source_type: instSourceType,
-          credit_card_id: instSourceType === 'credit_card' ? effInstCardId || null : null,
-          microfinance_provider_id: instSourceType === 'microfinance' ? effInstProviderId || null : null,
-          currency_code: base,
-          purchase_price: numAmount,
-          down_payment: Number(instDownPayment.replace(/,/g, '')) || 0,
-          admin_fees: Number(instAdminFee.replace(/,/g, '')) || 0,
-          total_interest: Number(instInterest.replace(/,/g, '')) || 0,
-          cashback_discount: 0,
-          tenure_months: Math.max(1, Number(instTenure) || 12),
-          start_date: todayYMD(),
-          day_of_month_due: Math.min(28, Math.max(1, Number(instDueDay) || 10)),
-          default_payment_source_type: fromType,
-          default_payment_source_id:
-            fromId || (fromType === 'debit' ? debitAccounts[0]?.id : creditCards[0]?.id) || null,
-          deduct_down_payment_now: false,
-        });
-      } else if (mode === 'expense') {
+      if (mode === 'expense') {
         await recordTransaction({
           title,
           type: 'expense',
@@ -414,6 +369,7 @@ export default function QuickEntryModal() {
       }
 
       await refreshAll();
+      toast(mode === 'expense' ? 'Expense saved' : mode === 'income' ? 'Income saved' : 'Transfer saved');
       router.back();
     } catch (e: any) {
       setErrors({ save: e?.message || 'Could not save this entry. Please try again.' });
@@ -447,15 +403,7 @@ export default function QuickEntryModal() {
       ? 'Supermarket or electricity bill'
       : mode === 'income'
       ? 'Monthly bonus or retainer'
-      : mode === 'installment'
-      ? 'e.g. iPhone 16 Pro or Home Appliance'
       : 'Transfer to savings';
-
-  const parsedTotal = evaluatedAmount ?? 0;
-  const parsedDown = Number(instDownPayment.replace(/,/g, '')) || 0;
-  const parsedInterest = Number(instInterest.replace(/,/g, '')) || 0;
-  const parsedMonths = Math.max(1, Number(instTenure) || 12);
-  const estMonthly = Math.max(0, (Math.max(0, parsedTotal - parsedDown) + parsedInterest) / parsedMonths);
 
   return (
     <KeyboardAvoidingView
@@ -476,42 +424,12 @@ export default function QuickEntryModal() {
               { value: 'expense', label: 'Expense' },
               { value: 'income', label: 'Income' },
               { value: 'transfer', label: 'Transfer' },
-              { value: 'installment', label: 'Installment' },
             ]}
           />
 
-          {mode !== 'installment' ? (
-            <View style={{ gap: space.xs }}>
-              <Button
-                variant="secondary"
-                size="sm"
-                icon="chatbubble-ellipses-outline"
-                label={showSmsBox ? 'Hide bank SMS parser' : 'Paste bank SMS to auto-fill'}
-                onPress={() => setShowSmsBox((v) => !v)}
-              />
-              {showSmsBox ? (
-                <View style={s.smsBox}>
-                  <Field
-                    label="Bank SMS message (English or Arabic)"
-                    multiline
-                    value={smsText}
-                    onChangeText={setSmsText}
-                    placeholder="e.g. Your CIB card ending 4821 was charged EGP 1,250.50 at Carrefour on 16/12/2026. Avail Bal: 45,000 EGP"
-                    inputStyle={s.smsInput}
-                  />
-                  <Button
-                    icon="sparkles-outline"
-                    label="Parse & fill"
-                    onPress={handleParseSms}
-                    full
-                  />
-                </View>
-              ) : null}
-              {smsStatus ? (
-                <View style={s.smsBanner}>
-                  <Text style={s.smsBannerText}>{smsStatus}</Text>
-                </View>
-              ) : null}
+          {smsStatus ? (
+            <View style={s.smsBanner}>
+              <Text style={s.smsBannerText}>{smsStatus}</Text>
             </View>
           ) : null}
 
@@ -519,7 +437,7 @@ export default function QuickEntryModal() {
           <View style={{ gap: 6 }}>
             <View style={[s.amountBox, errors.amount ? { borderColor: c.due } : null]}>
               <View style={s.amountHead}>
-                <Text style={s.label}>{mode === 'installment' ? 'Total price' : 'Amount'}</Text>
+                <Text style={s.label}>Amount</Text>
                 <Pressable
                   onPress={() => {
                     if (!showCalcPad) Keyboard.dismiss();
@@ -637,13 +555,34 @@ export default function QuickEntryModal() {
             {errors.amount ? <Text style={s.error}>{errors.amount}</Text> : null}
           </View>
 
+          <View style={{ gap: space.xs, alignItems: 'flex-start' }}>
+            <Button
+              variant="plain"
+              size="sm"
+              icon="chatbubble-ellipses-outline"
+              label={showSmsBox ? 'Hide bank SMS' : 'Fill from a bank SMS'}
+              onPress={() => setShowSmsBox((v) => !v)}
+            />
+            {showSmsBox ? (
+              <View style={[s.smsBox, { alignSelf: 'stretch' }]}>
+                <Field
+                  label="Bank SMS message (English or Arabic)"
+                  multiline
+                  value={smsText}
+                  onChangeText={setSmsText}
+                  placeholder="e.g. Your CIB card ending 4821 was charged EGP 1,250.50 at Carrefour on 16/12/2026. Avail Bal: 45,000 EGP"
+                  inputStyle={s.smsInput}
+                />
+                <Button icon="sparkles-outline" label="Parse & fill" onPress={handleParseSms} full />
+              </View>
+            ) : null}
+          </View>
+
           <View style={{ gap: 6 }}>
             <Field
               label={
                 mode === 'transfer'
                   ? 'Description (optional)'
-                  : mode === 'installment'
-                  ? 'What did you buy?'
                   : 'Description'
               }
               value={title}
@@ -704,154 +643,6 @@ export default function QuickEntryModal() {
             </Group>
           ) : null}
 
-          {mode === 'installment' ? (
-            <>
-              <Field
-                label="Store or lender"
-                value={instMerchant}
-                onChangeText={setInstMerchant}
-                placeholder="e.g. B.TECH, Tradeline, CIB"
-              />
-              <Group label="How are you paying?">
-                <ChoiceChips<InstallmentSourceType>
-                  value={instSourceType}
-                  onChange={(t) => {
-                    setInstSourceType(t);
-                    if (t !== 'microfinance' && fromType === 'credit_card') {
-                      setFromType('debit');
-                      setFromId(debitAccounts[0]?.id || '');
-                    }
-                  }}
-                  options={[
-                    { value: 'microfinance', label: 'Pay-later app' },
-                    { value: 'credit_card', label: 'Card plan' },
-                    { value: 'standalone', label: 'Loan' },
-                  ]}
-                />
-              </Group>
-
-              {instSourceType === 'microfinance' && microfinanceProviders.length > 0 ? (
-                <Group label="Which pay-later app?">
-                  <ChoiceChips
-                    value={effInstProviderId}
-                    onChange={setInstProviderId}
-                    options={microfinanceProviders.map((p) => ({
-                      value: p.id,
-                      label: p.name,
-                      sub: `${formatCurrency(p.available_limit, p.currency_code, true)} left`,
-                    }))}
-                  />
-                </Group>
-              ) : null}
-
-              {instSourceType === 'credit_card' && creditCards.length > 0 ? (
-                <Group label="Which credit card?">
-                  <ChoiceChips
-                    value={effInstCardId}
-                    onChange={setInstCardId}
-                    options={creditCards.map((cc) => ({
-                      value: cc.id,
-                      label: cc.name,
-                      sub: `${formatCurrency(cc.available_limit, cc.currency_code, true)} left`,
-                    }))}
-                  />
-                </Group>
-              ) : null}
-
-              <View style={s.pairRow}>
-                <View style={{ flex: 1 }}>
-                  <Field
-                    label="Months"
-                    keyboardType="numeric"
-                    value={instTenure}
-                    onChangeText={setInstTenure}
-                    placeholder="12"
-                    inputStyle={tabular}
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Field
-                    label="Due day (1–28)"
-                    keyboardType="numeric"
-                    value={instDueDay}
-                    onChangeText={setInstDueDay}
-                    placeholder="10"
-                    maxLength={2}
-                    inputStyle={tabular}
-                  />
-                </View>
-              </View>
-
-              <View style={s.pairRow}>
-                <View style={{ flex: 1 }}>
-                  <Field
-                    label="Paid upfront"
-                    keyboardType="decimal-pad"
-                    value={instDownPayment}
-                    onChangeText={setInstDownPayment}
-                    placeholder="0.00"
-                    inputStyle={tabular}
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Field
-                    label="Total interest"
-                    keyboardType="decimal-pad"
-                    value={instInterest}
-                    onChangeText={setInstInterest}
-                    placeholder="0.00"
-                    inputStyle={tabular}
-                  />
-                </View>
-              </View>
-
-              <Field
-                label="One-time admin fee"
-                keyboardType="decimal-pad"
-                value={instAdminFee}
-                onChangeText={setInstAdminFee}
-                placeholder="0.00"
-                inputStyle={tabular}
-              />
-
-              {parsedTotal > 0 ? (
-                <View style={s.previewBox}>
-                  <Text style={s.hint}>Estimated monthly installment</Text>
-                  <Text style={s.previewVal}>
-                    {formatCurrency(estMonthly, base)} / mo × {parsedMonths}
-                  </Text>
-                </View>
-              ) : null}
-
-              {debitAccounts.length > 0 || (instSourceType === 'microfinance' && creditCards.length > 0) ? (
-                <Group label="Pay each month from">
-                  <ChoiceChips
-                    value={paidWithValue}
-                    onChange={(v) => {
-                      const [t, ...rest] = v.split(':');
-                      setFromType(t as PaymentSourceType);
-                      setFromId(rest.join(':'));
-                    }}
-                    options={[
-                      ...debitAccounts.map((acc) => ({
-                        value: `debit:${acc.id}`,
-                        label: acc.name,
-                        sub: `${accountPrefix(acc.account_type)} · ${formatCurrency(acc.current_balance, acc.currency_code, true)}`,
-                      })),
-                      ...(instSourceType === 'microfinance'
-                        ? creditCards.map((cc) => ({
-                            value: `credit_card:${cc.id}`,
-                            label: cc.name,
-                            sub: `Card · ${formatCurrency(cc.available_limit, cc.currency_code, true)} left`,
-                          }))
-                        : []),
-                    ]}
-                  />
-                </Group>
-              ) : null}
-            </>
-          ) : null}
-
           {mode === 'expense' ? (
             <Group label="Paid with">
               {paidWithOptions.length ? (
@@ -887,10 +678,20 @@ export default function QuickEntryModal() {
             <Text style={s.hint}>Add a bank or cash account first.</Text>
           ) : null}
 
-          {mode !== 'installment' ? <DateStepper value={txDate} onChange={setTxDate} /> : null}
+          <DateStepper value={txDate} onChange={setTxDate} />
 
-          {mode !== 'installment' ? (
-            <Field label="Note (optional)" value={notes} onChangeText={setNotes} placeholder="Add a note" />
+          <Field label="Note (optional)" value={notes} onChangeText={setNotes} placeholder="Add a note" />
+
+          {mode === 'expense' ? (
+            <View style={{ alignItems: 'flex-start' }}>
+              <Button
+                variant="plain"
+                size="sm"
+                icon="calendar-outline"
+                label="Paying monthly? Add it as a plan"
+                onPress={() => router.replace({ pathname: '/installments', params: { add: 'plan' } })}
+              />
+            </View>
           ) : null}
         </View>
       </ScrollView>
@@ -907,8 +708,6 @@ export default function QuickEntryModal() {
                 ? 'Save expense'
                 : mode === 'income'
                 ? 'Save income'
-                : mode === 'installment'
-                ? 'Save installment'
                 : 'Save transfer'
             }
             loading={saving}

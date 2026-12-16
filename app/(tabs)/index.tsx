@@ -1,11 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useFinance } from '@/src/context/FinanceContext';
 import {
   collectInvestmentYield,
   payCreditCardStatement,
   payInstallmentSlice,
+  markRecurringIncomeReceived,
   recordTransaction,
   setBaseCurrency,
 } from '@/src/services/financeService';
@@ -32,6 +33,7 @@ import {
 } from '@/src/ui/kit';
 import { Palette, space, tabular, type, usePalette, useThemedStyles } from '@/src/ui/theme';
 import { notify } from '@/src/ui/dialog';
+import { useToast } from '@/src/ui/toast';
 import { Sheet } from '@/src/ui/controls';
 import { TransactionEditSheet } from '@/src/components/TransactionEditSheet';
 
@@ -51,6 +53,7 @@ export default function HomeScreen() {
   const c = usePalette();
   const s = useThemedStyles(styles);
   const router = useRouter();
+  const toast = useToast();
   const {
     metrics,
     debitAccounts,
@@ -70,6 +73,12 @@ export default function HomeScreen() {
   const [paying, setPaying] = useState<UpcomingObligationItem | null>(null);
   const [payFrom, setPayFrom] = useState('');
   const [changingCurrency, setChangingCurrency] = useState(false);
+  // A tapped bill reminder links here as /?pay=<bill id>.
+  const { pay } = useLocalSearchParams<{ pay?: string }>();
+  const [handledPay, setHandledPay] = useState<string | undefined>();
+  useEffect(() => {
+    if (pay) router.setParams({ pay: undefined });
+  }, [pay, router]);
 
   if (!metrics) return null;
   const base = metrics.base_currency;
@@ -163,14 +172,22 @@ export default function HomeScreen() {
           to_account_type: 'debit',
           to_account_id: sourceId,
         });
+        if (item.recurring_income_id) await markRecurringIncomeReceived(item.recurring_income_id, item.due_date);
       }
       await refreshAll();
+      toast(item.is_inflow ? `${item.title} marked received` : `${item.title} marked paid`);
     } catch (e: any) {
       notify('Could not save that', e?.message || 'Please try again.');
     } finally {
       setBusyId(null);
     }
   };
+
+  if (pay !== handledPay) {
+    setHandledPay(pay);
+    const item = pay ? upcomingObligations.find((o) => o.id === pay) : undefined;
+    if (item && payOptions(item).length) openSettle(item);
+  }
 
   const chooseCurrency = async (code: string) => {
     if (code === base || changingCurrency) return;

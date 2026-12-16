@@ -1,5 +1,5 @@
 import { useFonts } from 'expo-font';
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider, router } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useState } from 'react';
@@ -11,6 +11,8 @@ import { FinanceProvider, useFinance } from '@/src/context/FinanceContext';
 import { Palette, radius, space, type, usePalette, useThemedStyles } from '@/src/ui/theme';
 import { Button } from '@/src/ui/kit';
 import { AppearanceProvider } from '@/src/ui/appearance';
+import { ToastProvider } from '@/src/ui/toast';
+import { subscribeToReminderTaps } from '@/src/services/systemService';
 
 export { ErrorBoundary } from 'expo-router';
 
@@ -42,7 +44,9 @@ export default function RootLayout() {
   return (
     <AppearanceProvider>
       <FinanceProvider>
-        <RootLayoutNav />
+        <ToastProvider>
+          <RootLayoutNav />
+        </ToastProvider>
       </FinanceProvider>
     </AppearanceProvider>
   );
@@ -144,6 +148,7 @@ function RootLayoutNav() {
   return (
     <ThemeProvider value={navTheme}>
       <StatusBar style={c.scheme === 'dark' ? 'light' : 'dark'} />
+      <ReminderTapRouter />
       <Stack
         screenOptions={{
           headerStyle: { backgroundColor: c.bg },
@@ -181,6 +186,12 @@ function RootLayoutNav() {
       </Stack>
     </ThemeProvider>
   );
+}
+
+/** Opens the bill a tapped reminder points at. Mounted only once unlocked. */
+function ReminderTapRouter() {
+  useEffect(() => subscribeToReminderTaps((url) => router.push(url as never)), []);
+  return null;
 }
 
 const styles = (c: Palette) => ({
