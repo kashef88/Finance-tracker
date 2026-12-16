@@ -6,10 +6,16 @@ import {
   createCreditCard,
   createDebitAccount,
   createRecurringIncome,
+  deleteCreditCard,
+  deleteDebitAccount,
+  deleteRecurringIncome,
   payCreditCardStatement,
   recordTransaction,
+  updateCreditCard,
+  updateDebitAccount,
+  updateRecurringIncome,
 } from '@/src/services/financeService';
-import { AccountType, CreditCardComputed } from '@/src/types/finance';
+import { AccountType, CreditCardComputed, DebitAccount, RecurringIncome } from '@/src/types/finance';
 import { formatCurrency, formatDateShort } from '@/src/utils/format';
 import {
   Button,
@@ -63,8 +69,11 @@ export default function AccountsAndCardsScreen() {
 
   // Sheets
   const [showAddDebit, setShowAddDebit] = useState(false);
+  const [editingDebit, setEditingDebit] = useState<DebitAccount | null>(null);
   const [showAddCard, setShowAddCard] = useState(false);
+  const [editingCard, setEditingCard] = useState<CreditCardComputed | null>(null);
   const [showAddIncome, setShowAddIncome] = useState(false);
+  const [editingIncome, setEditingIncome] = useState<RecurringIncome | null>(null);
   const [payingCard, setPayingCard] = useState<CreditCardComputed | null>(null);
 
   // Add account form
@@ -84,10 +93,11 @@ export default function AccountsAndCardsScreen() {
   const [cardStmtBalance, setCardStmtBalance] = useState('0');
   const [cardUnbilled, setCardUnbilled] = useState('0');
 
-  // Add income form
+  // Add / edit income form
   const [incTitle, setIncTitle] = useState('');
   const [incAmount, setIncAmount] = useState('');
   const [incDay, setIncDay] = useState('28');
+  const [incTargetDebitId, setIncTargetDebitId] = useState('');
 
   // Pay card bill form
   const [payAmount, setPayAmount] = useState('');
@@ -130,25 +140,50 @@ export default function AccountsAndCardsScreen() {
   };
 
   const openAddDebit = () => {
-    setDebitCurrency((cur) => cur || settings.base_currency);
+    setEditingDebit(null);
+    setDebitName('');
+    setDebitBank('');
+    setDebitType('checking');
+    setDebitCurrency(settings.base_currency);
+    setDebitBalance('');
     setShowAddDebit(true);
   };
 
-  const handleCreateDebit = () => {
+  const openEditDebit = (acc: DebitAccount) => {
+    setEditingDebit(acc);
+    setDebitName(acc.name);
+    setDebitBank(acc.bank_name);
+    setDebitType(acc.account_type);
+    setDebitCurrency(acc.currency_code);
+    setDebitBalance(String(acc.current_balance));
+    setShowAddDebit(true);
+  };
+
+  const handleSaveDebit = () => {
     if (!debitName.trim() || !debitBank.trim()) {
       notify('Missing details', 'Please enter an account name and the bank or wallet it is with.');
       return;
     }
+    const target = editingDebit;
     run(
       () =>
-        createDebitAccount({
-          name: debitName,
-          bank_name: debitBank,
-          account_type: debitType,
-          currency_code: debitCurrency || settings.base_currency,
-          initial_balance: Number(debitBalance) || 0,
-        }).then(() => undefined),
+        target
+          ? updateDebitAccount(target.id, {
+              name: debitName,
+              bank_name: debitBank,
+              account_type: debitType,
+              currency_code: debitCurrency || settings.base_currency,
+              current_balance: Number(debitBalance) || 0,
+            })
+          : createDebitAccount({
+              name: debitName,
+              bank_name: debitBank,
+              account_type: debitType,
+              currency_code: debitCurrency || settings.base_currency,
+              initial_balance: Number(debitBalance) || 0,
+            }).then(() => undefined),
       () => {
+        setEditingDebit(null);
         setDebitName('');
         setDebitBank('');
         setDebitBalance('');
@@ -157,25 +192,83 @@ export default function AccountsAndCardsScreen() {
     );
   };
 
-  const handleCreateCard = () => {
+  const handleDeleteDebit = async () => {
+    if (!editingDebit) return;
+    const ok = await confirmAction(
+      `Delete ${editingDebit.name}?`,
+      'This removes the account from your list. Existing transaction history stays intact.',
+      'Delete',
+      true
+    );
+    if (!ok) return;
+    const id = editingDebit.id;
+    run(
+      () => deleteDebitAccount(id),
+      () => {
+        setEditingDebit(null);
+        setShowAddDebit(false);
+      }
+    );
+  };
+
+  const openAddCard = () => {
+    setEditingCard(null);
+    setCardName('');
+    setCardBank('');
+    setCardLastFour('');
+    setCardLimit('');
+    setCardStmtDay('25');
+    setCardDueDay('15');
+    setCardStmtBalance('0');
+    setCardUnbilled('0');
+    setShowAddCard(true);
+  };
+
+  const openEditCard = (card: CreditCardComputed) => {
+    setEditingCard(card);
+    setCardName(card.name);
+    setCardBank(card.bank_name);
+    setCardLastFour(card.last_four);
+    setCardLimit(String(card.credit_limit));
+    setCardStmtDay(String(card.statement_day));
+    setCardDueDay(String(card.due_day));
+    setCardStmtBalance(String(card.current_statement_balance));
+    setCardUnbilled(String(card.unbilled_balance));
+    setShowAddCard(true);
+  };
+
+  const handleSaveCard = () => {
     if (!cardName.trim() || !cardBank.trim() || !cardLimit) {
       notify('Missing details', 'Please enter a card name, the bank, and the total card limit.');
       return;
     }
+    const target = editingCard;
     run(
       () =>
-        createCreditCard({
-          name: cardName,
-          bank_name: cardBank,
-          last_four: cardLastFour || '0000',
-          credit_limit: Number(cardLimit) || 0,
-          statement_day: clampDay(cardStmtDay, 25),
-          due_day: clampDay(cardDueDay, 15),
-          currency_code: settings.base_currency,
-          current_statement_balance: Number(cardStmtBalance) || 0,
-          unbilled_balance: Number(cardUnbilled) || 0,
-        }).then(() => undefined),
+        target
+          ? updateCreditCard(target.id, {
+              name: cardName,
+              bank_name: cardBank,
+              last_four: cardLastFour || '0000',
+              credit_limit: Number(cardLimit) || 0,
+              statement_day: clampDay(cardStmtDay, 25),
+              due_day: clampDay(cardDueDay, 15),
+              current_statement_balance: Number(cardStmtBalance) || 0,
+              unbilled_balance: Number(cardUnbilled) || 0,
+            })
+          : createCreditCard({
+              name: cardName,
+              bank_name: cardBank,
+              last_four: cardLastFour || '0000',
+              credit_limit: Number(cardLimit) || 0,
+              statement_day: clampDay(cardStmtDay, 25),
+              due_day: clampDay(cardDueDay, 15),
+              currency_code: settings.base_currency,
+              current_statement_balance: Number(cardStmtBalance) || 0,
+              unbilled_balance: Number(cardUnbilled) || 0,
+            }).then(() => undefined),
       () => {
+        setEditingCard(null);
         setCardName('');
         setCardBank('');
         setCardLastFour('');
@@ -187,24 +280,90 @@ export default function AccountsAndCardsScreen() {
     );
   };
 
-  const handleCreateIncome = () => {
+  const handleDeleteCard = async () => {
+    if (!editingCard) return;
+    const ok = await confirmAction(
+      `Delete ${editingCard.name}?`,
+      'This removes the credit card from your list.',
+      'Delete',
+      true
+    );
+    if (!ok) return;
+    const id = editingCard.id;
+    run(
+      () => deleteCreditCard(id),
+      () => {
+        setEditingCard(null);
+        setShowAddCard(false);
+      }
+    );
+  };
+
+  const openAddIncome = () => {
+    setEditingIncome(null);
+    setIncTitle('');
+    setIncAmount('');
+    setIncDay('28');
+    setIncTargetDebitId(debitAccounts[0]?.id || '');
+    setShowAddIncome(true);
+  };
+
+  const openEditIncome = (inc: RecurringIncome) => {
+    setEditingIncome(inc);
+    setIncTitle(inc.title);
+    setIncAmount(String(inc.amount));
+    setIncDay(String(inc.day_of_month));
+    setIncTargetDebitId(inc.target_debit_account_id || debitAccounts[0]?.id || '');
+    setShowAddIncome(true);
+  };
+
+  const handleSaveIncome = () => {
     if (!incTitle.trim() || !incAmount) {
       notify('Missing details', 'Please enter a name and the monthly amount.');
       return;
     }
+    const target = editingIncome;
+    const destId = incTargetDebitId || debitAccounts[0]?.id || null;
     run(
       () =>
-        createRecurringIncome({
-          title: incTitle,
-          source_category: 'salary',
-          amount: Number(incAmount) || 0,
-          currency_code: settings.base_currency,
-          day_of_month: clampDay(incDay, 1),
-          target_debit_account_id: debitAccounts[0]?.id || null,
-        }).then(() => undefined),
+        target
+          ? updateRecurringIncome(target.id, {
+              title: incTitle,
+              amount: Number(incAmount) || 0,
+              day_of_month: clampDay(incDay, 1),
+              target_debit_account_id: destId,
+            })
+          : createRecurringIncome({
+              title: incTitle,
+              source_category: 'salary',
+              amount: Number(incAmount) || 0,
+              currency_code: settings.base_currency,
+              day_of_month: clampDay(incDay, 1),
+              target_debit_account_id: destId,
+            }).then(() => undefined),
       () => {
+        setEditingIncome(null);
         setIncTitle('');
         setIncAmount('');
+        setShowAddIncome(false);
+      }
+    );
+  };
+
+  const handleDeleteIncome = async () => {
+    if (!editingIncome) return;
+    const ok = await confirmAction(
+      `Delete ${editingIncome.title}?`,
+      'This removes this recurring income source.',
+      'Delete',
+      true
+    );
+    if (!ok) return;
+    const id = editingIncome.id;
+    run(
+      () => deleteRecurringIncome(id),
+      () => {
+        setEditingIncome(null);
         setShowAddIncome(false);
       }
     );
@@ -364,7 +523,7 @@ export default function AccountsAndCardsScreen() {
                 ? `${creditCards.length} ${creditCards.length === 1 ? 'card' : 'cards'}`
                 : undefined
             }
-            action={<Button variant="secondary" icon="add" label="Add card" onPress={() => setShowAddCard(true)} />}
+            action={<Button variant="secondary" icon="add" label="Add card" onPress={openAddCard} />}
           >
             {creditCards.length === 0 ? (
               <Card padded={false}>
@@ -383,6 +542,7 @@ export default function AccountsAndCardsScreen() {
                     preparing={busyId === `prep-${card.id}`}
                     onPay={() => openPayModal(card)}
                     onPrepare={() => handleCloseStatementCycle(card)}
+                    onEdit={() => openEditCard(card)}
                   />
                 ))}
               </Grid>
@@ -419,6 +579,17 @@ export default function AccountsAndCardsScreen() {
                       subtitle={`${acc.bank_name} · ${info.label}`}
                       trailing={formatCurrency(acc.current_balance, acc.currency_code)}
                       trailingColor={acc.current_balance < 0 ? c.due : undefined}
+                      onPress={() => openEditDebit(acc)}
+                      action={
+                        <Button
+                          size="sm"
+                          variant="plain"
+                          icon="create-outline"
+                          label="Edit"
+                          onPress={() => openEditDebit(acc)}
+                          accessibilityLabel={`Edit ${acc.name}`}
+                        />
+                      }
                     />
                   );
                 })
@@ -436,7 +607,7 @@ export default function AccountsAndCardsScreen() {
                 : undefined
             }
             action={
-              <Button variant="secondary" icon="add" label="Add income" onPress={() => setShowAddIncome(true)} />
+              <Button variant="secondary" icon="add" label="Add income" onPress={openAddIncome} />
             }
           >
             <Card padded={false}>
@@ -458,25 +629,36 @@ export default function AccountsAndCardsScreen() {
                       subtitle={`Around day ${inc.day_of_month}${dest ? ` · into ${dest.name}` : ''}`}
                       trailing={`+${formatCurrency(inc.amount, inc.currency_code)}`}
                       trailingColor={c.income}
+                      onPress={() => openEditIncome(inc)}
                       action={
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          color={c.income}
-                          icon="add"
-                          label="Add now"
-                          loading={busyId === `inc-${inc.id}`}
-                          accessibilityLabel={`Add ${inc.title} to your balance now`}
-                          onPress={() =>
-                            handleDepositIncomeNow(
-                              inc.id,
-                              inc.title,
-                              inc.amount,
-                              inc.currency_code,
-                              inc.target_debit_account_id
-                            )
-                          }
-                        />
+                        <View style={{ flexDirection: 'row', gap: 4 }}>
+                          <Button
+                            size="sm"
+                            variant="plain"
+                            icon="create-outline"
+                            label="Edit"
+                            onPress={() => openEditIncome(inc)}
+                            accessibilityLabel={`Edit ${inc.title}`}
+                          />
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            color={c.income}
+                            icon="add"
+                            label="Add now"
+                            loading={busyId === `inc-${inc.id}`}
+                            accessibilityLabel={`Add ${inc.title} to your balance now`}
+                            onPress={() =>
+                              handleDepositIncomeNow(
+                                inc.id,
+                                inc.title,
+                                inc.amount,
+                                inc.currency_code,
+                                inc.target_debit_account_id
+                              )
+                            }
+                          />
+                        </View>
                       }
                     />
                   );
@@ -573,14 +755,19 @@ export default function AccountsAndCardsScreen() {
         ) : null}
       </FormSheet>
 
-      {/* Add credit card */}
+      {/* Add / edit credit card */}
       <FormSheet
         visible={showAddCard}
-        title="Add credit card"
-        confirmLabel="Save card"
+        title={editingCard ? 'Edit credit card' : 'Add credit card'}
+        confirmLabel={editingCard ? 'Save changes' : 'Save card'}
         saving={saving}
-        onCancel={() => setShowAddCard(false)}
-        onConfirm={handleCreateCard}
+        onCancel={() => {
+          setShowAddCard(false);
+          setEditingCard(null);
+        }}
+        onConfirm={handleSaveCard}
+        onDelete={editingCard ? handleDeleteCard : undefined}
+        deleteLabel="Delete card"
       >
         <Field label="Card name" value={cardName} onChangeText={setCardName} placeholder="e.g. CIB Titanium" />
         <FieldPair>
@@ -642,14 +829,19 @@ export default function AccountsAndCardsScreen() {
         <Text style={s.help}>Days run from 1 to 28 so the bill lands every month.</Text>
       </FormSheet>
 
-      {/* Add bank / cash account */}
+      {/* Add / edit bank / cash account */}
       <FormSheet
         visible={showAddDebit}
-        title="Add bank or cash account"
-        confirmLabel="Save account"
+        title={editingDebit ? 'Edit account' : 'Add bank or cash account'}
+        confirmLabel={editingDebit ? 'Save changes' : 'Save account'}
         saving={saving}
-        onCancel={() => setShowAddDebit(false)}
-        onConfirm={handleCreateDebit}
+        onCancel={() => {
+          setShowAddDebit(false);
+          setEditingDebit(null);
+        }}
+        onConfirm={handleSaveDebit}
+        onDelete={editingDebit ? handleDeleteDebit : undefined}
+        deleteLabel="Delete account"
       >
         <Field label="Account name" value={debitName} onChangeText={setDebitName} placeholder="e.g. Salary account" />
         <Field
@@ -686,14 +878,19 @@ export default function AccountsAndCardsScreen() {
         />
       </FormSheet>
 
-      {/* Add monthly income */}
+      {/* Add / edit monthly income */}
       <FormSheet
         visible={showAddIncome}
-        title="Add monthly income"
-        confirmLabel="Save income"
+        title={editingIncome ? 'Edit monthly income' : 'Add monthly income'}
+        confirmLabel={editingIncome ? 'Save changes' : 'Save income'}
         saving={saving}
-        onCancel={() => setShowAddIncome(false)}
-        onConfirm={handleCreateIncome}
+        onCancel={() => {
+          setShowAddIncome(false);
+          setEditingIncome(null);
+        }}
+        onConfirm={handleSaveIncome}
+        onDelete={editingIncome ? handleDeleteIncome : undefined}
+        deleteLabel="Delete income"
       >
         <Field label="Name" value={incTitle} onChangeText={setIncTitle} placeholder="e.g. Monthly salary" />
         <FieldPair>
@@ -715,7 +912,16 @@ export default function AccountsAndCardsScreen() {
             inputStyle={tabular}
           />
         </FieldPair>
-        {debitAccounts[0] ? <Text style={s.help}>It goes into {debitAccounts[0].name}.</Text> : null}
+        {debitAccounts.length > 0 ? (
+          <View style={{ gap: 6 }}>
+            <Text style={s.label}>Goes into</Text>
+            <ChoiceChips
+              value={incTargetDebitId || debitAccounts[0]?.id || ''}
+              onChange={setIncTargetDebitId}
+              options={debitAccounts.map((acc) => ({ value: acc.id, label: acc.name }))}
+            />
+          </View>
+        ) : null}
       </FormSheet>
     </>
   );
@@ -730,11 +936,13 @@ function CreditCardPanel({
   preparing,
   onPay,
   onPrepare,
+  onEdit,
 }: {
   card: CreditCardComputed;
   preparing: boolean;
   onPay: () => void;
   onPrepare: () => void;
+  onEdit: () => void;
 }) {
   const c = usePalette();
   const s = useThemedStyles(styles);
@@ -805,6 +1013,13 @@ function CreditCardPanel({
           loading={preparing}
           style={s.action}
         />
+        <Button
+          label="Edit"
+          icon="create-outline"
+          variant="plain"
+          onPress={onEdit}
+          accessibilityLabel={`Edit ${card.name}`}
+        />
       </View>
     </Card>
   );
@@ -822,6 +1037,8 @@ function FormSheet({
   saving,
   onCancel,
   onConfirm,
+  onDelete,
+  deleteLabel,
   children,
 }: {
   visible: boolean;
@@ -831,6 +1048,8 @@ function FormSheet({
   saving?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
+  onDelete?: () => void;
+  deleteLabel?: string;
   children: React.ReactNode;
 }) {
   const s = useThemedStyles(styles);
@@ -853,6 +1072,15 @@ function FormSheet({
             </View>
             {children}
             <View style={s.sheetActions}>
+              {onDelete ? (
+                <Button
+                  variant="danger"
+                  icon="trash-outline"
+                  label={deleteLabel || 'Delete'}
+                  onPress={onDelete}
+                  style={{ marginRight: 'auto' }}
+                />
+              ) : null}
               <Button variant="plain" label="Cancel" onPress={onCancel} />
               <Button label={confirmLabel} onPress={onConfirm} loading={saving} />
             </View>
@@ -871,6 +1099,7 @@ function ListRow({
   trailing,
   trailingColor,
   action,
+  onPress,
   first,
 }: {
   leading?: React.ReactNode;
@@ -879,11 +1108,12 @@ function ListRow({
   trailing: string;
   trailingColor?: string;
   action?: React.ReactNode;
+  onPress?: () => void;
   first?: boolean;
 }) {
   const c = usePalette();
   const s = useThemedStyles(styles);
-  return (
+  const inner = (
     <View style={[s.row, !first && s.rowRule]}>
       {leading}
       <View style={s.rowCenter}>
@@ -897,6 +1127,12 @@ function ListRow({
         {action}
       </View>
     </View>
+  );
+  if (!onPress) return inner;
+  return (
+    <Pressable onPress={onPress} style={({ pressed }) => ({ opacity: pressed ? 0.72 : 1 })}>
+      {inner}
+    </Pressable>
   );
 }
 

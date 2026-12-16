@@ -1,18 +1,21 @@
 import React, { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useFinance } from '@/src/context/FinanceContext';
 import {
   collectInvestmentYield,
+  deleteTransaction,
   payCreditCardStatement,
   payInstallmentSlice,
+  updateTransaction,
 } from '@/src/services/financeService';
-import { UpcomingObligationItem } from '@/src/types/finance';
+import { Transaction, UpcomingObligationItem } from '@/src/types/finance';
 import { formatCurrency, formatDateShort, formatDueIn } from '@/src/utils/format';
 import {
   Button,
   Card,
   EmptyState,
+  Field,
   KindTile,
   NoteBadge,
   NoteHero,
@@ -25,7 +28,7 @@ import {
   StackBar,
   Stat,
 } from '@/src/ui/kit';
-import { MoneyKind, Palette, space, tabular, type, usePalette, useThemedStyles } from '@/src/ui/theme';
+import { MoneyKind, Palette, radius, space, tabular, type, usePalette, useThemedStyles } from '@/src/ui/theme';
 import { confirmAction, notify } from '@/src/ui/dialog';
 
 type IconName = React.ComponentProps<typeof KindTile>['icon'];
@@ -53,6 +56,68 @@ export default function HomeScreen() {
   const [horizon, setHorizon] = useState<6 | 12>(6);
   const [showAllDue, setShowAllDue] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+  const [txTitle, setTxTitle] = useState('');
+  const [txAmount, setTxAmount] = useState('');
+  const [txCategory, setTxCategory] = useState('');
+  const [txDate, setTxDate] = useState('');
+  const [txNotes, setTxNotes] = useState('');
+  const [txSaving, setTxSaving] = useState(false);
+
+  const openEditTx = (tx: Transaction) => {
+    setEditingTx(tx);
+    setTxTitle(tx.title);
+    setTxAmount(String(tx.amount));
+    setTxCategory(tx.category);
+    setTxDate(tx.date);
+    setTxNotes(tx.notes || '');
+  };
+
+  const handleSaveTx = async () => {
+    if (!editingTx) return;
+    const amt = Number(txAmount);
+    if (!txTitle.trim() || !(amt > 0)) {
+      notify('Missing details', 'Enter a title and an amount above zero.');
+      return;
+    }
+    setTxSaving(true);
+    try {
+      await updateTransaction(editingTx.id, {
+        title: txTitle,
+        amount: amt,
+        category: txCategory,
+        date: txDate,
+        notes: txNotes,
+      });
+      setEditingTx(null);
+      await refreshAll();
+    } catch (e: any) {
+      notify('Could not save that', e?.message || 'Please try again.');
+    } finally {
+      setTxSaving(false);
+    }
+  };
+
+  const handleDeleteTx = async () => {
+    if (!editingTx) return;
+    const ok = await confirmAction(
+      `Delete ${editingTx.title}?`,
+      'This removes the entry and reverses its balance change.',
+      'Delete',
+      true
+    );
+    if (!ok) return;
+    setTxSaving(true);
+    try {
+      await deleteTransaction(editingTx.id);
+      setEditingTx(null);
+      await refreshAll();
+    } catch (e: any) {
+      notify('Could not delete that', e?.message || 'Please try again.');
+    } finally {
+      setTxSaving(false);
+    }
+  };
 
   if (!metrics) return null;
   const base = metrics.base_currency;
@@ -318,12 +383,50 @@ export default function HomeScreen() {
                   subtitle={`${tx.category} · ${formatDateShort(tx.date)}`}
                   trailing={`${inflow ? '+' : '−'}${formatCurrency(tx.amount, tx.currency_code)}`}
                   trailingColor={inflow ? c.income : undefined}
+                  onPress={() => openEditTx(tx)}
+                  accessibilityLabel={`Edit ${tx.title}`}
                 />
               );
             })
           )}
         </Card>
       </Section>
+
+      <Modal visible={!!editingTx} transparent animationType="fade" onRequestClose={() => setEditingTx(null)}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={s.backdrop}>
+          <Pressable style={s.backdropTap} onPress={() => setEditingTx(null)} accessibilityLabel="Close" />
+          <ScrollView contentContainerStyle={s.sheetScroll} keyboardShouldPersistTaps="handled" style={{ width: '100%', flexGrow: 0 }}>
+            <View style={s.sheet}>
+              <Text style={s.sheetTitle} accessibilityRole="header">
+                Edit entry
+              </Text>
+              <Field label="Title" value={txTitle} onChangeText={setTxTitle} />
+              <Field
+                label={`Amount (${editingTx?.currency_code ?? base})`}
+                keyboardType="numeric"
+                value={txAmount}
+                onChangeText={setTxAmount}
+                inputStyle={tabular}
+              />
+              <Field label="Category" value={txCategory} onChangeText={setTxCategory} />
+              <Field label="Date (YYYY-MM-DD)" value={txDate} onChangeText={setTxDate} inputStyle={tabular} />
+              <Field label="Notes" value={txNotes} onChangeText={setTxNotes} />
+              <View style={s.sheetActions}>
+                <Button
+                  variant="danger"
+                  icon="trash-outline"
+                  label="Delete"
+                  onPress={handleDeleteTx}
+                  loading={txSaving}
+                  style={{ marginRight: 'auto' }}
+                />
+                <Button variant="plain" label="Cancel" onPress={() => setEditingTx(null)} />
+                <Button label="Save changes" onPress={handleSaveTx} loading={txSaving} />
+              </View>
+            </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </Modal>
     </Screen>
   );
 }
@@ -356,4 +459,35 @@ const styles = (c: Palette) => ({
   netValue: { ...type.title1, ...tabular, color: c.ink, marginTop: 2 },
   statRow: { flexDirection: 'row' as const, gap: space.md },
   statNote: { ...type.caption, ...tabular, color: c.ink3, marginTop: 4 },
+  backdrop: {
+    flex: 1,
+    backgroundColor: c.overlay,
+    justifyContent: 'center' as const,
+    alignItems: 'center' as const,
+  },
+  backdropTap: { position: 'absolute' as const, top: 0, left: 0, right: 0, bottom: 0 },
+  sheetScroll: {
+    flexGrow: 1,
+    justifyContent: 'center' as const,
+    alignItems: 'center' as const,
+    padding: space.md,
+  },
+  sheet: {
+    width: '100%' as const,
+    maxWidth: 480,
+    backgroundColor: c.bg,
+    borderRadius: radius.xl,
+    padding: space.lg,
+    gap: space.md,
+    borderWidth: 1,
+    borderColor: c.separator,
+  },
+  sheetTitle: { ...type.title2, color: c.ink },
+  sheetActions: {
+    flexDirection: 'row' as const,
+    justifyContent: 'flex-end' as const,
+    flexWrap: 'wrap' as const,
+    gap: space.xs,
+    marginTop: space.xs,
+  },
 });

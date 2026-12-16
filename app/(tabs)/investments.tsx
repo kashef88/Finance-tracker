@@ -12,7 +12,9 @@ import { useFinance } from '@/src/context/FinanceContext';
 import {
   collectInvestmentYield,
   createInvestment,
+  deleteInvestment,
   updateGoldAndMarketPrices,
+  updateInvestment,
   updateInvestmentValuation,
 } from '@/src/services/financeService';
 import {
@@ -81,6 +83,7 @@ export default function InvestmentsPortfolioScreen() {
 
   const [filterType, setFilterType] = useState<Filter>('all');
   const [showAddModal, setShowAddModal] = useState(false);
+  const [editingFullInv, setEditingFullInv] = useState<InvestmentComputed | null>(null);
   const [showGoldUpdater, setShowGoldUpdater] = useState(false);
   const [editingInv, setEditingInv] = useState<InvestmentComputed | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -172,6 +175,51 @@ export default function InvestmentsPortfolioScreen() {
     setLinkedLoanId(null);
   };
 
+  const openAddInvestment = () => {
+    setEditingFullInv(null);
+    resetAddForm();
+    setShowAddModal(true);
+  };
+
+  const openEditInvestment = (inv: InvestmentComputed) => {
+    setEditingFullInv(inv);
+    setAssetType(inv.asset_type);
+    setInvName(inv.name);
+    setInvPrincipal(String(inv.principal_cost));
+    setInvValuation(String(inv.current_valuation));
+    setCdBank(inv.metadata.bank_name || '');
+    setCdRate(String(inv.metadata.interest_rate_annual ?? '20'));
+    setCdMonths('12');
+    setGoldKarat((inv.metadata.karat as '24K' | '21K' | '18K') || '24K');
+    setGoldGrams(String(inv.metadata.weight_grams ?? ''));
+    setStockTicker(inv.metadata.ticker || '');
+    setStockUnits(String(inv.metadata.units ?? ''));
+    setLinkedLoanId(inv.metadata.linked_installment_plan_id ?? null);
+    setShowAddModal(true);
+  };
+
+  const handleDeleteInvestment = async () => {
+    if (!editingFullInv) return;
+    const ok = await confirmAction(
+      `Delete ${editingFullInv.name}?`,
+      'This removes this holding from your portfolio.',
+      'Delete',
+      true
+    );
+    if (!ok) return;
+    setBusy('create');
+    try {
+      await deleteInvestment(editingFullInv.id);
+      setEditingFullInv(null);
+      setShowAddModal(false);
+      await refreshAll();
+    } catch (e: any) {
+      notify('Could not delete that', e?.message || 'Please try again.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const handleCreateInvestment = async () => {
     if (!invName.trim()) {
       notify('Add a name', 'Give this item a name you will recognise.');
@@ -224,15 +272,25 @@ export default function InvestmentsPortfolioScreen() {
 
     setBusy('create');
     try {
-      await createInvestment({
-        name: invName,
-        asset_type: assetType,
-        currency_code: base,
-        principal_cost: cost,
-        current_valuation: currentVal,
-        metadata,
-      });
+      if (editingFullInv) {
+        await updateInvestment(editingFullInv.id, {
+          name: invName,
+          principal_cost: cost,
+          current_valuation: currentVal,
+          metadata: { ...editingFullInv.metadata, ...metadata },
+        });
+      } else {
+        await createInvestment({
+          name: invName,
+          asset_type: assetType,
+          currency_code: base,
+          principal_cost: cost,
+          current_valuation: currentVal,
+          metadata,
+        });
+      }
       resetAddForm();
+      setEditingFullInv(null);
       setShowAddModal(false);
       await refreshAll();
     } catch (e: any) {
@@ -301,7 +359,7 @@ export default function InvestmentsPortfolioScreen() {
   /* ----------------------------- render ---------------------------- */
 
   const addButton = (
-    <Button size="sm" icon="add" label="Add" onPress={() => setShowAddModal(true)} accessibilityLabel="Add savings, gold or property" />
+    <Button size="sm" icon="add" label="Add" onPress={openAddInvestment} accessibilityLabel="Add savings, gold or property" />
   );
 
   return (
@@ -373,7 +431,7 @@ export default function InvestmentsPortfolioScreen() {
               icon="wallet-outline"
               title="Nothing saved here yet"
               body="Add a bank certificate, gold, a fund or property to see what it’s worth."
-              action={<Button icon="add" label="Add an item" onPress={() => setShowAddModal(true)} />}
+              action={<Button icon="add" label="Add an item" onPress={openAddInvestment} />}
             />
           </Card>
         ) : (
@@ -395,6 +453,7 @@ export default function InvestmentsPortfolioScreen() {
                     payoutBusy={busy === `yield:${inv.id}`}
                     onPayout={() => handleCollectYield(inv)}
                     onUpdate={() => openValuationEdit(inv)}
+                    onEdit={() => openEditInvestment(inv)}
                   />
                 ))}
               </Grid>
@@ -459,23 +518,29 @@ export default function InvestmentsPortfolioScreen() {
         />
       </Sheet>
 
-      {/* Sheet: add savings, gold or property */}
+      {/* Sheet: add / edit savings, gold or property */}
       <Sheet
         visible={showAddModal}
-        onClose={() => setShowAddModal(false)}
-        title="Add savings, gold or property"
-        primaryLabel="Save item"
+        onClose={() => {
+          setShowAddModal(false);
+          setEditingFullInv(null);
+        }}
+        title={editingFullInv ? 'Edit holding' : 'Add savings, gold or property'}
+        primaryLabel={editingFullInv ? 'Save changes' : 'Save item'}
         onPrimary={handleCreateInvestment}
+        onDelete={editingFullInv ? handleDeleteInvestment : undefined}
         loading={busy === 'create'}
       >
-        <View style={{ gap: 6 }}>
-          <Text style={s.fieldLabel}>Type</Text>
-          <ChoiceChips
-            value={assetType}
-            onChange={setAssetType}
-            options={ASSET_TYPES.map((t) => ({ value: t, label: ASSET_META[t].label }))}
-          />
-        </View>
+        {!editingFullInv ? (
+          <View style={{ gap: 6 }}>
+            <Text style={s.fieldLabel}>Type</Text>
+            <ChoiceChips
+              value={assetType}
+              onChange={setAssetType}
+              options={ASSET_TYPES.map((t) => ({ value: t, label: ASSET_META[t].label }))}
+            />
+          </View>
+        ) : null}
 
         <Field
           label="Name"
@@ -627,11 +692,13 @@ function HoldingCard({
   payoutBusy,
   onPayout,
   onUpdate,
+  onEdit,
 }: {
   inv: InvestmentComputed;
   payoutBusy: boolean;
   onPayout: () => void;
   onUpdate: () => void;
+  onEdit: () => void;
 }) {
   const c = usePalette();
   const s = useThemedStyles(styles);
@@ -736,10 +803,18 @@ function HoldingCard({
         <Button
           size="sm"
           variant="secondary"
-          icon="create-outline"
+          icon="trending-up-outline"
           label="Update value"
           onPress={onUpdate}
           accessibilityLabel={`Update value of ${inv.name}`}
+        />
+        <Button
+          size="sm"
+          variant="plain"
+          icon="create-outline"
+          label="Edit"
+          onPress={onEdit}
+          accessibilityLabel={`Edit ${inv.name}`}
         />
       </View>
     </Card>
@@ -761,6 +836,7 @@ function Sheet({
   subtitle,
   primaryLabel,
   onPrimary,
+  onDelete,
   loading,
   children,
 }: {
@@ -770,6 +846,7 @@ function Sheet({
   subtitle?: string;
   primaryLabel: string;
   onPrimary: () => void;
+  onDelete?: () => void;
   loading?: boolean;
   children: React.ReactNode;
 }) {
@@ -802,6 +879,15 @@ function Sheet({
             </View>
             {children}
             <View style={s.sheetActions}>
+              {onDelete ? (
+                <Button
+                  variant="danger"
+                  icon="trash-outline"
+                  label="Delete"
+                  onPress={onDelete}
+                  style={{ marginRight: 'auto' }}
+                />
+              ) : null}
               <Button variant="plain" label="Cancel" onPress={onClose} />
               <Button label={primaryLabel} onPress={onPrimary} loading={loading} />
             </View>

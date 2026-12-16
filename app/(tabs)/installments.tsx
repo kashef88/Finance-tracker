@@ -15,13 +15,18 @@ import { useFinance } from '@/src/context/FinanceContext';
 import {
   createInstallmentPlan,
   createMicrofinanceProvider,
+  deleteInstallmentPlan,
+  deleteMicrofinanceProvider,
   payInstallmentSlice,
   settleInstallmentPlanEarly,
+  updateInstallmentPlan,
+  updateMicrofinanceProvider,
 } from '@/src/services/financeService';
 import {
   InstallmentPlanWithSchedules,
   InstallmentSchedule,
   InstallmentSourceType,
+  MicrofinanceProviderComputed,
   PaymentSourceType,
 } from '@/src/types/finance';
 import { formatCurrency, formatDateShort, formatMonthShort, todayYMD } from '@/src/utils/format';
@@ -100,7 +105,9 @@ export default function InstallmentsAndMicrofinanceScreen() {
   // Keep only the id so the open sheet always shows fresh data after a refresh.
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
   const [showAddPlan, setShowAddPlan] = useState(false);
+  const [editingPlan, setEditingPlan] = useState<InstallmentPlanWithSchedules | null>(null);
   const [showAddProvider, setShowAddProvider] = useState(false);
+  const [editingProvider, setEditingProvider] = useState<MicrofinanceProviderComputed | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   // Early payoff calculator
@@ -192,26 +199,125 @@ export default function InstallmentsAndMicrofinanceScreen() {
     );
   };
 
-  const handleCreateProvider = async () => {
+  const openAddProvider = () => {
+    setEditingProvider(null);
+    setProvName('');
+    setProvLimit('');
+    setShowAddProvider(true);
+  };
+
+  const openEditProvider = (prov: MicrofinanceProviderComputed) => {
+    setEditingProvider(prov);
+    setProvName(prov.name);
+    setProvLimit(String(prov.total_limit));
+    setShowAddProvider(true);
+  };
+
+  const handleSaveProvider = async () => {
     if (!provName.trim() || !(Number(provLimit) > 0)) {
       notify('A couple of details missing', 'Enter the service name and your total spending limit.');
       return;
     }
     setBusy('provider');
     try {
-      await createMicrofinanceProvider({
-        name: provName.trim(),
-        total_limit: Number(provLimit) || 0,
-        currency_code: base,
-        default_payment_account_type: 'debit',
-        default_payment_account_id: debitAccounts[0]?.id || null,
-      });
+      if (editingProvider) {
+        await updateMicrofinanceProvider(editingProvider.id, {
+          name: provName.trim(),
+          total_limit: Number(provLimit) || 0,
+        });
+      } else {
+        await createMicrofinanceProvider({
+          name: provName.trim(),
+          total_limit: Number(provLimit) || 0,
+          currency_code: base,
+          default_payment_account_type: 'debit',
+          default_payment_account_id: debitAccounts[0]?.id || null,
+        });
+      }
+      setEditingProvider(null);
       setProvName('');
       setProvLimit('');
       setShowAddProvider(false);
       await refreshAll();
     } catch (e: any) {
       notify('Could not save that', e?.message || 'Please try again.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleDeleteProvider = async () => {
+    if (!editingProvider) return;
+    const ok = await confirmAction(
+      `Delete ${editingProvider.name}?`,
+      'This removes the pay-later service from your list.',
+      'Delete',
+      true
+    );
+    if (!ok) return;
+    setBusy('provider');
+    try {
+      await deleteMicrofinanceProvider(editingProvider.id);
+      setEditingProvider(null);
+      setShowAddProvider(false);
+      await refreshAll();
+    } catch (e: any) {
+      notify('Could not delete that', e?.message || 'Please try again.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const openEditPlan = (plan: InstallmentPlanWithSchedules) => {
+    setEditingPlan(plan);
+    setPlanTitle(plan.title);
+    setPlanMerchant(plan.merchant_or_lender);
+    setPlanDueDay(String(plan.day_of_month_due));
+    setPlanPaySourceType(plan.default_payment_source_type);
+    setPlanPaySourceId(plan.default_payment_source_id || '');
+    setSelectedPlanId(null);
+  };
+
+  const handleSaveEditedPlan = async () => {
+    if (!editingPlan) return;
+    if (!planTitle.trim()) {
+      notify('Missing details', 'Enter a title for this plan.');
+      return;
+    }
+    setBusy('edit-plan');
+    try {
+      await updateInstallmentPlan(editingPlan.id, {
+        title: planTitle.trim(),
+        merchant_or_lender: planMerchant.trim() || 'Store',
+        day_of_month_due: Math.min(28, Math.max(1, Number(planDueDay) || 10)),
+        default_payment_source_type: planPaySourceType,
+        default_payment_source_id: effPaySourceId || null,
+      });
+      setEditingPlan(null);
+      await refreshAll();
+    } catch (e: any) {
+      notify('Could not save that', e?.message || 'Please try again.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleDeletePlan = async (plan: InstallmentPlanWithSchedules) => {
+    const ok = await confirmAction(
+      `Delete ${plan.title}?`,
+      'This removes the monthly plan and its remaining schedule.',
+      'Delete',
+      true
+    );
+    if (!ok) return;
+    setBusy('delete-plan');
+    try {
+      await deleteInstallmentPlan(plan.id);
+      setSelectedPlanId(null);
+      setEditingPlan(null);
+      await refreshAll();
+    } catch (e: any) {
+      notify('Could not delete that', e?.message || 'Please try again.');
     } finally {
       setBusy(null);
     }
@@ -372,7 +478,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
               icon="add"
               label="Add"
               accessibilityLabel="Add pay-later service"
-              onPress={() => setShowAddProvider(true)}
+              onPress={openAddProvider}
             />
           }
         >
@@ -389,7 +495,11 @@ export default function InstallmentsAndMicrofinanceScreen() {
               {microfinanceProviders.map((prov, i) => {
                 const used = prov.total_limit > 0 ? prov.utilized_principal / prov.total_limit : 0;
                 return (
-                  <View key={prov.id} style={[s.provRow, i > 0 && s.provRule]}>
+                  <Pressable
+                    key={prov.id}
+                    onPress={() => openEditProvider(prov)}
+                    style={({ pressed }) => [s.provRow, i > 0 && s.provRule, pressed && { opacity: 0.72 }]}
+                  >
                     <View style={s.provHead}>
                       <KindTile kind="payLater" icon="bag-handle" size={36} />
                       <View style={{ flex: 1, minWidth: 0 }}>
@@ -410,9 +520,15 @@ export default function InstallmentsAndMicrofinanceScreen() {
                           free of {formatCurrency(prov.total_limit, prov.currency_code, true)}
                         </Text>
                       </View>
+                      <IconButton
+                        icon="create-outline"
+                        variant="plain"
+                        label={`Edit ${prov.name}`}
+                        onPress={() => openEditProvider(prov)}
+                      />
                     </View>
                     <Meter value={used} color={c.payLater} height={6} />
-                  </View>
+                  </Pressable>
                 );
               })}
             </Card>
@@ -497,6 +613,24 @@ export default function InstallmentsAndMicrofinanceScreen() {
                 <Meter
                   value={selectedPlan.tenure_months ? selectedPlan.paid_count / selectedPlan.tenure_months : 0}
                   color={kindColors(c, SOURCE_META[selectedPlan.source_type].kind).fg}
+                />
+              </View>
+              <View style={{ flexDirection: 'row', gap: space.xs, marginTop: space.md }}>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon="create-outline"
+                  label="Edit plan"
+                  onPress={() => openEditPlan(selectedPlan)}
+                  style={{ flex: 1 }}
+                />
+                <Button
+                  size="sm"
+                  variant="danger"
+                  icon="trash-outline"
+                  label="Delete"
+                  loading={busy === 'delete-plan'}
+                  onPress={() => handleDeletePlan(selectedPlan)}
                 />
               </View>
             </Card>
@@ -784,16 +918,96 @@ export default function InstallmentsAndMicrofinanceScreen() {
         ) : null}
       </Sheet>
 
-      {/* Add pay-later service */}
+      {/* Edit plan */}
+      <Sheet
+        visible={!!editingPlan}
+        onClose={() => setEditingPlan(null)}
+        title="Edit monthly plan"
+        footer={
+          <>
+            {editingPlan ? (
+              <Button
+                variant="danger"
+                icon="trash-outline"
+                label="Delete"
+                loading={busy === 'delete-plan'}
+                onPress={() => handleDeletePlan(editingPlan)}
+              />
+            ) : null}
+            <Button variant="plain" label="Cancel" onPress={() => setEditingPlan(null)} />
+            <Button label="Save changes" loading={busy === 'edit-plan'} onPress={handleSaveEditedPlan} style={{ flex: 1 }} />
+          </>
+        }
+      >
+        <Pairs min={140}>
+          <Field label="What did you buy?" value={planTitle} onChangeText={setPlanTitle} placeholder="e.g. iPhone 16 Pro" />
+          <Field label="Store or bank" value={planMerchant} onChangeText={setPlanMerchant} placeholder="e.g. B.TECH" />
+          <Field
+            label="Payment day (1–28)"
+            keyboardType="numeric"
+            value={planDueDay}
+            onChangeText={setPlanDueDay}
+            placeholder="10"
+            inputStyle={tabular}
+          />
+        </Pairs>
+        <FormGroup label="Pay each month from">
+          {debitAccounts.length || (editingPlan?.source_type === 'microfinance' && creditCards.length) ? (
+            <ChoiceChips
+              value={`${planPaySourceType}:${effPaySourceId}`}
+              onChange={(v) => {
+                const [t, id] = v.split(':') as [PaymentSourceType, string];
+                setPlanPaySourceType(t);
+                setPlanPaySourceId(id);
+              }}
+              options={[
+                ...debitAccounts.map((a) => ({ value: `debit:${a.id}`, label: a.name })),
+                ...(editingPlan?.source_type === 'microfinance'
+                  ? creditCards.map((cc) => ({ value: `credit_card:${cc.id}`, label: `Card · ${cc.name}` }))
+                  : []),
+              ]}
+            />
+          ) : (
+            <Text style={s.meta}>Add a bank or cash account on the Accounts tab.</Text>
+          )}
+        </FormGroup>
+      </Sheet>
+
+      {/* Add / edit pay-later service */}
       <Sheet
         visible={showAddProvider}
-        onClose={() => setShowAddProvider(false)}
-        title="Add a pay-later service"
+        onClose={() => {
+          setShowAddProvider(false);
+          setEditingProvider(null);
+        }}
+        title={editingProvider ? 'Edit pay-later service' : 'Add a pay-later service'}
         subtitle="Track your limit on ValU, Sympl, Souhoola, Contact, Forsa and more."
         footer={
           <>
-            <Button variant="plain" label="Cancel" onPress={() => setShowAddProvider(false)} style={{ flex: 1 }} />
-            <Button label="Save service" loading={busy === 'provider'} onPress={handleCreateProvider} style={{ flex: 1 }} />
+            {editingProvider ? (
+              <Button
+                variant="danger"
+                icon="trash-outline"
+                label="Delete"
+                loading={busy === 'provider'}
+                onPress={handleDeleteProvider}
+              />
+            ) : null}
+            <Button
+              variant="plain"
+              label="Cancel"
+              onPress={() => {
+                setShowAddProvider(false);
+                setEditingProvider(null);
+              }}
+              style={{ flex: 1 }}
+            />
+            <Button
+              label={editingProvider ? 'Save changes' : 'Save service'}
+              loading={busy === 'provider'}
+              onPress={handleSaveProvider}
+              style={{ flex: 1 }}
+            />
           </>
         }
       >

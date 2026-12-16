@@ -138,6 +138,42 @@ export async function createDebitAccount(input: {
   return id;
 }
 
+export async function updateDebitAccount(
+  id: string,
+  input: {
+    name: string;
+    bank_name: string;
+    account_type: AccountType;
+    currency_code: string;
+    current_balance: number;
+  }
+): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    `UPDATE debit_accounts
+     SET name = ?, bank_name = ?, account_type = ?, currency_code = ?, current_balance = ?, updated_at = ?, sync_status = 'pending'
+     WHERE id = ?;`,
+    [
+      input.name.trim(),
+      input.bank_name.trim(),
+      input.account_type,
+      input.currency_code,
+      input.current_balance,
+      nowISO(),
+      id,
+    ]
+  );
+}
+
+export async function deleteDebitAccount(id: string): Promise<void> {
+  const db = await getDatabase();
+  const ts = nowISO();
+  await db.runAsync(
+    `UPDATE debit_accounts SET deleted_at = ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+    [ts, ts, id]
+  );
+}
+
 export async function getRecurringIncomes(): Promise<RecurringIncome[]> {
   const db = await getDatabase();
   return db.getAllAsync<RecurringIncome>(
@@ -172,6 +208,40 @@ export async function createRecurringIncome(input: {
     ]
   );
   return id;
+}
+
+export async function updateRecurringIncome(
+  id: string,
+  input: {
+    title: string;
+    amount: number;
+    day_of_month: number;
+    target_debit_account_id: string | null;
+  }
+): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    `UPDATE recurring_incomes
+     SET title = ?, amount = ?, day_of_month = ?, target_debit_account_id = ?, updated_at = ?, sync_status = 'pending'
+     WHERE id = ?;`,
+    [
+      input.title.trim(),
+      input.amount,
+      input.day_of_month,
+      input.target_debit_account_id,
+      nowISO(),
+      id,
+    ]
+  );
+}
+
+export async function deleteRecurringIncome(id: string): Promise<void> {
+  const db = await getDatabase();
+  const ts = nowISO();
+  await db.runAsync(
+    `UPDATE recurring_incomes SET deleted_at = ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+    [ts, ts, id]
+  );
 }
 
 export async function getCreditCardsComputed(): Promise<CreditCardComputed[]> {
@@ -265,6 +335,49 @@ export async function createCreditCard(input: {
     ]
   );
   return id;
+}
+
+export async function updateCreditCard(
+  id: string,
+  input: {
+    name: string;
+    bank_name: string;
+    last_four: string;
+    credit_limit: number;
+    statement_day: number;
+    due_day: number;
+    current_statement_balance: number;
+    unbilled_balance: number;
+  }
+): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    `UPDATE credit_cards
+     SET name = ?, bank_name = ?, last_four = ?, credit_limit = ?, statement_day = ?, due_day = ?,
+         current_statement_balance = ?, unbilled_balance = ?, updated_at = ?, sync_status = 'pending'
+     WHERE id = ?;`,
+    [
+      input.name.trim(),
+      input.bank_name.trim(),
+      input.last_four.trim() || '0000',
+      input.credit_limit,
+      input.statement_day,
+      input.due_day,
+      input.current_statement_balance,
+      input.unbilled_balance,
+      nowISO(),
+      id,
+    ]
+  );
+}
+
+export async function deleteCreditCard(id: string): Promise<void> {
+  const db = await getDatabase();
+  const ts = nowISO();
+  await db.runAsync(
+    `UPDATE credit_cards SET deleted_at = ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+    [ts, ts, id]
+  );
 }
 
 /**
@@ -520,6 +633,31 @@ export async function createMicrofinanceProvider(input: {
   return id;
 }
 
+export async function updateMicrofinanceProvider(
+  id: string,
+  input: {
+    name: string;
+    total_limit: number;
+  }
+): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    `UPDATE microfinance_providers
+     SET name = ?, total_limit = ?, updated_at = ?, sync_status = 'pending'
+     WHERE id = ?;`,
+    [input.name.trim(), input.total_limit, nowISO(), id]
+  );
+}
+
+export async function deleteMicrofinanceProvider(id: string): Promise<void> {
+  const db = await getDatabase();
+  const ts = nowISO();
+  await db.runAsync(
+    `UPDATE microfinance_providers SET deleted_at = ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+    [ts, ts, id]
+  );
+}
+
 export async function getInstallmentPlansWithSchedules(): Promise<
   InstallmentPlanWithSchedules[]
 > {
@@ -712,6 +850,47 @@ export async function createInstallmentPlan(input: {
   }
 
   return planId;
+}
+
+export async function updateInstallmentPlan(
+  id: string,
+  input: {
+    title: string;
+    merchant_or_lender: string;
+    day_of_month_due: number;
+    default_payment_source_type: PaymentSourceType;
+    default_payment_source_id: string | null;
+  }
+): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    `UPDATE installment_plans
+     SET title = ?, merchant_or_lender = ?, day_of_month_due = ?,
+         default_payment_source_type = ?, default_payment_source_id = ?, updated_at = ?, sync_status = 'pending'
+     WHERE id = ?;`,
+    [
+      input.title.trim(),
+      input.merchant_or_lender.trim() || 'Merchant',
+      input.day_of_month_due,
+      input.default_payment_source_type,
+      input.default_payment_source_id,
+      nowISO(),
+      id,
+    ]
+  );
+}
+
+export async function deleteInstallmentPlan(id: string): Promise<void> {
+  const db = await getDatabase();
+  const ts = nowISO();
+  await db.runAsync(
+    `UPDATE installment_plans SET deleted_at = ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+    [ts, ts, id]
+  );
+  await db.runAsync(
+    `UPDATE installment_schedules SET deleted_at = ?, updated_at = ?, sync_status = 'pending' WHERE plan_id = ?;`,
+    [ts, ts, id]
+  );
 }
 
 async function checkAndCompletePlan(planId: string): Promise<void> {
@@ -989,6 +1168,126 @@ export async function getRecentTransactions(limit = 50): Promise<Transaction[]> 
   );
 }
 
+export async function updateTransaction(
+  id: string,
+  input: {
+    title: string;
+    amount: number;
+    category: string;
+    date: string;
+    notes?: string;
+  }
+): Promise<void> {
+  const db = await getDatabase();
+  const ts = nowISO();
+  const existing = await db.getFirstAsync<Transaction>(
+    'SELECT * FROM transactions WHERE id = ? AND deleted_at IS NULL;',
+    [id]
+  );
+  if (!existing) return;
+
+  const delta = input.amount - existing.amount;
+  if (delta !== 0) {
+    if (existing.type === 'expense') {
+      if (existing.from_account_type === 'debit' && existing.from_account_id) {
+        await db.runAsync(
+          `UPDATE debit_accounts SET current_balance = current_balance - ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+          [delta, ts, existing.from_account_id]
+        );
+      } else if (existing.from_account_type === 'credit_card' && existing.from_account_id) {
+        await db.runAsync(
+          `UPDATE credit_cards SET unbilled_balance = MAX(0, unbilled_balance + ?), updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+          [delta, ts, existing.from_account_id]
+        );
+      }
+    } else if (existing.type === 'income' || existing.type === 'investment_yield') {
+      if (existing.to_account_type === 'debit' && existing.to_account_id) {
+        await db.runAsync(
+          `UPDATE debit_accounts SET current_balance = current_balance + ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+          [delta, ts, existing.to_account_id]
+        );
+      }
+    } else if (existing.type === 'transfer') {
+      if (existing.from_account_id) {
+        await db.runAsync(
+          `UPDATE debit_accounts SET current_balance = current_balance - ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+          [delta, ts, existing.from_account_id]
+        );
+      }
+      if (existing.to_account_id) {
+        await db.runAsync(
+          `UPDATE debit_accounts SET current_balance = current_balance + ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+          [delta, ts, existing.to_account_id]
+        );
+      }
+    }
+  }
+
+  await db.runAsync(
+    `UPDATE transactions
+     SET title = ?, amount = ?, category = ?, date = ?, notes = ?, updated_at = ?, sync_status = 'pending'
+     WHERE id = ?;`,
+    [
+      input.title.trim(),
+      input.amount,
+      input.category.trim() || existing.category,
+      input.date.trim() || existing.date,
+      input.notes ?? existing.notes,
+      ts,
+      id,
+    ]
+  );
+}
+
+export async function deleteTransaction(id: string): Promise<void> {
+  const db = await getDatabase();
+  const ts = nowISO();
+  const existing = await db.getFirstAsync<Transaction>(
+    'SELECT * FROM transactions WHERE id = ? AND deleted_at IS NULL;',
+    [id]
+  );
+  if (!existing) return;
+
+  if (existing.type === 'expense') {
+    if (existing.from_account_type === 'debit' && existing.from_account_id) {
+      await db.runAsync(
+        `UPDATE debit_accounts SET current_balance = current_balance + ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+        [existing.amount, ts, existing.from_account_id]
+      );
+    } else if (existing.from_account_type === 'credit_card' && existing.from_account_id) {
+      await db.runAsync(
+        `UPDATE credit_cards SET unbilled_balance = MAX(0, unbilled_balance - ?), updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+        [existing.amount, ts, existing.from_account_id]
+      );
+    }
+  } else if (existing.type === 'income' || existing.type === 'investment_yield') {
+    if (existing.to_account_type === 'debit' && existing.to_account_id) {
+      await db.runAsync(
+        `UPDATE debit_accounts SET current_balance = current_balance - ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+        [existing.amount, ts, existing.to_account_id]
+      );
+    }
+  } else if (existing.type === 'transfer') {
+    if (existing.from_account_id) {
+      await db.runAsync(
+        `UPDATE debit_accounts SET current_balance = current_balance + ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+        [existing.amount, ts, existing.from_account_id]
+      );
+    }
+    if (existing.to_account_id) {
+      await db.runAsync(
+        `UPDATE debit_accounts SET current_balance = current_balance - ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+        [existing.amount, ts, existing.to_account_id]
+      );
+    }
+  }
+
+  await db.runAsync(
+    `UPDATE transactions SET deleted_at = ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+    [ts, ts, id]
+  );
+}
+
 export async function getInvestmentsComputed(): Promise<InvestmentComputed[]> {
   const db = await getDatabase();
   const rows = await db.getAllAsync<Investment>(
@@ -1087,6 +1386,40 @@ export async function createInvestment(input: {
   }
 
   return id;
+}
+
+export async function updateInvestment(
+  id: string,
+  input: {
+    name: string;
+    principal_cost: number;
+    current_valuation: number;
+    metadata: InvestmentMetadata;
+  }
+): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    `UPDATE investments
+     SET name = ?, principal_cost = ?, current_valuation = ?, metadata_json = ?, updated_at = ?, sync_status = 'pending'
+     WHERE id = ?;`,
+    [
+      input.name.trim(),
+      input.principal_cost,
+      input.current_valuation,
+      JSON.stringify(input.metadata || {}),
+      nowISO(),
+      id,
+    ]
+  );
+}
+
+export async function deleteInvestment(id: string): Promise<void> {
+  const db = await getDatabase();
+  const ts = nowISO();
+  await db.runAsync(
+    `UPDATE investments SET deleted_at = ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+    [ts, ts, id]
+  );
 }
 
 export async function collectInvestmentYield(input: {
