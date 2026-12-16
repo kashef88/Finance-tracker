@@ -2,9 +2,9 @@ import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useFinance } from '@/src/context/FinanceContext';
-import { recordTransaction } from '@/src/services/financeService';
-import { AccountType, PaymentSourceType } from '@/src/types/finance';
-import { formatCurrency } from '@/src/utils/format';
+import { createInstallmentPlan, recordTransaction } from '@/src/services/financeService';
+import { AccountType, InstallmentSourceType, PaymentSourceType } from '@/src/types/finance';
+import { formatCurrency, todayYMD } from '@/src/utils/format';
 import { Button, ChoiceChips, Field, Segmented } from '@/src/ui/kit';
 import { Palette, radius, space, tabular, type, usePalette, useThemedStyles } from '@/src/ui/theme';
 import { useLayout } from '@/src/ui/layout';
@@ -22,7 +22,7 @@ const EXPENSE_CATEGORIES = [
 
 const INCOME_CATEGORIES = ['Salary', 'Bonus', 'Freelance', 'Investment Return', 'Other'];
 
-type Mode = 'expense' | 'income' | 'transfer';
+type Mode = 'expense' | 'income' | 'transfer' | 'installment';
 type Errors = { amount?: string; title?: string; accounts?: string; save?: string };
 
 function accountPrefix(type: AccountType) {
@@ -37,10 +37,12 @@ export default function QuickEntryModal() {
   const c = usePalette();
   const s = useThemedStyles(styles);
   const { gutter } = useLayout();
-  const { debitAccounts, creditCards, settings, refreshAll } = useFinance();
+  const { debitAccounts, creditCards, microfinanceProviders, settings, refreshAll } = useFinance();
 
   const initialMode: Mode =
-    params.mode === 'income' || params.mode === 'transfer' ? params.mode : 'expense';
+    params.mode === 'income' || params.mode === 'transfer' || params.mode === 'installment'
+      ? params.mode
+      : 'expense';
   const paramAccountId = typeof params.fromAccountId === 'string' ? params.fromAccountId : '';
 
   const [mode, setMode] = useState<Mode>(initialMode);
@@ -64,6 +66,20 @@ export default function QuickEntryModal() {
       : debitAccounts[1]?.id || debitAccounts[0]?.id || ''
   );
 
+  // Installment fields
+  const [instMerchant, setInstMerchant] = useState('');
+  const [instSourceType, setInstSourceType] = useState<InstallmentSourceType>('microfinance');
+  const [instCardId, setInstCardId] = useState(creditCards[0]?.id || '');
+  const [instProviderId, setInstProviderId] = useState(microfinanceProviders[0]?.id || '');
+  const [instDownPayment, setInstDownPayment] = useState('0');
+  const [instAdminFee, setInstAdminFee] = useState('0');
+  const [instInterest, setInstInterest] = useState('0');
+  const [instTenure, setInstTenure] = useState('12');
+  const [instDueDay, setInstDueDay] = useState('10');
+
+  const effInstCardId = instCardId || creditCards[0]?.id || '';
+  const effInstProviderId = instProviderId || microfinanceProviders[0]?.id || '';
+
   const activeAccountCurrency = (() => {
     if (mode === 'expense') {
       if (fromType === 'credit_card') {
@@ -73,6 +89,9 @@ export default function QuickEntryModal() {
     }
     if (mode === 'income') {
       return debitAccounts.find((x) => x.id === (toDebitId || debitAccounts[0]?.id))?.currency_code || settings.base_currency;
+    }
+    if (mode === 'installment') {
+      return settings.base_currency;
     }
     return debitAccounts.find((x) => x.id === (fromId || debitAccounts[0]?.id))?.currency_code || settings.base_currency;
   })();
@@ -84,7 +103,13 @@ export default function QuickEntryModal() {
     setErrors({});
     if (m === 'income') setCategory('Salary');
     else if (m === 'expense') setCategory('Groceries');
-    else {
+    else if (m === 'installment') {
+      setCategory('Installment');
+      if (fromType === 'credit_card' && instSourceType !== 'microfinance') {
+        setFromType('debit');
+        setFromId(debitAccounts[0]?.id || '');
+      }
+    } else {
       setCategory('Transfer');
       // Transfers only move money between bank/cash accounts.
       if (fromType === 'credit_card') {
@@ -104,12 +129,37 @@ export default function QuickEntryModal() {
       const to = toDebitId || debitAccounts[1]?.id;
       if (from && to && from === to) next.accounts = 'Pick two different accounts.';
     }
+    if (mode === 'installment') {
+      const down = Number(instDownPayment.replace(/,/g, '')) || 0;
+      if (down > numAmount) next.amount = 'Upfront payment cannot exceed total price.';
+    }
     setErrors(next);
     if (Object.keys(next).length) return;
 
     setSaving(true);
     try {
-      if (mode === 'expense') {
+      if (mode === 'installment') {
+        await createInstallmentPlan({
+          title: title.trim(),
+          merchant_or_lender: instMerchant.trim() || 'Store',
+          source_type: instSourceType,
+          credit_card_id: instSourceType === 'credit_card' ? effInstCardId || null : null,
+          microfinance_provider_id: instSourceType === 'microfinance' ? effInstProviderId || null : null,
+          currency_code: base,
+          purchase_price: numAmount,
+          down_payment: Number(instDownPayment.replace(/,/g, '')) || 0,
+          admin_fees: Number(instAdminFee.replace(/,/g, '')) || 0,
+          total_interest: Number(instInterest.replace(/,/g, '')) || 0,
+          cashback_discount: 0,
+          tenure_months: Math.max(1, Number(instTenure) || 12),
+          start_date: todayYMD(),
+          day_of_month_due: Math.min(28, Math.max(1, Number(instDueDay) || 10)),
+          default_payment_source_type: fromType,
+          default_payment_source_id:
+            fromId || (fromType === 'debit' ? debitAccounts[0]?.id : creditCards[0]?.id) || null,
+          deduct_down_payment_now: false,
+        });
+      } else if (mode === 'expense') {
         await recordTransaction({
           title,
           type: 'expense',
@@ -181,7 +231,15 @@ export default function QuickEntryModal() {
       ? 'Supermarket or electricity bill'
       : mode === 'income'
       ? 'Monthly bonus or retainer'
+      : mode === 'installment'
+      ? 'e.g. iPhone 16 Pro or Home Appliance'
       : 'Transfer to savings';
+
+  const parsedTotal = Number(amount.replace(/,/g, '')) || 0;
+  const parsedDown = Number(instDownPayment.replace(/,/g, '')) || 0;
+  const parsedInterest = Number(instInterest.replace(/,/g, '')) || 0;
+  const parsedMonths = Math.max(1, Number(instTenure) || 12);
+  const estMonthly = Math.max(0, (Math.max(0, parsedTotal - parsedDown) + parsedInterest) / parsedMonths);
 
   return (
     <KeyboardAvoidingView
@@ -202,13 +260,14 @@ export default function QuickEntryModal() {
               { value: 'expense', label: 'Expense' },
               { value: 'income', label: 'Income' },
               { value: 'transfer', label: 'Transfer' },
+              { value: 'installment', label: 'Installment' },
             ]}
           />
 
           {/* Amount */}
           <View style={{ gap: 6 }}>
           <View style={[s.amountBox, errors.amount ? { borderColor: c.due } : null]}>
-            <Text style={s.label}>Amount</Text>
+            <Text style={s.label}>{mode === 'installment' ? 'Total price' : 'Amount'}</Text>
             <View style={s.amountRow}>
               <TextInput
                 style={[
@@ -235,7 +294,13 @@ export default function QuickEntryModal() {
 
           <View style={{ gap: 6 }}>
             <Field
-              label={mode === 'transfer' ? 'Description (optional)' : 'Description'}
+              label={
+                mode === 'transfer'
+                  ? 'Description (optional)'
+                  : mode === 'installment'
+                  ? 'What did you buy?'
+                  : 'Description'
+              }
               value={title}
               onChangeText={(t) => {
                 setTitle(t);
@@ -248,7 +313,7 @@ export default function QuickEntryModal() {
             {errors.title ? <Text style={s.error}>{errors.title}</Text> : null}
           </View>
 
-          {mode !== 'transfer' ? (
+          {mode === 'expense' || mode === 'income' ? (
             <Group label="Category">
               <ChoiceChips
                 value={category}
@@ -259,6 +324,154 @@ export default function QuickEntryModal() {
                 }))}
               />
             </Group>
+          ) : null}
+
+          {mode === 'installment' ? (
+            <>
+              <Field
+                label="Store or lender"
+                value={instMerchant}
+                onChangeText={setInstMerchant}
+                placeholder="e.g. B.TECH, Tradeline, CIB"
+              />
+              <Group label="How are you paying?">
+                <ChoiceChips<InstallmentSourceType>
+                  value={instSourceType}
+                  onChange={(t) => {
+                    setInstSourceType(t);
+                    if (t !== 'microfinance' && fromType === 'credit_card') {
+                      setFromType('debit');
+                      setFromId(debitAccounts[0]?.id || '');
+                    }
+                  }}
+                  options={[
+                    { value: 'microfinance', label: 'Pay-later app' },
+                    { value: 'credit_card', label: 'Card plan' },
+                    { value: 'standalone', label: 'Loan' },
+                  ]}
+                />
+              </Group>
+
+              {instSourceType === 'microfinance' && microfinanceProviders.length > 0 ? (
+                <Group label="Which pay-later app?">
+                  <ChoiceChips
+                    value={effInstProviderId}
+                    onChange={setInstProviderId}
+                    options={microfinanceProviders.map((p) => ({
+                      value: p.id,
+                      label: p.name,
+                      sub: `${formatCurrency(p.available_limit, p.currency_code, true)} left`,
+                    }))}
+                  />
+                </Group>
+              ) : null}
+
+              {instSourceType === 'credit_card' && creditCards.length > 0 ? (
+                <Group label="Which credit card?">
+                  <ChoiceChips
+                    value={effInstCardId}
+                    onChange={setInstCardId}
+                    options={creditCards.map((cc) => ({
+                      value: cc.id,
+                      label: cc.name,
+                      sub: `${formatCurrency(cc.available_limit, cc.currency_code, true)} left`,
+                    }))}
+                  />
+                </Group>
+              ) : null}
+
+              <View style={s.pairRow}>
+                <View style={{ flex: 1 }}>
+                  <Field
+                    label="Months"
+                    keyboardType="numeric"
+                    value={instTenure}
+                    onChangeText={setInstTenure}
+                    placeholder="12"
+                    inputStyle={tabular}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Field
+                    label="Due day (1–28)"
+                    keyboardType="numeric"
+                    value={instDueDay}
+                    onChangeText={setInstDueDay}
+                    placeholder="10"
+                    maxLength={2}
+                    inputStyle={tabular}
+                  />
+                </View>
+              </View>
+
+              <View style={s.pairRow}>
+                <View style={{ flex: 1 }}>
+                  <Field
+                    label="Paid upfront"
+                    keyboardType="decimal-pad"
+                    value={instDownPayment}
+                    onChangeText={setInstDownPayment}
+                    placeholder="0.00"
+                    inputStyle={tabular}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Field
+                    label="Total interest"
+                    keyboardType="decimal-pad"
+                    value={instInterest}
+                    onChangeText={setInstInterest}
+                    placeholder="0.00"
+                    inputStyle={tabular}
+                  />
+                </View>
+              </View>
+
+              <Field
+                label="One-time admin fee"
+                keyboardType="decimal-pad"
+                value={instAdminFee}
+                onChangeText={setInstAdminFee}
+                placeholder="0.00"
+                inputStyle={tabular}
+              />
+
+              {parsedTotal > 0 ? (
+                <View style={s.previewBox}>
+                  <Text style={s.hint}>Estimated monthly installment</Text>
+                  <Text style={s.previewVal}>
+                    {formatCurrency(estMonthly, base)} / mo × {parsedMonths}
+                  </Text>
+                </View>
+              ) : null}
+
+              {debitAccounts.length > 0 || (instSourceType === 'microfinance' && creditCards.length > 0) ? (
+                <Group label="Pay each month from">
+                  <ChoiceChips
+                    value={paidWithValue}
+                    onChange={(v) => {
+                      const [t, ...rest] = v.split(':');
+                      setFromType(t as PaymentSourceType);
+                      setFromId(rest.join(':'));
+                    }}
+                    options={[
+                      ...debitAccounts.map((acc) => ({
+                        value: `debit:${acc.id}`,
+                        label: acc.name,
+                        sub: `${accountPrefix(acc.account_type)} · ${formatCurrency(acc.current_balance, acc.currency_code, true)}`,
+                      })),
+                      ...(instSourceType === 'microfinance'
+                        ? creditCards.map((cc) => ({
+                            value: `credit_card:${cc.id}`,
+                            label: cc.name,
+                            sub: `Card · ${formatCurrency(cc.available_limit, cc.currency_code, true)} left`,
+                          }))
+                        : []),
+                    ]}
+                  />
+                </Group>
+              ) : null}
+            </>
           ) : null}
 
           {mode === 'expense' ? (
@@ -296,7 +509,9 @@ export default function QuickEntryModal() {
             <Text style={s.hint}>Add a bank or cash account first.</Text>
           ) : null}
 
-          <Field label="Note (optional)" value={notes} onChangeText={setNotes} placeholder="Add a note" />
+          {mode !== 'installment' ? (
+            <Field label="Note (optional)" value={notes} onChangeText={setNotes} placeholder="Add a note" />
+          ) : null}
         </View>
       </ScrollView>
 
@@ -307,7 +522,15 @@ export default function QuickEntryModal() {
             full
             size="lg"
             icon="checkmark"
-            label={mode === 'expense' ? 'Save expense' : mode === 'income' ? 'Save income' : 'Save transfer'}
+            label={
+              mode === 'expense'
+                ? 'Save expense'
+                : mode === 'income'
+                ? 'Save income'
+                : mode === 'installment'
+                ? 'Save installment'
+                : 'Save transfer'
+            }
             loading={saving}
             onPress={handleSave}
             disabled={!(Number(amount.replace(/,/g, '')) > 0)}
@@ -354,6 +577,15 @@ const styles = (c: Palette) => ({
     ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : null),
   },
   amountSuffix: { ...type.title3, color: c.ink3 },
+  pairRow: { flexDirection: 'row' as const, gap: space.sm },
+  previewBox: {
+    backgroundColor: c.well,
+    borderRadius: radius.md,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    gap: 2,
+  },
+  previewVal: { ...type.title3, ...tabular, color: c.tint },
   bar: {
     borderTopWidth: 1,
     borderTopColor: c.separator,
