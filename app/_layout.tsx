@@ -11,7 +11,6 @@ import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import React, { useEffect, useState } from "react";
 import {
-  ActivityIndicator,
   Platform,
   Pressable,
   Text,
@@ -32,6 +31,7 @@ import {
 import { Button } from "@/src/ui/kit";
 import { AppearanceProvider } from "@/src/ui/appearance";
 import { ToastProvider } from "@/src/ui/toast";
+import { StartupScreen } from "@/src/ui/StartupScreen";
 import { alignLayoutDirection, isRTL, t } from "@/src/i18n";
 import { subscribeToReminderTaps } from "@/src/services/systemService";
 
@@ -123,13 +123,7 @@ function RootLayoutNav() {
   };
 
   if (isLoading) {
-    return (
-      <View style={s.center}>
-        <StatusBar style={c.scheme === "dark" ? "light" : "dark"} />
-        <ActivityIndicator size="large" color={c.tint} />
-        <Text style={s.loading}>{t("Opening your money…")}</Text>
-      </View>
-    );
+    return <StartupScreen />;
   }
 
   if (loadError) {
@@ -265,7 +259,6 @@ const styles = (c: Palette) => ({
     justifyContent: "center" as const,
     padding: space.xl,
   },
-  loading: { ...type.callout, color: c.ink2, marginTop: space.sm },
   lockBox: {
     width: "100%" as const,
     maxWidth: 380,
