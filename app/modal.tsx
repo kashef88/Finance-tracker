@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useFinance } from '@/src/context/FinanceContext';
@@ -34,42 +34,156 @@ function accountPrefix(type: AccountType) {
 
 export default function QuickEntryModal() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ mode?: string; fromAccountId?: string }>();
+  const params = useLocalSearchParams<{
+    mode?: string;
+    fromAccountId?: string;
+    sms?: string;
+    autoSave?: string;
+  }>();
   const c = usePalette();
   const s = useThemedStyles(styles);
   const { gutter } = useLayout();
   const { debitAccounts, creditCards, microfinanceProviders, settings, refreshAll } = useFinance();
 
+  const incomingSms = typeof params.sms === 'string' ? params.sms.trim() : '';
+  const shouldAutoSave = params.autoSave === '1' || params.autoSave === 'true';
+
+  const initialParsed = incomingSms
+    ? parseBankSms(incomingSms, {
+        creditCards,
+        debitAccounts,
+        baseCurrency: settings.base_currency,
+      })
+    : null;
+
   const initialMode: Mode =
-    params.mode === 'income' || params.mode === 'transfer' || params.mode === 'installment'
+    initialParsed?.amount
+      ? initialParsed.type
+      : params.mode === 'income' || params.mode === 'transfer' || params.mode === 'installment'
       ? params.mode
       : 'expense';
   const paramAccountId = typeof params.fromAccountId === 'string' ? params.fromAccountId : '';
 
   const [mode, setMode] = useState<Mode>(initialMode);
-  const [title, setTitle] = useState('');
-  const [amount, setAmount] = useState('');
+  const [title, setTitle] = useState(initialParsed?.amount ? initialParsed.title : '');
+  const [amount, setAmount] = useState(initialParsed?.amount ? initialParsed.amount.toFixed(2) : '');
   const [category, setCategory] = useState(
-    initialMode === 'income' ? 'Salary' : initialMode === 'transfer' ? 'Transfer' : 'Groceries'
+    initialParsed?.amount
+      ? initialParsed.category
+      : initialMode === 'income'
+      ? 'Salary'
+      : initialMode === 'transfer'
+      ? 'Transfer'
+      : 'Groceries'
   );
-  const [notes, setNotes] = useState('');
-  const [txDate, setTxDate] = useState('');
+  const [notes, setNotes] = useState(initialParsed?.amount ? initialParsed.raw.slice(0, 140) : '');
+  const [txDate, setTxDate] = useState(initialParsed?.amount ? initialParsed.date : '');
   const [showSmsBox, setShowSmsBox] = useState(false);
-  const [smsText, setSmsText] = useState('');
-  const [smsStatus, setSmsStatus] = useState<string | null>(null);
+  const [smsText, setSmsText] = useState(incomingSms);
+  const [smsStatus, setSmsStatus] = useState<string | null>(() => {
+    if (!incomingSms) return null;
+    if (!initialParsed?.amount) {
+      return 'Received SMS, but could not detect an amount. Please enter it below.';
+    }
+    const parts = [
+      initialParsed.type.charAt(0).toUpperCase() + initialParsed.type.slice(1),
+      formatCurrency(initialParsed.amount, initialParsed.currency_code || settings.base_currency),
+      initialParsed.title,
+    ];
+    if (initialParsed.matched_account_label) {
+      parts.push(`matched ${initialParsed.matched_account_label}`);
+    } else if (initialParsed.last_four) {
+      parts.push(`card •••• ${initialParsed.last_four}`);
+    }
+    return `Auto-parsed: ${parts.join(' · ')}`;
+  });
   const [errors, setErrors] = useState<Errors>({});
   const [saving, setSaving] = useState(false);
 
   // Payment source for expense / transfer
-  const [fromType, setFromType] = useState<PaymentSourceType>('debit');
-  const [fromId, setFromId] = useState(paramAccountId || debitAccounts[0]?.id || '');
+  const [fromType, setFromType] = useState<PaymentSourceType>(
+    initialParsed?.matched_account_type && initialParsed.type !== 'income'
+      ? initialParsed.matched_account_type
+      : 'debit'
+  );
+  const [fromId, setFromId] = useState(
+    (initialParsed?.type !== 'income' && initialParsed?.matched_account_id) ||
+      paramAccountId ||
+      debitAccounts[0]?.id ||
+      ''
+  );
 
   // Destination for income / transfer
   const [toDebitId, setToDebitId] = useState(
-    initialMode === 'income' && paramAccountId
-      ? paramAccountId
-      : debitAccounts[1]?.id || debitAccounts[0]?.id || ''
+    (initialParsed?.type === 'income' &&
+      initialParsed.matched_account_type === 'debit' &&
+      initialParsed.matched_account_id) ||
+      (initialMode === 'income' && paramAccountId ? paramAccountId : '') ||
+      debitAccounts[1]?.id ||
+      debitAccounts[0]?.id ||
+      ''
   );
+
+  const autoSavedRef = useRef(false);
+  useEffect(() => {
+    if (!shouldAutoSave || autoSavedRef.current || !initialParsed?.amount) return;
+    autoSavedRef.current = true;
+    (async () => {
+      try {
+        const cur = initialParsed.currency_code || settings.base_currency;
+        if (initialParsed.type === 'expense') {
+          await recordTransaction({
+            title: initialParsed.title,
+            type: 'expense',
+            amount: initialParsed.amount!,
+            currency_code: cur,
+            category: initialParsed.category,
+            date: initialParsed.date,
+            notes: initialParsed.raw.slice(0, 140),
+            from_account_type: initialParsed.matched_account_type || 'debit',
+            from_account_id: initialParsed.matched_account_id || debitAccounts[0]?.id || null,
+          });
+        } else if (initialParsed.type === 'income') {
+          await recordTransaction({
+            title: initialParsed.title,
+            type: 'income',
+            amount: initialParsed.amount!,
+            currency_code: cur,
+            category: initialParsed.category,
+            date: initialParsed.date,
+            notes: initialParsed.raw.slice(0, 140),
+            to_account_type: 'debit',
+            to_account_id:
+              (initialParsed.matched_account_type === 'debit' ? initialParsed.matched_account_id : null) ||
+              debitAccounts[0]?.id ||
+              null,
+          });
+        } else {
+          await recordTransaction({
+            title: initialParsed.title || 'Account Transfer',
+            type: 'transfer',
+            amount: initialParsed.amount!,
+            currency_code: cur,
+            category: 'Transfer',
+            date: initialParsed.date,
+            notes: initialParsed.raw.slice(0, 140),
+            from_account_type: 'debit',
+            from_account_id:
+              (initialParsed.matched_account_type === 'debit' ? initialParsed.matched_account_id : null) ||
+              debitAccounts[0]?.id ||
+              null,
+            to_account_type: 'debit',
+            to_account_id: debitAccounts[1]?.id || null,
+          });
+        }
+        await refreshAll();
+        router.replace('/');
+      } catch {
+        // Leave form pre-filled so the user can review and tap Save manually.
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Installment fields
   const [instMerchant, setInstMerchant] = useState('');
