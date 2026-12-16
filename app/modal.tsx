@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useFinance } from '@/src/context/FinanceContext';
 import { parseBankSms } from '@/src/services/bankSmsParser';
-import { createInstallmentPlan, recordTransaction } from '@/src/services/financeService';
+import { createInstallmentPlan, recordTransaction, updateAppSetting } from '@/src/services/financeService';
 import { AccountType, InstallmentSourceType, PaymentSourceType } from '@/src/types/finance';
 import { evaluateAmountExpression, hasMathOperator } from '@/src/utils/calc';
 import { formatCurrency, todayYMD } from '@/src/utils/format';
@@ -102,6 +102,29 @@ export default function QuickEntryModal() {
   const [errors, setErrors] = useState<Errors>({});
   const [saving, setSaving] = useState(false);
   const [showCalcPad, setShowCalcPad] = useState(false);
+  const [showAddCategory, setShowAddCategory] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
+
+  const expenseCategories = Array.from(
+    new Set([...EXPENSE_CATEGORIES, ...settings.custom_expense_categories])
+  );
+  const incomeCategories = Array.from(
+    new Set([...INCOME_CATEGORIES, ...settings.custom_income_categories])
+  );
+
+  const handleAddCategory = async () => {
+    const clean = newCategoryName.trim();
+    if (!clean) return;
+    const isIncome = mode === 'income';
+    const key = isIncome ? 'custom_income_categories_json' : 'custom_expense_categories_json';
+    const existing = isIncome ? settings.custom_income_categories : settings.custom_expense_categories;
+    const next = Array.from(new Set([...existing, clean]));
+    await updateAppSetting(key, JSON.stringify(next));
+    setCategory(clean);
+    setNewCategoryName('');
+    setShowAddCategory(false);
+    await refreshAll();
+  };
 
   // Payment source for expense / transfer
   const [fromType, setFromType] = useState<PaymentSourceType>(
@@ -655,11 +678,44 @@ export default function QuickEntryModal() {
               <ChoiceChips
                 value={category}
                 onChange={setCategory}
-                options={(mode === 'expense' ? EXPENSE_CATEGORIES : INCOME_CATEGORIES).map((cat) => ({
+                options={(mode === 'expense' ? expenseCategories : incomeCategories).map((cat) => ({
                   value: cat,
                   label: cat,
                 }))}
               />
+              {showAddCategory ? (
+                <View style={s.addCatRow}>
+                  <Field
+                    style={{ flex: 1 }}
+                    value={newCategoryName}
+                    onChangeText={setNewCategoryName}
+                    placeholder={mode === 'income' ? 'e.g. Consulting' : 'e.g. Gym, Pets, Kids'}
+                    autoFocus
+                    returnKeyType="done"
+                    onSubmitEditing={handleAddCategory}
+                  />
+                  <Button size="sm" label="Add" onPress={handleAddCategory} />
+                  <Button
+                    size="sm"
+                    variant="plain"
+                    label="Cancel"
+                    onPress={() => {
+                      setShowAddCategory(false);
+                      setNewCategoryName('');
+                    }}
+                  />
+                </View>
+              ) : (
+                <View style={{ alignItems: 'flex-start', marginTop: 2 }}>
+                  <Button
+                    size="sm"
+                    variant="plain"
+                    icon="add"
+                    label="New category"
+                    onPress={() => setShowAddCategory(true)}
+                  />
+                </View>
+              )}
             </Group>
           ) : null}
 
@@ -995,6 +1051,12 @@ const styles = (c: Palette) => ({
     paddingVertical: space.xs,
   },
   smsBannerText: { ...type.footnote, fontWeight: '600' as const, color: c.tint },
+  addCatRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: space.xs,
+    marginTop: 4,
+  },
   bar: {
     borderTopWidth: 1,
     borderTopColor: c.separator,

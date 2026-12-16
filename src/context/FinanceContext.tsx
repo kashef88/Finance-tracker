@@ -87,6 +87,8 @@ const defaultSettings: AppSettings = {
   auto_rates_enabled: true,
   rates_updated_at: null,
   custom_holidays: [],
+  custom_expense_categories: [],
+  custom_income_categories: [],
 };
 
 const defaultEntitlements: EntitlementState = {

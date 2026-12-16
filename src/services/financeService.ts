@@ -59,15 +59,17 @@ export async function getAppSettings(): Promise<AppSettings> {
   for (const r of rows) {
     map[r.key] = r.value;
   }
-  let customHolidays: string[] = [];
-  if (map.custom_holidays_json) {
+  const parseList = (raw?: string): string[] => {
+    if (!raw) return [];
     try {
-      const parsed = JSON.parse(map.custom_holidays_json);
-      if (Array.isArray(parsed)) {
-        customHolidays = parsed.filter((x): x is string => typeof x === 'string');
-      }
-    } catch {}
-  }
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed)
+        ? parsed.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+        : [];
+    } catch {
+      return [];
+    }
+  };
 
   return {
     base_currency: map.base_currency || 'EGP',
@@ -78,7 +80,9 @@ export async function getAppSettings(): Promise<AppSettings> {
     gold_21k_price_base: Number(map.gold_21k_price_base || 3745),
     auto_rates_enabled: map.auto_rates_enabled !== 'false',
     rates_updated_at: map.rates_updated_at || null,
-    custom_holidays: customHolidays,
+    custom_holidays: parseList(map.custom_holidays_json),
+    custom_expense_categories: parseList(map.custom_expense_categories_json),
+    custom_income_categories: parseList(map.custom_income_categories_json),
   };
 }
 

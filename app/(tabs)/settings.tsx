@@ -106,6 +106,30 @@ export default function SettingsScreen() {
   const [vipCodeInput, setVipCodeInput] = useState('');
   const [codeError, setCodeError] = useState<string | null>(null);
   const [holidayInput, setHolidayInput] = useState('');
+  const [catType, setCatType] = useState<'expense' | 'income'>('expense');
+  const [catInput, setCatInput] = useState('');
+
+  const handleAddCustomCategory = async () => {
+    const clean = catInput.trim();
+    if (!clean) {
+      notify('Enter a name', 'Type a category name to add.');
+      return;
+    }
+    const key = catType === 'income' ? 'custom_income_categories_json' : 'custom_expense_categories_json';
+    const current = catType === 'income' ? settings.custom_income_categories : settings.custom_expense_categories;
+    const next = Array.from(new Set([...current, clean]));
+    await updateAppSetting(key, JSON.stringify(next));
+    setCatInput('');
+    await refreshAll();
+  };
+
+  const handleRemoveCustomCategory = async (kind: 'expense' | 'income', name: string) => {
+    const key = kind === 'income' ? 'custom_income_categories_json' : 'custom_expense_categories_json';
+    const current = kind === 'income' ? settings.custom_income_categories : settings.custom_expense_categories;
+    const next = current.filter((x) => x !== name);
+    await updateAppSetting(key, JSON.stringify(next));
+    await refreshAll();
+  };
 
   const handleAddHoliday = async () => {
     const trimmed = holidayInput.trim();
@@ -453,6 +477,60 @@ export default function SettingsScreen() {
             />
             <Text style={s.hint}>before the due date</Text>
           </View>
+        </Card>
+      </Section>
+
+      {/* Custom categories */}
+      <Section
+        title="Custom categories"
+        detail="Add your own expense or income categories; they appear in Add entry right away."
+      >
+        <Card padded={false}>
+          <View style={[s.pad, { gap: space.sm }]}>
+            <Segmented
+              value={catType}
+              onChange={setCatType}
+              options={[
+                { value: 'expense', label: 'Expense' },
+                { value: 'income', label: 'Income' },
+              ]}
+            />
+            <View style={s.codeRow}>
+              <Field
+                style={{ flex: 1 }}
+                label={catType === 'income' ? 'New income category' : 'New expense category'}
+                value={catInput}
+                onChangeText={setCatInput}
+                placeholder={catType === 'income' ? 'e.g. Consulting, Dividends' : 'e.g. Gym, Pets, Kids'}
+              />
+              <Button label="Add" variant="secondary" onPress={handleAddCustomCategory} style={{ minHeight: 48 }} />
+            </View>
+          </View>
+          {(catType === 'income' ? settings.custom_income_categories : settings.custom_expense_categories).map(
+            (name) => (
+              <Row
+                key={`${catType}-${name}`}
+                leading={
+                  <KindTile
+                    kind={catType === 'income' ? 'income' : 'neutral'}
+                    icon={catType === 'income' ? 'arrow-down' : 'pricetag-outline'}
+                    size={34}
+                  />
+                }
+                title={name}
+                subtitle={catType === 'income' ? 'Income category' : 'Expense category'}
+                action={
+                  <Button
+                    size="sm"
+                    variant="plain"
+                    icon="trash-outline"
+                    label="Remove"
+                    onPress={() => handleRemoveCustomCategory(catType, name)}
+                  />
+                }
+              />
+            )
+          )}
         </Card>
       </Section>
 

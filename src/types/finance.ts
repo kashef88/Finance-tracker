@@ -221,6 +221,8 @@ export interface AppSettings {
   auto_rates_enabled: boolean;
   rates_updated_at: string | null;
   custom_holidays: string[];
+  custom_expense_categories: string[];
+  custom_income_categories: string[];
 }
 
 export interface UpcomingObligationItem {
