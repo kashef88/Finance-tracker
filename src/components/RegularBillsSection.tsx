@@ -186,7 +186,7 @@ function BillForm({ bill, onDone }: { bill: RecurringBill | null; onDone: () => 
     const ok = await confirmAction(
       t('Delete {a}?', { a: bill.title }),
       t('It stops showing in your upcoming bills. Payments you already recorded stay in History.'),
-      'Delete',
+      t('Delete'),
       true
     );
     if (!ok) return;
@@ -195,7 +195,7 @@ function BillForm({ bill, onDone }: { bill: RecurringBill | null; onDone: () => 
       await deleteRecurringBill(bill.id);
       onDone();
       await refreshAll();
-      toast('Bill deleted');
+      toast(t('Bill deleted'));
     } catch (e: any) {
       notify(t('Could not delete that'), e?.message || t('Please try again.'));
     } finally {
@@ -235,7 +235,7 @@ function BillForm({ bill, onDone }: { bill: RecurringBill | null; onDone: () => 
       </View>
       {!bill && dayValid ? (
         <Text style={{ ...type.caption, color: c.ink3 }}>
-          First one due {formatDateShort(firstBillDueDate(dayNum))}. Short months use their last day.
+          {t('First one due {a}. Short months use their last day.', { a: formatDateShort(firstBillDueDate(dayNum)) })}
         </Text>
       ) : null}
       <View style={{ gap: 6 }}>

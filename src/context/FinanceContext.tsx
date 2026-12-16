@@ -13,6 +13,7 @@ import {
   MicrofinanceProviderComputed,
   PremiumFeatureKey,
   RecurringBill,
+  SavingsGoalComputed,
   RecurringIncome,
   Transaction,
   UpcomingObligationItem,
@@ -47,6 +48,7 @@ import {
   authenticateWithBiometrics,
   syncDueNotifications,
 } from '@/src/services/systemService';
+import { getSavingsGoals } from '@/src/services/goalsService';
 
 interface FinanceContextValue {
   isLoading: boolean;
@@ -77,6 +79,7 @@ interface FinanceContextValue {
   investments: InvestmentComputed[];
   recurringIncomes: RecurringIncome[];
   recurringBills: RecurringBill[];
+  savingsGoals: SavingsGoalComputed[];
   /** This month's spending per expense category, in the main currency. */
   monthCategorySpend: Record<string, number>;
   recentTransactions: Transaction[];
@@ -138,6 +141,7 @@ const FinanceContext = createContext<FinanceContextValue>({
   investments: [],
   recurringIncomes: [],
   recurringBills: [],
+  savingsGoals: [],
   monthCategorySpend: {},
   recentTransactions: [],
   upcomingObligations: [],
@@ -166,6 +170,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   const [investments, setInvestments] = useState<InvestmentComputed[]>([]);
   const [recurringIncomes, setRecurringIncomes] = useState<RecurringIncome[]>([]);
   const [recurringBills, setRecurringBills] = useState<RecurringBill[]>([]);
+  const [savingsGoals, setSavingsGoals] = useState<SavingsGoalComputed[]>([]);
   const [monthCategorySpend, setMonthCategorySpend] = useState<Record<string, number>>({});
   const [recentTransactions, setRecentTransactions] = useState<Transaction[]>([]);
   const [upcomingObligations, setUpcomingObligations] = useState<
@@ -195,6 +200,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         loadedProjection,
         loadedBills,
         loadedCategorySpend,
+        loadedGoals,
       ] = await Promise.all([
         getVaultProfiles(),
         getActiveVaultProfile(),
@@ -213,6 +219,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         getCashflowProjection(12),
         getRecurringBills(),
         getCategorySpend(currentMonthKey()),
+        getSavingsGoals(),
       ]);
 
       setVaultProfiles(loadedVaults);
@@ -232,6 +239,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       setCashflowProjection(loadedProjection);
       setRecurringBills(loadedBills);
       setMonthCategorySpend(loadedCategorySpend);
+      setSavingsGoals(loadedGoals);
 
       setLoadError(null);
       await syncDueNotifications();
@@ -345,6 +353,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         recurringIncomes,
         recentTransactions,
         recurringBills,
+        savingsGoals,
         monthCategorySpend,
         upcomingObligations,
         cashflowProjection,

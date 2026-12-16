@@ -56,6 +56,7 @@ import {
 import { useLayout } from '@/src/ui/layout';
 import { confirmAction, notify } from '@/src/ui/dialog';
 import { t } from '@/src/i18n';
+import { GoalsSection } from '@/src/components/GoalsSection';
 
 type IconName = React.ComponentProps<typeof KindTile>['icon'];
 type Filter = 'all' | InvestmentAssetType;
@@ -421,9 +422,11 @@ export default function InvestmentsPortfolioScreen() {
         </Card>
       ) : null}
 
+      <GoalsSection />
+
       <Section
         title={t('Your holdings')}
-        detail={investments.length ? `${investments.length} ${investments.length === 1 ? 'item' : 'items'}` : undefined}
+        detail={investments.length ? (investments.length === 1 ? t('1 item') : t('{a} items', { a: investments.length })) : undefined}
         action={investments.length ? addButton : undefined}
       >
         {investments.length === 0 ? (

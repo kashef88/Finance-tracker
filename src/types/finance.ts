@@ -138,6 +138,32 @@ export interface CreditCardStatement extends BaseEntity {
   status: StatementStatus;
 }
 
+/** Money the person is putting aside for something. Tracking only: no account balance moves. */
+export interface SavingsGoal extends BaseEntity {
+  name: string;
+  target_amount: number;
+  currency_code: string;
+  target_date: string | null; // YYYY-MM-DD
+  icon: string;
+}
+
+export interface GoalContribution extends BaseEntity {
+  goal_id: string;
+  amount: number; // negative when money was taken out
+  date: string;
+  note: string;
+}
+
+export interface SavingsGoalComputed extends SavingsGoal {
+  saved: number;
+  remaining: number;
+  progress: number; // 0..1
+  reached: boolean;
+  months_left: number | null;
+  monthly_needed: number | null;
+  saved_this_month: number;
+}
+
 export interface Transaction extends BaseEntity {
   title: string;
   type: TransactionType;

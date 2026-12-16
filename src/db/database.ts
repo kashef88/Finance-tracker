@@ -132,6 +132,8 @@ async function clearFinancialTables(db: SQLite.SQLiteDatabase): Promise<void> {
     DELETE FROM investments;
     DELETE FROM recurring_incomes;
     DELETE FROM recurring_bills;
+    DELETE FROM goal_contributions;
+    DELETE FROM savings_goals;
   `);
 }
 
@@ -339,6 +341,31 @@ async function initializeSchema(db: SQLite.SQLiteDatabase): Promise<void> {
       default_payment_source_type TEXT NOT NULL DEFAULT 'debit',
       default_payment_source_id TEXT,
       is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT,
+      sync_status TEXT NOT NULL DEFAULT 'pending'
+    );
+
+    CREATE TABLE IF NOT EXISTS savings_goals (
+      id TEXT PRIMARY KEY NOT NULL,
+      name TEXT NOT NULL,
+      target_amount REAL NOT NULL DEFAULT 0,
+      currency_code TEXT NOT NULL DEFAULT 'EGP',
+      target_date TEXT,
+      icon TEXT NOT NULL DEFAULT 'flag',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT,
+      sync_status TEXT NOT NULL DEFAULT 'pending'
+    );
+
+    CREATE TABLE IF NOT EXISTS goal_contributions (
+      id TEXT PRIMARY KEY NOT NULL,
+      goal_id TEXT NOT NULL,
+      amount REAL NOT NULL,
+      date TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       deleted_at TEXT,
