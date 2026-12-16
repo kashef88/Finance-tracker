@@ -4,6 +4,7 @@ import * as Notifications from 'expo-notifications';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { getDatabase } from '@/src/db/database';
+import { decryptBackup, encryptBackup } from '@/src/services/backupCrypto';
 import { getAppSettings, getUpcomingObligations } from '@/src/services/financeService';
 import { formatCurrency, formatDateShort, nowISO, todayYMD } from '@/src/utils/format';
 
@@ -175,84 +176,6 @@ export async function createFullBackupJSON(): Promise<string> {
   return JSON.stringify(payload, null, 2);
 }
 
-export function encryptPayloadWithPassphrase(
-  plainText: string,
-  passphrase: string
-): string {
-  // Stream cipher + Base64 envelope with verification tag for zero-knowledge user passphrase protection
-  const key = passphrase.trim();
-  const signature = 'FINANCE_VAULT_VERIFIED::';
-  const input = signature + plainText;
-  const outBytes: number[] = [];
-
-  let rolling = 0x5a;
-  for (let i = 0; i < key.length; i++) {
-    rolling = (rolling ^ key.charCodeAt(i) * (i + 17)) & 0xff;
-  }
-
-  for (let i = 0; i < input.length; i++) {
-    const kChar = key.charCodeAt(i % key.length);
-    const kChar2 = key.charCodeAt((i * 7 + 3) % key.length);
-    const mask = (kChar ^ kChar2 ^ ((i * 31 + rolling) & 0xff)) & 0xff;
-    const encByte = input.charCodeAt(i) ^ mask;
-    outBytes.push(encByte);
-  }
-
-  const hexCipher = outBytes
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-
-  return JSON.stringify(
-    {
-      vault_encrypted: true,
-      cipher_alg: 'VAULT-STREAM-256',
-      exported_at: nowISO(),
-      ciphertext: hexCipher,
-    },
-    null,
-    2
-  );
-}
-
-export function decryptPayloadWithPassphrase(
-  encryptedEnvelopeJson: string,
-  passphrase: string
-): string {
-  const parsed = JSON.parse(encryptedEnvelopeJson);
-  if (!parsed?.vault_encrypted || !parsed?.ciphertext) {
-    return encryptedEnvelopeJson;
-  }
-
-  const key = passphrase.trim();
-  if (!key) {
-    throw new Error('This backup is encrypted. Please enter your backup passphrase.');
-  }
-
-  const hex: string = parsed.ciphertext;
-  let rolling = 0x5a;
-  for (let i = 0; i < key.length; i++) {
-    rolling = (rolling ^ key.charCodeAt(i) * (i + 17)) & 0xff;
-  }
-
-  const chars: string[] = [];
-  for (let i = 0; i < hex.length; i += 2) {
-    const byteIndex = i / 2;
-    const encByte = parseInt(hex.slice(i, i + 2), 16);
-    const kChar = key.charCodeAt(byteIndex % key.length);
-    const kChar2 = key.charCodeAt((byteIndex * 7 + 3) % key.length);
-    const mask = (kChar ^ kChar2 ^ ((byteIndex * 31 + rolling) & 0xff)) & 0xff;
-    chars.push(String.fromCharCode(encByte ^ mask));
-  }
-
-  const result = chars.join('');
-  const signature = 'FINANCE_VAULT_VERIFIED::';
-  if (!result.startsWith(signature)) {
-    throw new Error('Incorrect backup passphrase. Could not decrypt vault.');
-  }
-
-  return result.slice(signature.length);
-}
-
 export async function exportBackupFile(passphrase?: string): Promise<{
   shared: boolean;
   jsonPreview: string;
@@ -261,7 +184,7 @@ export async function exportBackupFile(passphrase?: string): Promise<{
   const plainJson = await createFullBackupJSON();
   const isEncrypted = Boolean(passphrase && passphrase.trim().length > 0);
   const finalPayload = isEncrypted
-    ? encryptPayloadWithPassphrase(plainJson, passphrase!.trim())
+    ? await encryptBackup(plainJson, passphrase!.trim())
     : plainJson;
 
   if (Platform.OS !== 'web') {
@@ -289,13 +212,39 @@ export async function exportBackupFile(passphrase?: string): Promise<{
   return { shared: false, jsonPreview: finalPayload, isEncrypted };
 }
 
+/**
+ * Inserts backup rows into a table, using only columns the table has today so
+ * older or newer backups still load.
+ */
+async function restoreRows(
+  db: Awaited<ReturnType<typeof getDatabase>>,
+  table: string,
+  rows: Record<string, unknown>[] | undefined
+): Promise<void> {
+  if (!rows?.length) return;
+  const cols = (await db.getAllAsync<{ name: string }>(`PRAGMA table_info(${table});`)).map((c) => c.name);
+  for (const row of rows) {
+    const keys = cols.filter((c) => row[c] !== undefined);
+    if (!keys.length) continue;
+    await db.runAsync(
+      `INSERT OR REPLACE INTO ${table} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')});`,
+      keys.map((k) => row[k] as any)
+    );
+  }
+}
+
 export async function restoreFromBackupJSON(
   rawJson: string,
   passphrase?: string
 ): Promise<void> {
-  const firstParse = JSON.parse(rawJson);
+  let firstParse: any;
+  try {
+    firstParse = JSON.parse(rawJson);
+  } catch {
+    throw new Error('This doesn’t look like a backup file. Paste the whole file contents.');
+  }
   const decryptedJson = firstParse?.vault_encrypted
-    ? decryptPayloadWithPassphrase(rawJson, passphrase || '')
+    ? await decryptBackup(rawJson, (passphrase || '').trim())
     : rawJson;
 
   const parsed = JSON.parse(decryptedJson);
@@ -306,188 +255,198 @@ export async function restoreFromBackupJSON(
   const db = await getDatabase();
   const d = parsed.data;
 
-  await db.execAsync(`
-    DELETE FROM transactions;
-    DELETE FROM installment_schedules;
-    DELETE FROM installment_plans;
-    DELETE FROM credit_card_statements;
-    DELETE FROM credit_cards;
-    DELETE FROM microfinance_providers;
-    DELETE FROM debit_accounts;
-    DELETE FROM investments;
-    DELETE FROM recurring_incomes;
-  `);
+  // All or nothing: if any row fails, the current data is kept as it was.
+  await db.withTransactionAsync(async () => {
+    await db.execAsync(`
+      DELETE FROM transactions;
+      DELETE FROM installment_schedules;
+      DELETE FROM installment_plans;
+      DELETE FROM credit_card_statements;
+      DELETE FROM credit_cards;
+      DELETE FROM microfinance_providers;
+      DELETE FROM debit_accounts;
+      DELETE FROM investments;
+      DELETE FROM recurring_incomes;
+    `);
 
-  for (const row of d.debit_accounts || []) {
-    await db.runAsync(
-      `INSERT OR REPLACE INTO debit_accounts (id, name, bank_name, account_type, currency_code, current_balance, color, icon, created_at, updated_at, deleted_at, sync_status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
-      [
-        row.id,
-        row.name,
-        row.bank_name,
-        row.account_type,
-        row.currency_code,
-        row.current_balance,
-        row.color,
-        row.icon || 'wallet',
-        row.created_at,
-        row.updated_at,
-        row.deleted_at || null,
-        'pending',
-      ]
-    );
-  }
+    for (const row of d.debit_accounts || []) {
+      await db.runAsync(
+        `INSERT OR REPLACE INTO debit_accounts (id, name, bank_name, account_type, currency_code, current_balance, color, icon, created_at, updated_at, deleted_at, sync_status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          row.id,
+          row.name,
+          row.bank_name,
+          row.account_type,
+          row.currency_code,
+          row.current_balance,
+          row.color,
+          row.icon || 'wallet',
+          row.created_at,
+          row.updated_at,
+          row.deleted_at || null,
+          'pending',
+        ]
+      );
+    }
 
-  for (const row of d.credit_cards || []) {
-    await db.runAsync(
-      `INSERT OR REPLACE INTO credit_cards (id, name, bank_name, last_four, credit_limit, statement_day, due_day, currency_code, current_statement_balance, unbilled_balance, color, created_at, updated_at, deleted_at, sync_status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
-      [
-        row.id,
-        row.name,
-        row.bank_name,
-        row.last_four,
-        row.credit_limit,
-        row.statement_day,
-        row.due_day,
-        row.currency_code,
-        row.current_statement_balance,
-        row.unbilled_balance,
-        row.color,
-        row.created_at,
-        row.updated_at,
-        row.deleted_at || null,
-        'pending',
-      ]
-    );
-  }
+    for (const row of d.credit_cards || []) {
+      await db.runAsync(
+        `INSERT OR REPLACE INTO credit_cards (id, name, bank_name, last_four, credit_limit, statement_day, due_day, currency_code, current_statement_balance, unbilled_balance, color, created_at, updated_at, deleted_at, sync_status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          row.id,
+          row.name,
+          row.bank_name,
+          row.last_four,
+          row.credit_limit,
+          row.statement_day,
+          row.due_day,
+          row.currency_code,
+          row.current_statement_balance,
+          row.unbilled_balance,
+          row.color,
+          row.created_at,
+          row.updated_at,
+          row.deleted_at || null,
+          'pending',
+        ]
+      );
+    }
 
-  for (const row of d.microfinance_providers || []) {
-    await db.runAsync(
-      `INSERT OR REPLACE INTO microfinance_providers (id, name, total_limit, currency_code, default_payment_account_type, default_payment_account_id, color, created_at, updated_at, deleted_at, sync_status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
-      [
-        row.id,
-        row.name,
-        row.total_limit,
-        row.currency_code,
-        row.default_payment_account_type,
-        row.default_payment_account_id,
-        row.color,
-        row.created_at,
-        row.updated_at,
-        row.deleted_at || null,
-        'pending',
-      ]
-    );
-  }
+    for (const row of d.microfinance_providers || []) {
+      await db.runAsync(
+        `INSERT OR REPLACE INTO microfinance_providers (id, name, total_limit, currency_code, default_payment_account_type, default_payment_account_id, color, created_at, updated_at, deleted_at, sync_status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          row.id,
+          row.name,
+          row.total_limit,
+          row.currency_code,
+          row.default_payment_account_type,
+          row.default_payment_account_id,
+          row.color,
+          row.created_at,
+          row.updated_at,
+          row.deleted_at || null,
+          'pending',
+        ]
+      );
+    }
 
-  for (const row of d.installment_plans || []) {
-    await db.runAsync(
-      `INSERT OR REPLACE INTO installment_plans (
-        id, title, merchant_or_lender, source_type, credit_card_id, microfinance_provider_id, linked_investment_id,
-        currency_code, purchase_price, down_payment, total_principal, admin_fees, total_interest, cashback_discount,
-        tenure_months, start_date, day_of_month_due, default_payment_source_type, default_payment_source_id, status,
-        created_at, updated_at, deleted_at, sync_status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
-      [
-        row.id,
-        row.title,
-        row.merchant_or_lender,
-        row.source_type,
-        row.credit_card_id,
-        row.microfinance_provider_id,
-        row.linked_investment_id,
-        row.currency_code,
-        row.purchase_price,
-        row.down_payment,
-        row.total_principal,
-        row.admin_fees,
-        row.total_interest,
-        row.cashback_discount,
-        row.tenure_months,
-        row.start_date,
-        row.day_of_month_due,
-        row.default_payment_source_type,
-        row.default_payment_source_id,
-        row.status,
-        row.created_at,
-        row.updated_at,
-        row.deleted_at || null,
-        'pending',
-      ]
-    );
-  }
+    for (const row of d.installment_plans || []) {
+      await db.runAsync(
+        `INSERT OR REPLACE INTO installment_plans (
+          id, title, merchant_or_lender, source_type, credit_card_id, microfinance_provider_id, linked_investment_id,
+          currency_code, purchase_price, down_payment, total_principal, admin_fees, total_interest, cashback_discount,
+          tenure_months, start_date, day_of_month_due, default_payment_source_type, default_payment_source_id, status,
+          created_at, updated_at, deleted_at, sync_status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          row.id,
+          row.title,
+          row.merchant_or_lender,
+          row.source_type,
+          row.credit_card_id,
+          row.microfinance_provider_id,
+          row.linked_investment_id,
+          row.currency_code,
+          row.purchase_price,
+          row.down_payment,
+          row.total_principal,
+          row.admin_fees,
+          row.total_interest,
+          row.cashback_discount,
+          row.tenure_months,
+          row.start_date,
+          row.day_of_month_due,
+          row.default_payment_source_type,
+          row.default_payment_source_id,
+          row.status,
+          row.created_at,
+          row.updated_at,
+          row.deleted_at || null,
+          'pending',
+        ]
+      );
+    }
 
-  for (const row of d.installment_schedules || []) {
-    await db.runAsync(
-      `INSERT OR REPLACE INTO installment_schedules (
-        id, plan_id, installment_number, due_date, principal_amount, interest_amount, fee_amount, total_amount,
-        status, paid_at, transaction_id, created_at, updated_at, deleted_at, sync_status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
-      [
-        row.id,
-        row.plan_id,
-        row.installment_number,
-        row.due_date,
-        row.principal_amount,
-        row.interest_amount,
-        row.fee_amount,
-        row.total_amount,
-        row.status,
-        row.paid_at,
-        row.transaction_id,
-        row.created_at,
-        row.updated_at,
-        row.deleted_at || null,
-        'pending',
-      ]
-    );
-  }
+    for (const row of d.installment_schedules || []) {
+      await db.runAsync(
+        `INSERT OR REPLACE INTO installment_schedules (
+          id, plan_id, installment_number, due_date, principal_amount, interest_amount, fee_amount, total_amount,
+          status, paid_at, transaction_id, created_at, updated_at, deleted_at, sync_status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          row.id,
+          row.plan_id,
+          row.installment_number,
+          row.due_date,
+          row.principal_amount,
+          row.interest_amount,
+          row.fee_amount,
+          row.total_amount,
+          row.status,
+          row.paid_at,
+          row.transaction_id,
+          row.created_at,
+          row.updated_at,
+          row.deleted_at || null,
+          'pending',
+        ]
+      );
+    }
 
-  for (const row of d.investments || []) {
-    await db.runAsync(
-      `INSERT OR REPLACE INTO investments (
-        id, name, asset_type, currency_code, principal_cost, current_valuation, metadata_json,
-        created_at, updated_at, deleted_at, sync_status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
-      [
-        row.id,
-        row.name,
-        row.asset_type,
-        row.currency_code,
-        row.principal_cost,
-        row.current_valuation,
-        row.metadata_json,
-        row.created_at,
-        row.updated_at,
-        row.deleted_at || null,
-        'pending',
-      ]
-    );
-  }
+    for (const row of d.investments || []) {
+      await db.runAsync(
+        `INSERT OR REPLACE INTO investments (
+          id, name, asset_type, currency_code, principal_cost, current_valuation, metadata_json,
+          created_at, updated_at, deleted_at, sync_status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          row.id,
+          row.name,
+          row.asset_type,
+          row.currency_code,
+          row.principal_cost,
+          row.current_valuation,
+          row.metadata_json,
+          row.created_at,
+          row.updated_at,
+          row.deleted_at || null,
+          'pending',
+        ]
+      );
+    }
 
-  for (const row of d.recurring_incomes || []) {
-    await db.runAsync(
-      `INSERT OR REPLACE INTO recurring_incomes (
-        id, title, source_category, amount, currency_code, day_of_month, target_debit_account_id, is_active,
-        created_at, updated_at, deleted_at, sync_status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
-      [
-        row.id,
-        row.title,
-        row.source_category,
-        row.amount,
-        row.currency_code,
-        row.day_of_month,
-        row.target_debit_account_id,
-        row.is_active,
-        row.created_at,
-        row.updated_at,
-        row.deleted_at || null,
-        'pending',
-      ]
-    );
-  }
+    for (const row of d.recurring_incomes || []) {
+      await db.runAsync(
+        `INSERT OR REPLACE INTO recurring_incomes (
+          id, title, source_category, amount, currency_code, day_of_month, target_debit_account_id, is_active,
+          created_at, updated_at, deleted_at, sync_status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          row.id,
+          row.title,
+          row.source_category,
+          row.amount,
+          row.currency_code,
+          row.day_of_month,
+          row.target_debit_account_id,
+          row.is_active,
+          row.created_at,
+          row.updated_at,
+          row.deleted_at || null,
+          'pending',
+        ]
+      );
+    }
+
+    // Entries, card statements, settings and rates were backed up but never put back.
+    await restoreRows(db, 'credit_card_statements', d.credit_card_statements);
+    await restoreRows(db, 'transactions', d.transactions);
+    if (d.currencies?.length) await db.runAsync('UPDATE currencies SET is_base = 0;'); // keep one main currency
+    await restoreRows(db, 'currencies', d.currencies);
+    await restoreRows(db, 'app_settings', d.app_settings);
+  });
 }
