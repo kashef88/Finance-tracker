@@ -1,6 +1,6 @@
 {
-  "name": "Passbook",
-  "short_name": "Passbook",
+  "name": "Finance Tracker",
+  "short_name": "Finance Tracker",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#F4F5F7",

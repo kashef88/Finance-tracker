@@ -219,7 +219,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       const msg = String((err as any)?.message ?? err);
       setLoadError(
         /Access Handle|createSyncAccessHandle|NoModificationAllowed/i.test(msg)
-          ? 'Passbook is already open in another browser tab. Close that tab, then try again.'
+          ? 'Finance Tracker is already open in another browser tab. Close that tab, then try again.'
           : 'Your data could not be opened. Try again in a moment.'
       );
     } finally {

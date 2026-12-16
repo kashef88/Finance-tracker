@@ -1,5 +1,5 @@
 ---
-name: Passbook
+name: Finance Tracker
 description: Transit Timetable personal finance for cards, pay-later plans, loans, savings and gold
 colors:
   cobalt-signal: "#1D4ED8"
@@ -100,7 +100,7 @@ spacing:
   xxl: "40px"
 ---
 
-# Design System: Passbook (Transit Timetable)
+# Design System: Finance Tracker (Transit Timetable)
 
 ## Overview
 

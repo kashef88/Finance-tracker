@@ -130,7 +130,7 @@ function RootLayoutNav() {
           <View style={s.lockBadge}>
             <Ionicons name="lock-closed" size={30} color={c.tint} />
           </View>
-          <Text style={s.lockTitle}>Passbook is locked</Text>
+          <Text style={s.lockTitle}>Finance Tracker is locked</Text>
           <Text style={s.lockBody}>Unlock to see your balances, bills and plans.</Text>
           {unlockFailed ? (
             <Text style={s.lockError}>That didn’t work. Try again or use your device passcode.</Text>

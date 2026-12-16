@@ -65,7 +65,7 @@ export default function TabLayout() {
               <View style={s.brandMark}>
                 <Ionicons name="wallet" size={18} color="#FFFFFF" />
               </View>
-              <Text style={s.brandName}>Passbook</Text>
+              <Text style={s.brandName}>Finance Tracker</Text>
             </View>
 
             <Button label="Add entry" icon="add" onPress={() => router.push('/modal')} full />
