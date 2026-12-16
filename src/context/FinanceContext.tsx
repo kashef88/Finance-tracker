@@ -86,6 +86,7 @@ const defaultSettings: AppSettings = {
   gold_21k_price_base: 3745,
   auto_rates_enabled: true,
   rates_updated_at: null,
+  custom_holidays: [],
 };
 
 const defaultEntitlements: EntitlementState = {

@@ -105,6 +105,25 @@ export default function SettingsScreen() {
   const [showBackupSheet, setShowBackupSheet] = useState(false);
   const [vipCodeInput, setVipCodeInput] = useState('');
   const [codeError, setCodeError] = useState<string | null>(null);
+  const [holidayInput, setHolidayInput] = useState('');
+
+  const handleAddHoliday = async () => {
+    const trimmed = holidayInput.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      notify('Use YYYY-MM-DD', 'Enter a vacation or holiday date like 2027-03-20.');
+      return;
+    }
+    const next = Array.from(new Set([...settings.custom_holidays, trimmed])).sort();
+    await updateAppSetting('custom_holidays_json', JSON.stringify(next));
+    setHolidayInput('');
+    await refreshAll();
+  };
+
+  const handleRemoveHoliday = async (date: string) => {
+    const next = settings.custom_holidays.filter((d) => d !== date);
+    await updateAppSetting('custom_holidays_json', JSON.stringify(next));
+    await refreshAll();
+  };
 
   const handleOpenCreateVault = () => {
     if (!canAccessFeature('multi_profile_vaults')) {
@@ -434,6 +453,45 @@ export default function SettingsScreen() {
             />
             <Text style={s.hint}>before the due date</Text>
           </View>
+        </Card>
+      </Section>
+
+      {/* Payday calendar rule */}
+      <Section
+        title="Salary & holiday dates"
+        detail="Fri–Sat weekends and fixed public holidays automatically move salary to the previous working day."
+      >
+        <Card padded={false}>
+          <View style={s.pad}>
+            <View style={s.codeRow}>
+              <Field
+                style={{ flex: 1 }}
+                label="Add extra vacation / holiday (YYYY-MM-DD)"
+                value={holidayInput}
+                onChangeText={setHolidayInput}
+                placeholder="2027-03-20"
+                inputStyle={tabular}
+              />
+              <Button label="Add" variant="secondary" onPress={handleAddHoliday} style={{ minHeight: 48 }} />
+            </View>
+          </View>
+          {settings.custom_holidays.map((date) => (
+            <Row
+              key={date}
+              leading={<KindTile kind="gold" icon="calendar-outline" size={34} />}
+              title={date}
+              subtitle="Custom vacation / holiday"
+              action={
+                <Button
+                  size="sm"
+                  variant="plain"
+                  icon="trash-outline"
+                  label="Remove"
+                  onPress={() => handleRemoveHoliday(date)}
+                />
+              }
+            />
+          ))}
         </Card>
       </Section>
 

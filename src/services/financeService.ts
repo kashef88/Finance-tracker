@@ -32,6 +32,7 @@ import {
   nowISO,
   todayYMD,
 } from '@/src/utils/format';
+import { computeNextPayday } from '@/src/utils/payday';
 
 function computeNextDateForDay(dayOfMonth: number): string {
   const now = new Date();
@@ -58,6 +59,16 @@ export async function getAppSettings(): Promise<AppSettings> {
   for (const r of rows) {
     map[r.key] = r.value;
   }
+  let customHolidays: string[] = [];
+  if (map.custom_holidays_json) {
+    try {
+      const parsed = JSON.parse(map.custom_holidays_json);
+      if (Array.isArray(parsed)) {
+        customHolidays = parsed.filter((x): x is string => typeof x === 'string');
+      }
+    } catch {}
+  }
+
   return {
     base_currency: map.base_currency || 'EGP',
     biometric_lock_enabled: map.biometric_lock_enabled === 'true',
@@ -67,6 +78,7 @@ export async function getAppSettings(): Promise<AppSettings> {
     gold_21k_price_base: Number(map.gold_21k_price_base || 3745),
     auto_rates_enabled: map.auto_rates_enabled !== 'false',
     rates_updated_at: map.rates_updated_at || null,
+    custom_holidays: customHolidays,
   };
 }
 
@@ -1535,9 +1547,11 @@ export async function getUpcomingObligations(daysHorizon = 45): Promise<
   UpcomingObligationItem[]
 > {
   const rates = await getRateMap();
+  const settings = await getAppSettings();
   const cards = await getCreditCardsComputed();
   const plans = await getInstallmentPlansWithSchedules();
   const investments = await getInvestmentsComputed();
+  const recurringIncomes = await getRecurringIncomes();
 
   const items: UpcomingObligationItem[] = [];
 
@@ -1622,6 +1636,33 @@ export async function getUpcomingObligations(daysHorizon = 45): Promise<
           investment_id: inv.id,
         });
       }
+    }
+  }
+
+  // 4. Recurring Incomes / Salary (adjusted backward for Fri-Sat weekends & holidays)
+  for (const inc of recurringIncomes) {
+    if (inc.is_active !== 1 || inc.amount <= 0) continue;
+    const payday = computeNextPayday(inc.day_of_month, settings.custom_holidays);
+    const daysUntil = daysBetweenTodayAnd(payday.adjustedDate);
+    if (daysUntil >= 0 && daysUntil <= daysHorizon) {
+      const rate = rates[inc.currency_code] || 1;
+      items.push({
+        id: `income-${inc.id}`,
+        kind: 'recurring_income',
+        title: inc.title,
+        subtitle: payday.shifted
+          ? `Moved early from day ${inc.day_of_month} (${payday.reason})`
+          : `Monthly payday (day ${inc.day_of_month})`,
+        due_date: payday.adjustedDate,
+        days_until_due: daysUntil,
+        amount: inc.amount,
+        currency_code: inc.currency_code,
+        amount_in_base: inc.amount * rate,
+        is_inflow: true,
+        source_id: inc.id,
+        recurring_income_id: inc.id,
+        target_debit_account_id: inc.target_debit_account_id,
+      });
     }
   }
 

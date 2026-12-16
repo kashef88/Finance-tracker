@@ -220,11 +220,18 @@ export interface AppSettings {
   gold_21k_price_base: number;
   auto_rates_enabled: boolean;
   rates_updated_at: string | null;
+  custom_holidays: string[];
 }
 
 export interface UpcomingObligationItem {
   id: string;
-  kind: 'cc_statement' | 'microfinance_slice' | 'standalone_slice' | 'cc_installment_slice' | 'cd_yield';
+  kind:
+    | 'cc_statement'
+    | 'microfinance_slice'
+    | 'standalone_slice'
+    | 'cc_installment_slice'
+    | 'cd_yield'
+    | 'recurring_income';
   title: string;
   subtitle: string;
   due_date: string;
@@ -237,6 +244,8 @@ export interface UpcomingObligationItem {
   schedule_id?: string;
   credit_card_id?: string;
   investment_id?: string;
+  recurring_income_id?: string;
+  target_debit_account_id?: string | null;
 }
 
 export interface CashflowProjectionMonth {

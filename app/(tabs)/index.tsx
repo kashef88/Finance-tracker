@@ -7,6 +7,7 @@ import {
   deleteTransaction,
   payCreditCardStatement,
   payInstallmentSlice,
+  recordTransaction,
   updateTransaction,
 } from '@/src/services/financeService';
 import { Transaction, UpcomingObligationItem } from '@/src/types/finance';
@@ -157,6 +158,19 @@ export default function HomeScreen() {
           investment_id: item.investment_id,
           amount: item.amount,
           target_debit_account_id: account.id,
+        });
+      } else if (item.kind === 'recurring_income') {
+        const dest =
+          debitAccounts.find((a) => a.id === item.target_debit_account_id) ?? account;
+        await recordTransaction({
+          title: item.title,
+          type: 'income',
+          amount: item.amount,
+          currency_code: item.currency_code,
+          category: 'Salary',
+          date: item.due_date,
+          to_account_type: 'debit',
+          to_account_id: dest.id,
         });
       }
       await refreshAll();

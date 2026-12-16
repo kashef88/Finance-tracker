@@ -18,6 +18,7 @@ import {
 } from '@/src/services/financeService';
 import { AccountType, CreditCardComputed, DebitAccount, RecurringIncome } from '@/src/types/finance';
 import { formatCurrency, formatDateShort } from '@/src/utils/format';
+import { computeNextPayday, formatPaydayShort } from '@/src/utils/payday';
 import {
   Button,
   Card,
@@ -524,13 +525,13 @@ export default function AccountsAndCardsScreen() {
       <NoteHero label="Income you expect each month" value={heroAmount(incomeBase, base)}>
         <NoteStat label="Sources" value={String(recurringIncomes.length)} />
         <NoteStat
-          label="Next one"
+          label="Next payday"
           value={(() => {
-            const today = new Date().getDate();
-            const next = [...recurringIncomes].sort(
-              (a, b) => ((a.day_of_month - today + 31) % 31) - ((b.day_of_month - today + 31) % 31)
-            )[0];
-            return next ? `Day ${next.day_of_month}` : '—';
+            if (!recurringIncomes.length) return '—';
+            const next = recurringIncomes
+              .map((inc) => computeNextPayday(inc.day_of_month, settings.custom_holidays))
+              .sort((a, b) => a.adjustedDate.localeCompare(b.adjustedDate))[0];
+            return next ? formatPaydayShort(next.adjustedDate) : '—';
           })()}
         />
       </NoteHero>
@@ -724,13 +725,17 @@ export default function AccountsAndCardsScreen() {
               ) : (
                 recurringIncomes.map((inc, i) => {
                   const dest = debitAccounts.find((a) => a.id === inc.target_debit_account_id) ?? debitAccounts[0];
+                  const payday = computeNextPayday(inc.day_of_month, settings.custom_holidays);
+                  const dateNote = payday.shifted
+                    ? `Next: ${formatPaydayShort(payday.adjustedDate)} (from day ${inc.day_of_month}, ${payday.reason})`
+                    : `Next: ${formatPaydayShort(payday.adjustedDate)} (day ${inc.day_of_month})`;
                   return (
                     <ListRow
                       key={inc.id}
                       first={i === 0}
                       leading={<KindTile kind="income" icon="arrow-down" />}
                       title={inc.title}
-                      subtitle={`Around day ${inc.day_of_month}${dest ? ` · into ${dest.name}` : ''}`}
+                      subtitle={`${dateNote}${dest ? ` · into ${dest.name}` : ''}`}
                       trailing={`+${formatCurrency(inc.amount, inc.currency_code)}`}
                       trailingColor={c.income}
                       onPress={() => openEditIncome(inc)}
@@ -1029,6 +1034,17 @@ export default function AccountsAndCardsScreen() {
             inputStyle={tabular}
           />
         </FieldPair>
+        {(() => {
+          const preview = computeNextPayday(clampDay(incDay, 28), settings.custom_holidays);
+          return (
+            <Text style={s.help}>
+              Next payday: {formatPaydayShort(preview.adjustedDate)}
+              {preview.shifted
+                ? ` (moved earlier from day ${clampDay(incDay, 28)} due to ${preview.reason})`
+                : ' · Fri–Sat weekends & holidays roll back to the previous working day.'}
+            </Text>
+          );
+        })()}
         {debitAccounts.length > 0 ? (
           <View style={{ gap: 6 }}>
             <Text style={s.label}>Goes into</Text>
