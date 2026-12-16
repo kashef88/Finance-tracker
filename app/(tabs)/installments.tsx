@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
+import { RegularBillsSection } from '@/src/components/RegularBillsSection';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -107,7 +108,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
   const [showAddPlan, setShowAddPlan] = useState(false);
 
-  // Deep link from Home's "Get started" steps: /installments?add=plan|provider
+  // Deep links: /installments?add=plan (Get started, Add entry) or ?add=bill (Home)
   const { add } = useLocalSearchParams<{ add?: string }>();
   const [handledAdd, setHandledAdd] = useState<string | undefined>();
   if (add !== handledAdd) {
@@ -480,6 +481,8 @@ export default function InstallmentsAndMicrofinanceScreen() {
             value={summary.soonest ? formatMonthShort(summary.soonest.last.slice(0, 7)) : '—'}
           />
         </NoteHero>
+
+        <RegularBillsSection openAdd={add === 'bill'} />
 
         <Section
           title="Pay-later limits"

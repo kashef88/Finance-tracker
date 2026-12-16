@@ -141,6 +141,7 @@ export async function createFullBackupJSON(): Promise<string> {
     transactions,
     investments,
     recurring_incomes,
+    recurring_bills,
   ] = await Promise.all([
     db.getAllAsync('SELECT * FROM app_settings;'),
     db.getAllAsync('SELECT * FROM currencies;'),
@@ -153,6 +154,7 @@ export async function createFullBackupJSON(): Promise<string> {
     db.getAllAsync('SELECT * FROM transactions;'),
     db.getAllAsync('SELECT * FROM investments;'),
     db.getAllAsync('SELECT * FROM recurring_incomes;'),
+    db.getAllAsync('SELECT * FROM recurring_bills;'),
   ]);
 
   const payload = {
@@ -170,6 +172,7 @@ export async function createFullBackupJSON(): Promise<string> {
       transactions,
       investments,
       recurring_incomes,
+      recurring_bills,
     },
   };
 
@@ -267,6 +270,7 @@ export async function restoreFromBackupJSON(
       DELETE FROM debit_accounts;
       DELETE FROM investments;
       DELETE FROM recurring_incomes;
+      DELETE FROM recurring_bills;
     `);
 
     for (const row of d.debit_accounts || []) {
@@ -445,6 +449,7 @@ export async function restoreFromBackupJSON(
     // Entries, card statements, settings and rates were backed up but never put back.
     await restoreRows(db, 'credit_card_statements', d.credit_card_statements);
     await restoreRows(db, 'transactions', d.transactions);
+    await restoreRows(db, 'recurring_bills', d.recurring_bills);
     if (d.currencies?.length) await db.runAsync('UPDATE currencies SET is_base = 0;'); // keep one main currency
     await restoreRows(db, 'currencies', d.currencies);
     await restoreRows(db, 'app_settings', d.app_settings);

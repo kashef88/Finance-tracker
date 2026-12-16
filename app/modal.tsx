@@ -36,7 +36,7 @@ export default function QuickEntryModal() {
   const s = useThemedStyles(styles);
   const { gutter } = useLayout();
   const toast = useToast();
-  const { debitAccounts, creditCards, settings, refreshAll } = useFinance();
+  const { debitAccounts, creditCards, settings, monthCategorySpend, refreshAll } = useFinance();
 
   const incomingSms = typeof params.sms === 'string' ? params.sms.trim() : '';
   const shouldAutoSave = params.autoSave === '1' || params.autoSave === 'true';
@@ -607,6 +607,15 @@ export default function QuickEntryModal() {
                   label: cat,
                 }))}
               />
+              {mode === 'expense' && settings.category_budgets[category] ? (
+                <BudgetHint
+                  category={category}
+                  limit={settings.category_budgets[category]}
+                  spent={monthCategorySpend[category] || 0}
+                  base={settings.base_currency}
+                  adding={base === settings.base_currency ? evaluatedAmount ?? 0 : 0}
+                />
+              ) : null}
               {showAddCategory ? (
                 <View style={s.addCatRow}>
                   <Field
@@ -727,6 +736,33 @@ function Group({ label, children }: { label: string; children: React.ReactNode }
       <Text style={s.label}>{label}</Text>
       {children}
     </View>
+  );
+}
+
+/** "Food & Dining: 180 left of 600 this month · 140 after this". */
+function BudgetHint({
+  category,
+  limit,
+  spent,
+  base,
+  adding,
+}: {
+  category: string;
+  limit: number;
+  spent: number;
+  base: string;
+  adding: number;
+}) {
+  const c = usePalette();
+  const left = limit - spent;
+  const after = left - adding;
+  const color = after < 0 ? c.due : after < limit * 0.2 ? c.warn : c.ink3;
+  return (
+    <Text style={{ ...type.caption, ...tabular, color }}>
+      {category}: {left >= 0 ? `${formatCurrency(left, base, true)} left` : `${formatCurrency(-left, base, true)} over`} of{' '}
+      {formatCurrency(limit, base, true)} this month
+      {adding > 0 ? ` · ${after >= 0 ? `${formatCurrency(after, base, true)} left` : `${formatCurrency(-after, base, true)} over`} after this` : ''}
+    </Text>
   );
 }
 

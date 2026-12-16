@@ -15,6 +15,7 @@ import {
 import { Button, Card, ChipRow, EmptyState, Field, KindTile, Row, Screen, Section } from '@/src/ui/kit';
 import { Palette, radius, space, tabular, type, usePalette, useThemedStyles } from '@/src/ui/theme';
 import { TransactionEditSheet } from '@/src/components/TransactionEditSheet';
+import { BudgetRow, BudgetsSheet } from '@/src/components/Budgets';
 
 type Filter = 'all' | 'spent' | 'income' | 'transfer' | 'bills';
 
@@ -46,6 +47,8 @@ export default function HistoryScreen() {
   const [category, setCategory] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+  const [showBudgets, setShowBudgets] = useState(false);
+  const budgets = settings.category_budgets;
 
   // recentTransactions changes after every refreshAll, so this keeps the list
   // in step with edits made here or anywhere else in the app.
@@ -81,9 +84,10 @@ export default function HistoryScreen() {
       const key = tx.category || 'Other';
       map.set(key, (map.get(key) || 0) + inBase(tx));
     }
+    // Budgeted categories show even before anything is spent in them.
+    for (const cat of Object.keys(budgets)) if (!map.has(cat)) map.set(cat, 0);
     return [...map.entries()].sort((a, b) => b[1] - a[1]);
-  }, [inMonth]);
-  const topCategory = byCategory[0]?.[1] || 1;
+  }, [inMonth, budgets]);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -161,51 +165,44 @@ export default function HistoryScreen() {
         </View>
       </Card>
 
-      {byCategory.length ? (
-        <Section title="Where it went" detail={category ? 'Tap again to show everything' : 'Tap a category to see its entries'}>
-          <Card padded={false}>
-            {byCategory.map(([name, value], i) => {
+      <Section
+        title="Where it went"
+        detail={category ? 'Tap again to show everything' : 'Tap a category to see its entries'}
+        action={
+          <Button
+            variant="plain"
+            size="sm"
+            icon="speedometer-outline"
+            label={Object.keys(budgets).length ? 'Budgets' : 'Set budgets'}
+            onPress={() => setShowBudgets(true)}
+          />
+        }
+      >
+        <Card padded={false}>
+          {byCategory.length === 0 ? (
+            <EmptyState icon="pie-chart-outline" title="No spending this month" />
+          ) : (
+            byCategory.map(([name, value], i) => {
               const on = category === name;
-              const pct = totals.spent > 0 ? Math.round((value / totals.spent) * 100) : 0;
               return (
-                <Pressable
+                <BudgetRow
                   key={name}
+                  first={i === 0}
+                  name={name}
+                  spent={value}
+                  limit={budgets[name]}
+                  currency={base}
+                  selected={on}
                   onPress={() => {
                     setCategory(on ? null : name);
                     if (!on) setFilter('all');
                   }}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: on }}
-                  accessibilityLabel={`${name}, ${formatCurrency(value, base)}, ${pct} percent`}
-                  style={({ pressed }) => [
-                    s.catRow,
-                    i > 0 && s.catRule,
-                    on && { backgroundColor: c.tintSoft },
-                    pressed && !on && { backgroundColor: c.well },
-                  ]}
-                >
-                  <View style={s.catHead}>
-                    <Text style={[s.catName, on && { color: c.tint }]} numberOfLines={1}>
-                      {name}
-                    </Text>
-                    <Text style={s.catValue}>
-                      {formatCurrency(value, base, true)} · {pct}%
-                    </Text>
-                  </View>
-                  <View style={s.catTrack}>
-                    <View
-                      style={[
-                        s.catFill,
-                        { width: `${Math.max(3, (value / topCategory) * 100)}%`, backgroundColor: on ? c.tint : c.ink2 },
-                      ]}
-                    />
-                  </View>
-                </Pressable>
+                />
               );
-            })}
-          </Card>
-        </Section>
-      ) : null}
+            })
+          )}
+        </Card>
+      </Section>
 
       <Section title="Entries">
         <Field
@@ -300,6 +297,7 @@ export default function HistoryScreen() {
       </Section>
 
       <TransactionEditSheet tx={editingTx} onClose={() => setEditingTx(null)} />
+      <BudgetsSheet visible={showBudgets} onClose={() => setShowBudgets(false)} />
     </Screen>
   );
 }
@@ -340,13 +338,6 @@ const styles = (c: Palette) => ({
   },
   monthTitle: { ...type.title2, color: c.ink, flex: 1, textAlign: 'center' as const },
   totals: { flexDirection: 'row' as const, gap: space.md },
-  catRow: { paddingHorizontal: space.md, paddingVertical: 12, gap: 8, minHeight: 56 },
-  catRule: { borderTopWidth: 1, borderTopColor: c.separator },
-  catHead: { flexDirection: 'row' as const, justifyContent: 'space-between' as const, gap: space.sm },
-  catName: { ...type.subhead, fontWeight: '600' as const, color: c.ink, flexShrink: 1 },
-  catValue: { ...type.subhead, ...tabular, color: c.ink2 },
-  catTrack: { height: 6, borderRadius: 3, backgroundColor: c.well, overflow: 'hidden' as const },
-  catFill: { height: 6, borderRadius: 3 },
   dayHead: {
     flexDirection: 'row' as const,
     justifyContent: 'space-between' as const,

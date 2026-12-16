@@ -19,6 +19,7 @@ import {
   MicrofinanceProvider,
   MicrofinanceProviderComputed,
   PaymentSourceType,
+  RecurringBill,
   RecurringIncome,
   Transaction,
   UpcomingObligationItem,
@@ -48,6 +49,47 @@ function computeNextDateForDay(dayOfMonth: number): string {
     return thisMonthDate;
   }
   return addMonthsYMD(thisMonthDate, 1, dayOfMonth);
+}
+
+function parseBudgets(raw?: string): Record<string, number> {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    const out: Record<string, number> = {};
+    if (parsed && typeof parsed === 'object') {
+      for (const [k, v] of Object.entries(parsed)) {
+        if (typeof v === 'number' && v > 0) out[k] = v;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** Sets (amount > 0) or clears (0) monthly budgets, keyed by expense category. */
+export async function saveCategoryBudgets(budgets: Record<string, number>): Promise<void> {
+  const clean: Record<string, number> = {};
+  for (const [k, v] of Object.entries(budgets)) {
+    if (k.trim() && Number.isFinite(v) && v > 0) clean[k] = Math.round(v * 100) / 100;
+  }
+  await updateAppSetting('category_budgets_json', JSON.stringify(clean));
+}
+
+/** Spending per expense category for one month ("YYYY-MM"), in the main currency. */
+export async function getCategorySpend(monthKey: string): Promise<Record<string, number>> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<{ category: string; amount: number; exchange_rate: number }>(
+    `SELECT category, amount, exchange_rate FROM transactions
+     WHERE deleted_at IS NULL AND type = 'expense' AND substr(date, 1, 7) = ?;`,
+    [monthKey]
+  );
+  const out: Record<string, number> = {};
+  for (const r of rows) {
+    const key = r.category || 'Other';
+    out[key] = (out[key] || 0) + r.amount * (r.exchange_rate || 1);
+  }
+  return out;
 }
 
 export async function getAppSettings(): Promise<AppSettings> {
@@ -83,6 +125,7 @@ export async function getAppSettings(): Promise<AppSettings> {
     custom_holidays: parseList(map.custom_holidays_json),
     custom_expense_categories: parseList(map.custom_expense_categories_json),
     custom_income_categories: parseList(map.custom_income_categories_json),
+    category_budgets: parseBudgets(map.category_budgets_json),
   };
 }
 
@@ -310,6 +353,151 @@ export async function deleteRecurringIncome(id: string): Promise<void> {
   await db.runAsync(
     `UPDATE recurring_incomes SET deleted_at = ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
     [ts, ts, id]
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Regular bills: rent, electricity, internet, school fees             */
+/* ------------------------------------------------------------------ */
+
+const clampBillDay = (day: number) => Math.min(31, Math.max(1, Math.round(day) || 1));
+
+/** First due date for a new bill: this month if the day hasn't passed, else next month. */
+export function firstBillDueDate(dayOfMonth: number): string {
+  const today = todayYMD();
+  const thisMonth = addMonthsYMD(today, 0, clampBillDay(dayOfMonth));
+  return thisMonth >= today ? thisMonth : addMonthsYMD(today, 1, clampBillDay(dayOfMonth));
+}
+
+export async function getRecurringBills(): Promise<RecurringBill[]> {
+  const db = await getDatabase();
+  return db.getAllAsync<RecurringBill>(
+    'SELECT * FROM recurring_bills WHERE deleted_at IS NULL ORDER BY next_due_date ASC, title ASC;'
+  );
+}
+
+export async function createRecurringBill(input: {
+  title: string;
+  category: string;
+  amount: number;
+  currency_code: string;
+  day_of_month: number;
+  next_due_date?: string;
+  default_payment_source_type: PaymentSourceType;
+  default_payment_source_id: string | null;
+}): Promise<string> {
+  const db = await getDatabase();
+  const id = generateUUID();
+  const ts = nowISO();
+  const day = clampBillDay(input.day_of_month);
+  await db.runAsync(
+    `INSERT INTO recurring_bills (id, title, category, amount, currency_code, day_of_month, next_due_date,
+       default_payment_source_type, default_payment_source_id, is_active, created_at, updated_at, sync_status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 'pending');`,
+    [
+      id,
+      input.title.trim(),
+      input.category,
+      input.amount,
+      input.currency_code,
+      day,
+      input.next_due_date || firstBillDueDate(day),
+      input.default_payment_source_type,
+      input.default_payment_source_id,
+      ts,
+      ts,
+    ]
+  );
+  return id;
+}
+
+export async function updateRecurringBill(
+  id: string,
+  input: {
+    title: string;
+    category: string;
+    amount: number;
+    day_of_month: number;
+    default_payment_source_type: PaymentSourceType;
+    default_payment_source_id: string | null;
+  }
+): Promise<void> {
+  const db = await getDatabase();
+  const existing = await db.getFirstAsync<RecurringBill>('SELECT * FROM recurring_bills WHERE id = ?;', [id]);
+  if (!existing) return;
+  const day = clampBillDay(input.day_of_month);
+  // A new payment day moves the next unpaid bill to that day in the same month.
+  const nextDue = day === existing.day_of_month ? existing.next_due_date : addMonthsYMD(existing.next_due_date, 0, day);
+  await db.runAsync(
+    `UPDATE recurring_bills
+     SET title = ?, category = ?, amount = ?, day_of_month = ?, next_due_date = ?,
+         default_payment_source_type = ?, default_payment_source_id = ?, updated_at = ?, sync_status = 'pending'
+     WHERE id = ?;`,
+    [
+      input.title.trim(),
+      input.category,
+      input.amount,
+      day,
+      nextDue,
+      input.default_payment_source_type,
+      input.default_payment_source_id,
+      nowISO(),
+      id,
+    ]
+  );
+}
+
+export async function deleteRecurringBill(id: string): Promise<void> {
+  const db = await getDatabase();
+  const ts = nowISO();
+  await db.runAsync(
+    `UPDATE recurring_bills SET deleted_at = ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+    [ts, ts, id]
+  );
+}
+
+/**
+ * Pays this month's bill: records it as an expense from the chosen account
+ * (the amount can differ, e.g. electricity) and moves the bill to next month.
+ */
+export async function payRecurringBill(input: {
+  bill_id: string;
+  amount: number;
+  source_type: PaymentSourceType;
+  source_id: string | null;
+}): Promise<void> {
+  const db = await getDatabase();
+  const bill = await db.getFirstAsync<RecurringBill>(
+    'SELECT * FROM recurring_bills WHERE id = ? AND deleted_at IS NULL;',
+    [input.bill_id]
+  );
+  if (!bill) throw new Error('This bill no longer exists.');
+  if (!(input.amount > 0)) throw new Error('Enter an amount above zero.');
+
+  await recordTransaction({
+    title: bill.title,
+    type: 'expense',
+    amount: input.amount,
+    currency_code: bill.currency_code,
+    category: bill.category,
+    notes: `Regular bill due ${bill.next_due_date}`,
+    from_account_type: input.source_type,
+    from_account_id: input.source_id,
+  });
+  await db.runAsync(
+    `UPDATE recurring_bills SET next_due_date = ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+    [addMonthsYMD(bill.next_due_date, 1, bill.day_of_month), nowISO(), bill.id]
+  );
+}
+
+/** Skips this month's bill without paying (e.g. away for the month). */
+export async function skipRecurringBill(id: string): Promise<void> {
+  const db = await getDatabase();
+  const bill = await db.getFirstAsync<RecurringBill>('SELECT * FROM recurring_bills WHERE id = ?;', [id]);
+  if (!bill) return;
+  await db.runAsync(
+    `UPDATE recurring_bills SET next_due_date = ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+    [addMonthsYMD(bill.next_due_date, 1, bill.day_of_month), nowISO(), id]
   );
 }
 
@@ -1694,8 +1882,32 @@ export async function getUpcomingObligations(daysHorizon = 45): Promise<
   const plans = await getInstallmentPlansWithSchedules();
   const investments = await getInvestmentsComputed();
   const recurringIncomes = await getRecurringIncomes();
+  const recurringBills = await getRecurringBills();
 
   const items: UpcomingObligationItem[] = [];
+
+  // 0. Regular bills (rent, utilities, school fees); overdue ones stay listed
+  for (const bill of recurringBills) {
+    if (bill.is_active !== 1 || bill.amount <= 0) continue;
+    const daysUntil = daysBetweenTodayAnd(bill.next_due_date);
+    if (daysUntil > daysHorizon) continue;
+    items.push({
+      id: `bill-${bill.id}`,
+      kind: 'recurring_bill',
+      title: bill.title,
+      subtitle: `${bill.category} · every month on day ${bill.day_of_month}`,
+      due_date: bill.next_due_date,
+      days_until_due: daysUntil,
+      amount: bill.amount,
+      currency_code: bill.currency_code,
+      amount_in_base: bill.amount * (rates[bill.currency_code] || 1),
+      is_inflow: false,
+      source_id: bill.id,
+      recurring_bill_id: bill.id,
+      default_payment_source_type: bill.default_payment_source_type,
+      default_payment_source_id: bill.default_payment_source_id,
+    });
+  }
 
   // 1. Unpaid Credit Card Statements
   for (const card of cards) {
@@ -1874,6 +2086,7 @@ export async function getDashboardMetrics(): Promise<DashboardMetrics> {
   const plans = await getInstallmentPlansWithSchedules();
   const investments = await getInvestmentsComputed();
   const recurringIncomes = await getRecurringIncomes();
+  const recurringBills = await getRecurringBills();
 
   const totalLiquidCashBase = debitAccounts.reduce(
     (acc, a) => acc + a.current_balance * (rates[a.currency_code] || 1),
@@ -1939,8 +2152,15 @@ export async function getDashboardMetrics(): Promise<DashboardMetrics> {
     }
   }
 
-  const monthlyObligationsDueBase =
-    unpaidCcStatementsBase + thisMonthMfAndLoanUnpaidBase;
+  // Regular bills still unpaid for this month (or overdue). Paid ones are
+  // recorded as expenses, so they already count in spending below.
+  const monthEnd = addMonthsYMD(`${monthKey}-01`, 1, 1);
+  const unpaidBillsBase = recurringBills
+    .filter((b) => b.is_active === 1 && b.next_due_date < monthEnd)
+    .reduce((acc, b) => acc + b.amount * (rates[b.currency_code] || 1), 0);
+
+  const monthlyDebtDueBase = unpaidCcStatementsBase + thisMonthMfAndLoanUnpaidBase;
+  const monthlyObligationsDueBase = monthlyDebtDueBase + unpaidBillsBase;
 
   // Daily expenses logged this month
   const expenseRows = await db.getAllAsync<{
@@ -1961,7 +2181,7 @@ export async function getDashboardMetrics(): Promise<DashboardMetrics> {
   );
 
   const totalMonthlyDebtCommitment =
-    monthlyObligationsDueBase + thisMonthAllObligationsPaidBase;
+    monthlyDebtDueBase + thisMonthAllObligationsPaidBase;
 
   const dtiRatioPercent =
     monthlyExpectedIncomeBase > 0
@@ -1974,6 +2194,7 @@ export async function getDashboardMetrics(): Promise<DashboardMetrics> {
   const safeToSpendBase =
     monthlyExpectedIncomeBase -
     totalMonthlyDebtCommitment -
+    unpaidBillsBase -
     monthlyDailyExpensesBase;
 
   return {

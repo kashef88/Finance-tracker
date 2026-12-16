@@ -12,11 +12,13 @@ import {
   InvestmentComputed,
   MicrofinanceProviderComputed,
   PremiumFeatureKey,
+  RecurringBill,
   RecurringIncome,
   Transaction,
   UpcomingObligationItem,
   VaultProfile,
 } from '@/src/types/finance';
+import { currentMonthKey } from '@/src/utils/format';
 import {
   createNewVaultProfile,
   getActiveVaultProfile,
@@ -35,6 +37,8 @@ import {
   getMicrofinanceProvidersComputed,
   getRecentTransactions,
   getRecurringIncomes,
+  getRecurringBills,
+  getCategorySpend,
   getUpcomingObligations,
 } from '@/src/services/financeService';
 import { getEntitlementState } from '@/src/services/entitlementService';
@@ -72,6 +76,9 @@ interface FinanceContextValue {
   installmentPlans: InstallmentPlanWithSchedules[];
   investments: InvestmentComputed[];
   recurringIncomes: RecurringIncome[];
+  recurringBills: RecurringBill[];
+  /** This month's spending per expense category, in the main currency. */
+  monthCategorySpend: Record<string, number>;
   recentTransactions: Transaction[];
   upcomingObligations: UpcomingObligationItem[];
   cashflowProjection: CashflowProjectionMonth[];
@@ -89,6 +96,7 @@ const defaultSettings: AppSettings = {
   custom_holidays: [],
   custom_expense_categories: [],
   custom_income_categories: [],
+  category_budgets: {},
 };
 
 const defaultEntitlements: EntitlementState = {
@@ -129,6 +137,8 @@ const FinanceContext = createContext<FinanceContextValue>({
   installmentPlans: [],
   investments: [],
   recurringIncomes: [],
+  recurringBills: [],
+  monthCategorySpend: {},
   recentTransactions: [],
   upcomingObligations: [],
   cashflowProjection: [],
@@ -155,6 +165,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   >([]);
   const [investments, setInvestments] = useState<InvestmentComputed[]>([]);
   const [recurringIncomes, setRecurringIncomes] = useState<RecurringIncome[]>([]);
+  const [recurringBills, setRecurringBills] = useState<RecurringBill[]>([]);
+  const [monthCategorySpend, setMonthCategorySpend] = useState<Record<string, number>>({});
   const [recentTransactions, setRecentTransactions] = useState<Transaction[]>([]);
   const [upcomingObligations, setUpcomingObligations] = useState<
     UpcomingObligationItem[]
@@ -181,6 +193,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         loadedTxs,
         loadedUpcoming,
         loadedProjection,
+        loadedBills,
+        loadedCategorySpend,
       ] = await Promise.all([
         getVaultProfiles(),
         getActiveVaultProfile(),
@@ -197,6 +211,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         getRecentTransactions(40),
         getUpcomingObligations(45),
         getCashflowProjection(12),
+        getRecurringBills(),
+        getCategorySpend(currentMonthKey()),
       ]);
 
       setVaultProfiles(loadedVaults);
@@ -214,6 +230,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       setRecentTransactions(loadedTxs);
       setUpcomingObligations(loadedUpcoming);
       setCashflowProjection(loadedProjection);
+      setRecurringBills(loadedBills);
+      setMonthCategorySpend(loadedCategorySpend);
 
       setLoadError(null);
       await syncDueNotifications();
@@ -326,6 +344,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         investments,
         recurringIncomes,
         recentTransactions,
+        recurringBills,
+        monthCategorySpend,
         upcomingObligations,
         cashflowProjection,
       }}

@@ -211,6 +211,19 @@ export interface RecurringIncome extends BaseEntity {
   is_active: number;
 }
 
+/** A bill that comes every month: rent, electricity, internet, school fees. */
+export interface RecurringBill extends BaseEntity {
+  title: string;
+  category: string;
+  amount: number;
+  currency_code: string;
+  day_of_month: number;
+  next_due_date: string; // YYYY-MM-DD of the next unpaid bill
+  default_payment_source_type: PaymentSourceType;
+  default_payment_source_id: string | null;
+  is_active: number;
+}
+
 export interface AppSettings {
   base_currency: string;
   biometric_lock_enabled: boolean;
@@ -223,6 +236,8 @@ export interface AppSettings {
   custom_holidays: string[];
   custom_expense_categories: string[];
   custom_income_categories: string[];
+  /** Monthly spending limit per expense category, in the main currency. */
+  category_budgets: Record<string, number>;
 }
 
 export interface UpcomingObligationItem {
@@ -233,7 +248,8 @@ export interface UpcomingObligationItem {
     | 'standalone_slice'
     | 'cc_installment_slice'
     | 'cd_yield'
-    | 'recurring_income';
+    | 'recurring_income'
+    | 'recurring_bill';
   title: string;
   subtitle: string;
   due_date: string;
@@ -247,6 +263,9 @@ export interface UpcomingObligationItem {
   credit_card_id?: string;
   investment_id?: string;
   recurring_income_id?: string;
+  recurring_bill_id?: string;
+  default_payment_source_type?: PaymentSourceType;
+  default_payment_source_id?: string | null;
   target_debit_account_id?: string | null;
 }
 

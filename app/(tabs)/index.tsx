@@ -7,6 +7,8 @@ import {
   payCreditCardStatement,
   payInstallmentSlice,
   markRecurringIncomeReceived,
+  payRecurringBill,
+  skipRecurringBill,
   recordTransaction,
   setBaseCurrency,
 } from '@/src/services/financeService';
@@ -19,6 +21,7 @@ import {
   DepartureRow,
   ChoiceChips,
   EmptyState,
+  Field,
   KindTile,
   NoteBadge,
   NoteHero,
@@ -36,6 +39,7 @@ import { notify } from '@/src/ui/dialog';
 import { useToast } from '@/src/ui/toast';
 import { Sheet } from '@/src/ui/controls';
 import { TransactionEditSheet } from '@/src/components/TransactionEditSheet';
+import { BudgetRow, BudgetsSheet } from '@/src/components/Budgets';
 
 function countdownPill(days: number, isInflow: boolean): { label: string; tone: 'urgent' | 'soon' | 'normal' | 'income' } {
   if (isInflow) {
@@ -61,6 +65,8 @@ export default function HomeScreen() {
     installmentPlans,
     recurringIncomes,
     currencies,
+    settings,
+    monthCategorySpend,
     upcomingObligations,
     cashflowProjection,
     recentTransactions,
@@ -72,6 +78,8 @@ export default function HomeScreen() {
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [paying, setPaying] = useState<UpcomingObligationItem | null>(null);
   const [payFrom, setPayFrom] = useState('');
+  const [payAmount, setPayAmount] = useState('');
+  const [showBudgets, setShowBudgets] = useState(false);
   const [changingCurrency, setChangingCurrency] = useState(false);
   // A tapped bill reminder links here as /?pay=<bill id>.
   const { pay } = useLocalSearchParams<{ pay?: string }>();
@@ -100,6 +108,17 @@ export default function HomeScreen() {
       label: a.name,
       sub: formatCurrency(a.current_balance, a.currency_code, true),
     }));
+    if (item.kind === 'recurring_bill') {
+      // Regular bills can go on any card (e.g. Netflix).
+      for (const card of creditCards) {
+        opts.push({
+          value: `credit_card:${card.id}`,
+          label: card.name,
+          sub: `Card · ${formatCurrency(card.available_limit, card.currency_code, true)} left`,
+        });
+      }
+      return opts;
+    }
     const plan = planForSlice(item);
     if (plan?.default_payment_source_type === 'credit_card' && plan.default_payment_source_id) {
       const card = creditCards.find((cc) => cc.id === plan.default_payment_source_id);
@@ -125,12 +144,15 @@ export default function HomeScreen() {
     }
     const plan = planForSlice(item);
     const preferred =
-      plan?.default_payment_source_id
+      item.default_payment_source_id
+        ? `${item.default_payment_source_type}:${item.default_payment_source_id}`
+        : plan?.default_payment_source_id
         ? `${plan.default_payment_source_type}:${plan.default_payment_source_id}`
         : item.target_debit_account_id
         ? `debit:${item.target_debit_account_id}`
         : '';
     setPayFrom(opts.some((o) => o.value === preferred) ? preferred : opts[0].value);
+    setPayAmount(String(item.amount));
     setPaying(item);
   };
 
@@ -153,6 +175,13 @@ export default function HomeScreen() {
           schedule_id: item.schedule_id,
           payment_source_type: sourceType as PaymentSourceType,
           payment_source_id: sourceId,
+        });
+      } else if (item.kind === 'recurring_bill' && item.recurring_bill_id) {
+        await payRecurringBill({
+          bill_id: item.recurring_bill_id,
+          amount: Number(payAmount.replace(/,/g, '')) || item.amount,
+          source_type: sourceType as PaymentSourceType,
+          source_id: sourceId,
         });
       } else if (item.kind === 'cd_yield' && item.investment_id) {
         await collectInvestmentYield({
@@ -189,6 +218,19 @@ export default function HomeScreen() {
     if (item && payOptions(item).length) openSettle(item);
   }
 
+  const skipBill = async () => {
+    const item = paying;
+    if (!item?.recurring_bill_id) return;
+    setPaying(null);
+    try {
+      await skipRecurringBill(item.recurring_bill_id);
+      await refreshAll();
+      toast(`${item.title} skipped this month`);
+    } catch (e: any) {
+      notify('Could not skip that', e?.message || 'Please try again.');
+    }
+  };
+
   const chooseCurrency = async (code: string) => {
     if (code === base || changingCurrency) return;
     setChangingCurrency(true);
@@ -206,6 +248,11 @@ export default function HomeScreen() {
   const months = cashflowProjection.slice(0, horizon);
   const maxMonth = Math.max(1, ...months.map((m) => m.total_installments_base));
   const plansTotal = metrics.total_microfinance_debt_base + metrics.total_standalone_debt_base;
+
+  // Budgets closest to (or past) their limit first.
+  const budgetRows = Object.entries(settings.category_budgets)
+    .sort((a, b) => (monthCategorySpend[b[0]] || 0) / b[1] - (monthCategorySpend[a[0]] || 0) / a[1])
+    .slice(0, 4);
 
   const hasAccount = debitAccounts.length > 0;
   const hasIncome = recurringIncomes.length > 0;
@@ -299,8 +346,16 @@ export default function HomeScreen() {
             <View style={{ paddingVertical: space.lg, alignItems: 'center', gap: 4 }}>
               <Text style={{ ...type.bodyStrong, color: c.boardInk }}>Nothing due in the next 45 days</Text>
               <Text style={{ ...type.footnote, color: c.boardInk2, textAlign: 'center' }}>
-                Add a credit card or monthly plan to see upcoming due dates here.
+                Add rent, a credit card or a monthly plan to see upcoming due dates here.
               </Text>
+              <Pressable
+                onPress={() => router.push({ pathname: '/installments', params: { add: 'bill' } })}
+                accessibilityRole="button"
+                hitSlop={8}
+                style={({ pressed }) => [{ marginTop: space.xs }, pressed && { opacity: 0.7 }]}
+              >
+                <Text style={s.boardMoreText}>Add a regular bill</Text>
+              </Pressable>
             </View>
           ) : (
             due.map((item, i) => {
@@ -411,6 +466,37 @@ export default function HomeScreen() {
         </View>
       </Split>
 
+      {budgetRows.length ? (
+        <Section
+          title="Budgets this month"
+          action={<Button variant="plain" size="sm" label="Edit" onPress={() => setShowBudgets(true)} />}
+        >
+          <Card padded={false}>
+            {budgetRows.map(([cat, limit], i) => (
+              <BudgetRow
+                key={cat}
+                first={i === 0}
+                name={cat}
+                spent={monthCategorySpend[cat] || 0}
+                limit={limit}
+                currency={base}
+                onPress={() => router.push('/history')}
+              />
+            ))}
+          </Card>
+        </Section>
+      ) : recentTransactions.length ? (
+        <Card>
+          <View style={s.budgetPrompt}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={s.budgetPromptTitle}>Set monthly budgets</Text>
+              <Text style={s.budgetPromptBody}>Get a heads-up before food or shopping runs over.</Text>
+            </View>
+            <Button variant="secondary" size="sm" label="Set budgets" onPress={() => setShowBudgets(true)} />
+          </View>
+        </Card>
+      ) : null}
+
       <Section
         title="Recent activity"
         action={
@@ -455,6 +541,7 @@ export default function HomeScreen() {
       </Section>
 
       <TransactionEditSheet tx={editingTx} onClose={() => setEditingTx(null)} />
+      <BudgetsSheet visible={showBudgets} onClose={() => setShowBudgets(false)} />
 
       <Sheet
         visible={!!paying}
@@ -463,15 +550,29 @@ export default function HomeScreen() {
       >
         {paying ? (
           <>
-            <Text style={s.payAmount}>
-              {paying.is_inflow ? '+' : ''}
-              {formatCurrency(paying.amount, paying.currency_code)}
-            </Text>
+            {paying.kind === 'recurring_bill' ? (
+              <Field
+                label={`Amount this month (${paying.currency_code})`}
+                hint="Change it if this month’s bill is different."
+                keyboardType="decimal-pad"
+                value={payAmount}
+                onChangeText={setPayAmount}
+                inputStyle={tabular}
+              />
+            ) : (
+              <Text style={s.payAmount}>
+                {paying.is_inflow ? '+' : ''}
+                {formatCurrency(paying.amount, paying.currency_code)}
+              </Text>
+            )}
             <View style={{ gap: 6 }}>
               <Text style={s.payLabel}>{paying.is_inflow ? 'Paid into' : 'Pay from'}</Text>
               <ChoiceChips value={payFrom} onChange={setPayFrom} options={payOptions(paying)} />
             </View>
             <View style={s.sheetActions}>
+              {paying.kind === 'recurring_bill' ? (
+                <Button variant="plain" label="Skip this month" onPress={skipBill} style={{ marginRight: 'auto' }} />
+              ) : null}
               <Button variant="plain" label="Cancel" onPress={() => setPaying(null)} />
               <Button
                 icon="checkmark"
@@ -525,6 +626,9 @@ const styles = (c: Palette) => ({
   payAmount: { ...type.title1, ...tabular, color: c.ink },
   payLabel: { ...type.footnote, fontWeight: '600' as const, color: c.ink2 },
   currencyStep: { padding: space.md, gap: space.xs },
+  budgetPrompt: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.sm },
+  budgetPromptTitle: { ...type.bodyStrong, color: c.ink },
+  budgetPromptBody: { ...type.footnote, color: c.ink3, marginTop: 2 },
   currencyTitle: { ...type.bodyStrong, color: c.ink },
   currencySub: { ...type.footnote, color: c.ink3, marginBottom: 4 },
 });
