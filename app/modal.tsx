@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useFinance } from '@/src/context/FinanceContext';
 import { parseBankSms } from '@/src/services/bankSmsParser';
 import { createInstallmentPlan, recordTransaction } from '@/src/services/financeService';
 import { AccountType, InstallmentSourceType, PaymentSourceType } from '@/src/types/finance';
+import { evaluateAmountExpression, hasMathOperator } from '@/src/utils/calc';
 import { formatCurrency, todayYMD } from '@/src/utils/format';
 import { Button, ChoiceChips, Field, Segmented } from '@/src/ui/kit';
 import { Palette, radius, space, tabular, type, usePalette, useThemedStyles } from '@/src/ui/theme';
@@ -99,6 +101,7 @@ export default function QuickEntryModal() {
   });
   const [errors, setErrors] = useState<Errors>({});
   const [saving, setSaving] = useState(false);
+  const [showCalcPad, setShowCalcPad] = useState(false);
 
   // Payment source for expense / transfer
   const [fromType, setFromType] = useState<PaymentSourceType>(
@@ -283,8 +286,46 @@ export default function QuickEntryModal() {
     setShowSmsBox(false);
   };
 
+  const evaluatedAmount = evaluateAmountExpression(amount);
+  const isExpression = hasMathOperator(amount);
+
+  const appendCalcToken = (token: string) => {
+    if (errors.amount) setErrors((e) => ({ ...e, amount: undefined }));
+    if (token === 'C') {
+      setAmount('');
+      return;
+    }
+    if (token === '⌫') {
+      setAmount((prev) => prev.slice(0, -1));
+      return;
+    }
+    if (token === '=') {
+      const res = evaluateAmountExpression(amount);
+      if (res !== null && res >= 0) {
+        setAmount(res.toFixed(2));
+      }
+      return;
+    }
+    const isOp = ['+', '-', '×', '÷'].includes(token);
+    setAmount((prev) => {
+      if (isOp) {
+        if (!prev) return '';
+        if (/[+\-×÷*/−]$/.test(prev)) {
+          return prev.slice(0, -1) + token;
+        }
+        return prev + token;
+      }
+      if (token === '.') {
+        const lastPart = prev.split(/[+\-×÷*/−]/).pop() || '';
+        if (lastPart.includes('.')) return prev;
+        return lastPart === '' ? `${prev}0.` : `${prev}.`;
+      }
+      return prev + token;
+    });
+  };
+
   const handleSave = async () => {
-    const numAmount = Number(amount.replace(/,/g, ''));
+    const numAmount = evaluateAmountExpression(amount) ?? 0;
     const next: Errors = {};
     if (!numAmount || numAmount <= 0) next.amount = 'Enter an amount above zero.';
     if (mode !== 'transfer' && !title.trim()) next.title = 'Add a description, like the shop or the payer.';
@@ -402,7 +443,7 @@ export default function QuickEntryModal() {
       ? 'e.g. iPhone 16 Pro or Home Appliance'
       : 'Transfer to savings';
 
-  const parsedTotal = Number(amount.replace(/,/g, '')) || 0;
+  const parsedTotal = evaluatedAmount ?? 0;
   const parsedDown = Number(instDownPayment.replace(/,/g, '')) || 0;
   const parsedInterest = Number(instInterest.replace(/,/g, '')) || 0;
   const parsedMonths = Math.max(1, Number(instTenure) || 12);
@@ -466,32 +507,126 @@ export default function QuickEntryModal() {
             </View>
           ) : null}
 
-          {/* Amount */}
+          {/* Amount with inline calculator */}
           <View style={{ gap: 6 }}>
-          <View style={[s.amountBox, errors.amount ? { borderColor: c.due } : null]}>
-            <Text style={s.label}>{mode === 'installment' ? 'Total price' : 'Amount'}</Text>
-            <View style={s.amountRow}>
-              <TextInput
-                style={[
-                  s.amountInput,
-                  { color: mode === 'income' ? c.income : c.ink },
-                ]}
-                keyboardType="decimal-pad"
-                value={amount}
-                onChangeText={(t) => {
-                  setAmount(t);
-                  if (errors.amount) setErrors((e) => ({ ...e, amount: undefined }));
-                }}
-                placeholder="0"
-                placeholderTextColor={c.ink3}
-                selectionColor={c.tint}
-                autoFocus
-                accessibilityLabel={`Amount in ${base}`}
-              />
-              <Text style={s.amountSuffix}>{base}</Text>
+            <View style={[s.amountBox, errors.amount ? { borderColor: c.due } : null]}>
+              <View style={s.amountHead}>
+                <Text style={s.label}>{mode === 'installment' ? 'Total price' : 'Amount'}</Text>
+                <Pressable
+                  onPress={() => {
+                    if (!showCalcPad) Keyboard.dismiss();
+                    setShowCalcPad((v) => !v);
+                  }}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={showCalcPad ? 'Hide calculator keypad' : 'Open calculator keypad'}
+                  style={({ pressed }) => [
+                    s.calcToggle,
+                    showCalcPad && { backgroundColor: c.tintSoft },
+                    pressed && { opacity: 0.72 },
+                  ]}
+                >
+                  <Ionicons name="calculator-outline" size={16} color={showCalcPad ? c.tint : c.ink2} />
+                  <Text style={[s.calcToggleText, showCalcPad && { color: c.tint }]}>
+                    {showCalcPad ? 'Done' : 'Calc'}
+                  </Text>
+                </Pressable>
+              </View>
+              <View style={s.amountRow}>
+                <TextInput
+                  style={[
+                    s.amountInput,
+                    { color: mode === 'income' ? c.income : c.ink },
+                  ]}
+                  keyboardType="decimal-pad"
+                  value={amount}
+                  onChangeText={(t) => {
+                    setAmount(t);
+                    if (errors.amount) setErrors((e) => ({ ...e, amount: undefined }));
+                  }}
+                  placeholder="0.00"
+                  placeholderTextColor={c.ink3}
+                  selectionColor={c.tint}
+                  autoFocus={!incomingSms}
+                  accessibilityLabel={`Amount in ${base}`}
+                />
+                <Text style={s.amountSuffix}>{base}</Text>
+              </View>
+
+              {isExpression && evaluatedAmount !== null ? (
+                <Pressable
+                  onPress={() => appendCalcToken('=')}
+                  style={({ pressed }) => [s.calcPreview, pressed && { opacity: 0.75 }]}
+                >
+                  <Text style={s.calcPreviewText}>= {formatCurrency(evaluatedAmount, base)}</Text>
+                  <Text style={s.calcPreviewHint}>Tap to apply</Text>
+                </Pressable>
+              ) : null}
+
+              <View style={s.opBar}>
+                {['+', '-', '×', '÷', '='].map((op) => {
+                  const isEq = op === '=';
+                  return (
+                    <Pressable
+                      key={op}
+                      onPress={() => appendCalcToken(op)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Calculator ${op}`}
+                      style={({ pressed }) => [
+                        s.opBtn,
+                        isEq && { backgroundColor: c.tint },
+                        pressed && { opacity: 0.72 },
+                      ]}
+                    >
+                      <Text style={[s.opBtnText, isEq && { color: c.onTint }]}>{op}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              {showCalcPad ? (
+                <View style={s.calcPad}>
+                  {[
+                    ['7', '8', '9', '⌫'],
+                    ['4', '5', '6', 'C'],
+                    ['1', '2', '3', '.'],
+                    ['0', '00', '='],
+                  ].map((row, rIdx) => (
+                    <View key={rIdx} style={s.calcRow}>
+                      {row.map((key) => {
+                        const isEq = key === '=';
+                        const isAction = key === '⌫' || key === 'C';
+                        return (
+                          <Pressable
+                            key={key}
+                            onPress={() => appendCalcToken(key)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Key ${key}`}
+                            style={({ pressed }) => [
+                              s.calcKey,
+                              isEq && { flex: 2, backgroundColor: c.tint },
+                              isAction && { backgroundColor: c.well },
+                              pressed && { opacity: 0.7 },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                s.calcKeyText,
+                                isEq && { color: c.onTint },
+                                isAction && { color: c.ink2 },
+                              ]}
+                            >
+                              {key}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  ))}
+                </View>
+              ) : null}
             </View>
-          </View>
-          {errors.amount ? <Text style={s.error}>{errors.amount}</Text> : null}
+            {errors.amount ? <Text style={s.error}>{errors.amount}</Text> : null}
           </View>
 
           <View style={{ gap: 6 }}>
@@ -735,7 +870,7 @@ export default function QuickEntryModal() {
             }
             loading={saving}
             onPress={handleSave}
-            disabled={!(Number(amount.replace(/,/g, '')) > 0)}
+            disabled={!((evaluatedAmount ?? 0) > 0)}
           />
         </View>
       </View>
@@ -767,8 +902,64 @@ const styles = (c: Palette) => ({
     borderRadius: radius.lg,
     paddingHorizontal: space.md,
     paddingTop: space.sm,
-    paddingBottom: space.xs,
+    paddingBottom: space.sm,
+    gap: space.xs,
   },
+  amountHead: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'space-between' as const,
+  },
+  calcToggle: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.sm,
+    backgroundColor: c.well,
+  },
+  calcToggleText: { ...type.caption, color: c.ink2 },
+  calcPreview: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'space-between' as const,
+    backgroundColor: c.tintSoft,
+    borderRadius: radius.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  calcPreviewText: { ...type.bodyStrong, ...tabular, color: c.tint },
+  calcPreviewHint: { ...type.caption, color: c.tint },
+  opBar: {
+    flexDirection: 'row' as const,
+    gap: 6,
+    paddingTop: 4,
+    borderTopWidth: 1,
+    borderTopColor: c.separator,
+  },
+  opBtn: {
+    flex: 1,
+    height: 36,
+    borderRadius: radius.sm,
+    backgroundColor: c.well,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+  },
+  opBtnText: { fontSize: 18, fontWeight: '700' as const, color: c.ink },
+  calcPad: { gap: 6, paddingTop: 4 },
+  calcRow: { flexDirection: 'row' as const, gap: 6 },
+  calcKey: {
+    flex: 1,
+    height: 44,
+    borderRadius: radius.sm,
+    backgroundColor: c.surfaceAlt,
+    borderWidth: 1,
+    borderColor: c.separator,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+  },
+  calcKeyText: { fontSize: 18, fontWeight: '600' as const, ...tabular, color: c.ink },
   amountRow: { flexDirection: 'row' as const, alignItems: 'baseline' as const, gap: space.xs },
   amountInput: {
     ...type.display,
