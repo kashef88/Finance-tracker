@@ -15,7 +15,6 @@ import {
   ViewStyle,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Svg, { Circle, Ellipse, G } from 'react-native-svg';
 import {
   MoneyKind,
   Palette,
@@ -224,33 +223,12 @@ export function Divider({ inset = 0 }: { inset?: number }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Guilloche + Note hero                                               */
+/* Balance Hero Strip (Transit Timetable enamel card + inset KPIs)     */
 /* ------------------------------------------------------------------ */
 
-/** Fine-line security-print rosette. Only ever sits behind a headline figure. */
-export function Guilloche({ color, size = 260 }: { color: string; size?: number }) {
-  const rings = [44, 38, 32, 26];
-  const petals = [0, 30, 60, 90, 120, 150];
-  return (
-    <Svg width={size} height={size} viewBox="0 0 100 100" pointerEvents="none">
-      <G fill="none" stroke={color} strokeWidth={0.35}>
-        {rings.map((r) => (
-          <Circle key={r} cx={50} cy={50} r={r} />
-        ))}
-        {petals.map((a) => (
-          <Ellipse key={a} cx={50} cy={50} rx={46} ry={13} transform={`rotate(${a} 50 50)`} />
-        ))}
-        {petals.map((a) => (
-          <Ellipse key={`i${a}`} cx={50} cy={50} rx={30} ry={8} transform={`rotate(${a + 15} 50 50)`} />
-        ))}
-      </G>
-    </Svg>
-  );
-}
-
 /**
- * The one dominant figure of a screen, printed on a tinted note field.
- * `bg` defaults to the note green; pass a noteArt hue for other screens.
+ * The screen's primary headline figure set on a crisp alabaster enamel card
+ * with inset KPI wells beneath.
  */
 export function NoteHero({
   label,
@@ -272,17 +250,17 @@ export function NoteHero({
   const c = usePalette();
   const { isCompact, hasSidebar } = useLayout();
   const s = useThemedStyles(heroStyles);
-  // adjustsFontSizeToFit is a no-op on web, so step the size down by length.
-  const base = isCompact ? 36 : 44;
+  const base = isCompact ? 34 : 42;
   const fit = hasSidebar ? 22 : 13;
   const fontSize = value.length > fit ? Math.max(26, Math.floor((base * fit) / value.length)) : base;
+  const accent = bg ?? c.tint;
   return (
-    <View style={[s.note, { backgroundColor: bg ?? c.note }]}>
-      <View style={s.rosette} pointerEvents="none">
-        <Guilloche color={c.noteLine} size={300} />
-      </View>
+    <View style={s.note}>
       <View style={s.topRow}>
-        <Text style={s.label}>{label}</Text>
+        <View style={s.labelRow}>
+          <View style={[s.labelDot, { backgroundColor: accent }]} />
+          <Text style={s.label}>{label}</Text>
+        </View>
         {badge}
       </View>
       <Text
@@ -302,12 +280,13 @@ export function NoteHero({
 
 const heroStyles = (c: Palette) => ({
   note: {
-    borderRadius: radius.xl,
+    backgroundColor: c.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: c.separator,
     padding: space.lg,
-    paddingTop: space.lg,
     overflow: 'hidden' as const,
   },
-  rosette: { position: 'absolute' as const, right: -90, top: -80 },
   topRow: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
@@ -315,29 +294,45 @@ const heroStyles = (c: Palette) => ({
     gap: space.sm,
     flexWrap: 'wrap' as const,
   },
-  label: { ...type.callout, color: c.noteInk2 },
-  value: { ...type.display, ...tabular, color: c.noteInk, marginTop: space.xs },
+  labelRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: 8,
+  },
+  labelDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  label: { ...type.callout, color: c.ink2 },
+  value: { ...type.display, ...tabular, color: c.ink, marginTop: space.xs },
   stats: {
     flexDirection: 'row' as const,
     flexWrap: 'wrap' as const,
-    marginTop: space.lg,
-    paddingTop: space.md,
-    borderTopWidth: 1,
-    borderTopColor: c.noteLine,
-    rowGap: space.sm,
+    marginTop: space.md,
+    gap: space.xs,
   },
 });
 
-/** A figure inside the note field's stat row. */
+/** Inset KPI well inside the hero strip. */
 export function NoteStat({ label, value, color }: { label: string; value: string; color?: string }) {
   const c = usePalette();
   return (
-    <View style={{ flexGrow: 1, flexBasis: 96, paddingRight: space.sm }}>
-      <Text style={{ ...type.footnote, color: c.noteInk2 }} numberOfLines={1}>
+    <View
+      style={{
+        flexGrow: 1,
+        flexBasis: 96,
+        backgroundColor: c.well,
+        borderRadius: radius.md - 2,
+        paddingHorizontal: 12,
+        paddingVertical: 10,
+      }}
+    >
+      <Text style={{ ...type.caption, color: c.ink2 }} numberOfLines={1}>
         {label}
       </Text>
       <Text
-        style={{ ...type.title3, ...tabular, color: color ?? c.noteInk, marginTop: 2 }}
+        style={{ ...type.bodyStrong, ...tabular, fontWeight: '700', color: color ?? c.ink, marginTop: 2 }}
         numberOfLines={1}
         adjustsFontSizeToFit
         minimumFontScale={0.75}
@@ -348,7 +343,7 @@ export function NoteStat({ label, value, color }: { label: string; value: string
   );
 }
 
-/** Small pill on a note field. */
+/** Status pill on the hero strip. */
 export function NoteBadge({ label, icon }: { label: string; icon?: IconName }) {
   const c = usePalette();
   return (
@@ -357,17 +352,176 @@ export function NoteBadge({ label, icon }: { label: string; icon?: IconName }) {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 5,
-        backgroundColor: 'rgba(255,255,255,0.14)',
-        borderRadius: radius.pill,
+        backgroundColor: c.tintSoft,
+        borderRadius: radius.sm,
         paddingHorizontal: 10,
         paddingVertical: 5,
       }}
     >
-      {icon ? <Ionicons name={icon} size={13} color={c.noteInk} /> : null}
-      <Text style={{ ...type.caption, color: c.noteInk }}>{label}</Text>
+      {icon ? <Ionicons name={icon} size={13} color={c.tint} /> : null}
+      <Text style={{ ...type.caption, color: c.tint }}>{label}</Text>
     </View>
   );
 }
+
+/* ------------------------------------------------------------------ */
+/* Obsidian Departure Board (signature Transit Timetable component)    */
+/* ------------------------------------------------------------------ */
+
+export function DepartureBoard({
+  title,
+  countLabel,
+  children,
+  footer,
+}: {
+  title: string;
+  countLabel?: string;
+  children: React.ReactNode;
+  footer?: React.ReactNode;
+}) {
+  const s = useThemedStyles(boardStyles);
+  return (
+    <View style={s.board}>
+      <View style={s.head}>
+        <Text style={s.title} accessibilityRole="header">
+          {title}
+        </Text>
+        {countLabel ? <Text style={s.count}>{countLabel}</Text> : null}
+      </View>
+      <View>{children}</View>
+      {footer}
+    </View>
+  );
+}
+
+export function DepartureRow({
+  badgeLabel,
+  badgeTone,
+  title,
+  subtitle,
+  amount,
+  amountColor,
+  actionLabel,
+  actionLoading,
+  onAction,
+  first,
+}: {
+  badgeLabel: string;
+  badgeTone: 'urgent' | 'soon' | 'normal' | 'income';
+  title: string;
+  subtitle: string;
+  amount: string;
+  amountColor?: string;
+  actionLabel?: string;
+  actionLoading?: boolean;
+  onAction?: () => void;
+  first?: boolean;
+}) {
+  const c = usePalette();
+  const s = useThemedStyles(boardStyles);
+  const badgeBg =
+    badgeTone === 'urgent'
+      ? '#E11D48'
+      : badgeTone === 'soon'
+      ? '#D97706'
+      : badgeTone === 'income'
+      ? '#059669'
+      : c.boardSurface;
+  const badgeFg = badgeTone === 'normal' ? '#CBD5E1' : '#FFFFFF';
+
+  return (
+    <View style={[s.row, !first && s.rule]}>
+      <View style={[s.badge, { backgroundColor: badgeBg }]}>
+        <Text style={[s.badgeText, { color: badgeFg }]} numberOfLines={1}>
+          {badgeLabel}
+        </Text>
+      </View>
+      <View style={s.mid}>
+        <Text style={s.rowTitle} numberOfLines={1}>
+          {title}
+        </Text>
+        <Text style={s.rowSub} numberOfLines={1}>
+          {subtitle}
+        </Text>
+      </View>
+      <View style={s.right}>
+        <Text style={[s.amount, amountColor ? { color: amountColor } : null]} numberOfLines={1}>
+          {amount}
+        </Text>
+        {onAction && actionLabel ? (
+          <Pressable
+            onPress={onAction}
+            disabled={actionLoading}
+            accessibilityRole="button"
+            hitSlop={6}
+            style={({ pressed }) => [
+              s.payBtn,
+              badgeTone === 'income' && { backgroundColor: 'rgba(52,211,153,0.18)' },
+              pressed && { opacity: 0.72 },
+            ]}
+          >
+            {actionLoading ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Text style={[s.payBtnText, badgeTone === 'income' && { color: '#6EE7B7' }]}>
+                {actionLabel}
+              </Text>
+            )}
+          </Pressable>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+const boardStyles = (c: Palette) => ({
+  board: {
+    backgroundColor: c.board,
+    borderRadius: radius.lg,
+    paddingHorizontal: space.md,
+    paddingVertical: space.md,
+  },
+  head: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'space-between' as const,
+    marginBottom: space.xs,
+  },
+  title: { ...type.title3, color: c.boardInk },
+  count: { ...type.caption, ...tabular, color: c.boardInk2, letterSpacing: 0.4 },
+  row: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: space.sm,
+    paddingVertical: 12,
+    minHeight: 60,
+  },
+  rule: { borderTopWidth: 1, borderTopColor: c.boardLine },
+  badge: {
+    minWidth: 66,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 6,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    flexShrink: 0,
+  },
+  badgeText: { fontSize: 11, fontWeight: '700' as const, ...tabular, letterSpacing: 0.2 },
+  mid: { flex: 1, minWidth: 0 },
+  rowTitle: { ...type.bodyStrong, color: c.boardInk },
+  rowSub: { ...type.caption, ...tabular, color: c.boardInk2, marginTop: 2, fontWeight: '400' as const },
+  right: { alignItems: 'flex-end' as const, gap: 6, flexShrink: 0 },
+  amount: { ...type.bodyStrong, ...tabular, fontWeight: '700' as const, color: c.boardInk },
+  payBtn: {
+    backgroundColor: c.boardSurface,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 7,
+    minHeight: 28,
+    justifyContent: 'center' as const,
+  },
+  payBtnText: { fontSize: 12, fontWeight: '600' as const, color: '#E2E8F0' },
+});
 
 /* ------------------------------------------------------------------ */
 /* Rows                                                                */

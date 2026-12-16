@@ -31,16 +31,16 @@ export default function Root({ children }: { children: ReactNode }) {
 const responsiveBackground = `
 :root { color-scheme: light dark; }
 body {
-  background-color: #F1F4F0;
-  color: #13211D;
-  scrollbar-color: #C4CEC4 #F1F4F0;
+  background-color: #F4F5F7;
+  color: #0F1115;
+  scrollbar-color: #CDD4DF #F4F5F7;
 }
-::selection { background: #DCEDE6; color: #13211D; }
+::selection { background: #DBEAFE; color: #0F1115; }
 @media (prefers-color-scheme: dark) {
   body {
-    background-color: #0D1512;
-    color: #E9F0EC;
-    scrollbar-color: #2E3E37 #0D1512;
+    background-color: #0B0E14;
+    color: #F1F5F9;
+    scrollbar-color: #313C52 #0B0E14;
   }
-  ::selection { background: #1D3A30; color: #E9F0EC; }
+  ::selection { background: #172554; color: #F1F5F9; }
 }`;

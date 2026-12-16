@@ -3,7 +3,7 @@
   "short_name": "Passbook",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#F1F4F0",
-  "theme_color": "#1A6B57",
+  "background_color": "#F4F5F7",
+  "theme_color": "#1D4ED8",
   "icons": [{ "src": "./apple-touch-icon.png", "sizes": "1024x1024", "type": "image/png" }]
 }

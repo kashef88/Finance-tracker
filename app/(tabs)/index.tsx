@@ -10,10 +10,12 @@ import {
   updateTransaction,
 } from '@/src/services/financeService';
 import { Transaction, UpcomingObligationItem } from '@/src/types/finance';
-import { formatCurrency, formatDateShort, formatDueIn } from '@/src/utils/format';
+import { formatCurrency, formatDateShort } from '@/src/utils/format';
 import {
   Button,
   Card,
+  DepartureBoard,
+  DepartureRow,
   EmptyState,
   Field,
   KindTile,
@@ -28,23 +30,19 @@ import {
   StackBar,
   Stat,
 } from '@/src/ui/kit';
-import { MoneyKind, Palette, radius, space, tabular, type, usePalette, useThemedStyles } from '@/src/ui/theme';
+import { Palette, radius, space, tabular, type, usePalette, useThemedStyles } from '@/src/ui/theme';
 import { confirmAction, notify } from '@/src/ui/dialog';
 
-type IconName = React.ComponentProps<typeof KindTile>['icon'];
-
-function obligationKind(item: UpcomingObligationItem): { kind: MoneyKind; label: string; icon: IconName } {
-  if (item.is_inflow) return { kind: 'income', label: 'Payout', icon: 'arrow-down' };
-  switch (item.kind) {
-    case 'cc_statement':
-      return { kind: 'card', label: 'Card bill', icon: 'card' };
-    case 'cc_installment_slice':
-      return { kind: 'card', label: 'Card plan', icon: 'card-outline' };
-    case 'microfinance_slice':
-      return { kind: 'payLater', label: 'Pay-later', icon: 'bag-handle' };
-    default:
-      return { kind: 'loan', label: 'Loan', icon: 'car' };
+function countdownPill(days: number, isInflow: boolean): { label: string; tone: 'urgent' | 'soon' | 'normal' | 'income' } {
+  if (isInflow) {
+    return { label: days <= 0 ? 'TODAY' : `+${days}D`, tone: 'income' };
   }
+  if (days < 0) return { label: `${Math.abs(days)}D LATE`, tone: 'urgent' };
+  if (days === 0) return { label: 'TODAY', tone: 'urgent' };
+  if (days === 1) return { label: '1 DAY', tone: 'urgent' };
+  if (days <= 3) return { label: `${days} DAYS`, tone: 'urgent' };
+  if (days <= 10) return { label: `${days} DAYS`, tone: 'soon' };
+  return { label: `${days} DAYS`, tone: 'normal' };
 }
 
 export default function HomeScreen() {
@@ -179,11 +177,11 @@ export default function HomeScreen() {
       <NoteHero
         label="Left to spend this month"
         value={formatCurrency(metrics.safe_to_spend_base, base)}
-        valueColor={metrics.safe_to_spend_base < 0 ? '#FFD1CB' : undefined}
+        valueColor={metrics.safe_to_spend_base < 0 ? c.due : undefined}
         badge={<NoteBadge label={pace.label} icon={pace.icon} />}
       >
-        <NoteStat label="Income" value={`+${formatCurrency(metrics.monthly_expected_income_base, base, true)}`} />
-        <NoteStat label="Bills due" value={formatCurrency(metrics.monthly_obligations_due_base, base, true)} />
+        <NoteStat label="Income" value={`+${formatCurrency(metrics.monthly_expected_income_base, base, true)}`} color={c.income} />
+        <NoteStat label="Bills due" value={formatCurrency(metrics.monthly_obligations_due_base, base, true)} color={metrics.monthly_obligations_due_base > 0 ? c.due : undefined} />
         <NoteStat label="Spent so far" value={formatCurrency(metrics.monthly_daily_expenses_base, base, true)} />
       </NoteHero>
 
@@ -214,60 +212,55 @@ export default function HomeScreen() {
       ) : null}
 
       <Split ratio={[1.1, 1]}>
-        <Section
-          title="Coming up"
-          detail={
+        <DepartureBoard
+          title="Next bills due"
+          countLabel={
             upcomingObligations.length
-              ? `${upcomingObligations.length} in the next 45 days`
-              : undefined
+              ? `${upcomingObligations.length} UPCOMING`
+              : 'CLEAR'
           }
-        >
-          <Card padded={false}>
-            {upcomingObligations.length === 0 ? (
-              <EmptyState icon="checkmark-circle-outline" title="Nothing due" body="No bills or plan payments in the next 45 days." />
-            ) : (
-              due.map((item, i) => {
-                const k = obligationKind(item);
-                const late = !item.is_inflow && item.days_until_due < 0;
-                const soon = !item.is_inflow && item.days_until_due <= 3;
-                return (
-                  <Row
-                    key={item.id}
-                    first={i === 0}
-                    leading={<KindTile kind={k.kind} icon={k.icon} />}
-                    title={item.title}
-                    subtitle={`${formatDueIn(item.days_until_due)} · ${formatDateShort(item.due_date)}`}
-                    subtitleColor={late || soon ? c.due : undefined}
-                    trailing={`${item.is_inflow ? '+' : ''}${formatCurrency(item.amount, item.currency_code)}`}
-                    trailingColor={item.is_inflow ? c.income : undefined}
-                    action={
-                      <Button
-                        size="sm"
-                        variant={item.is_inflow ? 'secondary' : soon || late ? 'primary' : 'secondary'}
-                        color={item.is_inflow ? c.income : undefined}
-                        label={item.is_inflow ? 'Mark received' : 'Mark paid'}
-                        loading={busyId === item.id}
-                        onPress={() => settle(item)}
-                        accessibilityLabel={`${item.is_inflow ? 'Mark received' : 'Mark paid'}: ${item.title}`}
-                      />
-                    }
-                  />
-                );
-              })
-            )}
-            {upcomingObligations.length > 3 ? (
+          footer={
+            upcomingObligations.length > 3 ? (
               <Pressable
                 onPress={() => setShowAllDue((v) => !v)}
                 accessibilityRole="button"
-                style={({ pressed }) => [s.moreRow, pressed && { backgroundColor: c.well }]}
+                style={({ pressed }) => [s.boardMoreRow, pressed && { opacity: 0.72 }]}
               >
-                <Text style={s.moreText}>
-                  {showAllDue ? 'Show less' : `Show all ${upcomingObligations.length}`}
+                <Text style={s.boardMoreText}>
+                  {showAllDue ? 'Show less' : `Show all ${upcomingObligations.length} upcoming`}
                 </Text>
               </Pressable>
-            ) : null}
-          </Card>
-        </Section>
+            ) : undefined
+          }
+        >
+          {upcomingObligations.length === 0 ? (
+            <View style={{ paddingVertical: space.lg, alignItems: 'center', gap: 4 }}>
+              <Text style={{ ...type.bodyStrong, color: c.boardInk }}>Nothing due in the next 45 days</Text>
+              <Text style={{ ...type.footnote, color: c.boardInk2, textAlign: 'center' }}>
+                Add a credit card or monthly plan to see upcoming due dates here.
+              </Text>
+            </View>
+          ) : (
+            due.map((item, i) => {
+              const pill = countdownPill(item.days_until_due, item.is_inflow);
+              return (
+                <DepartureRow
+                  key={item.id}
+                  first={i === 0}
+                  badgeLabel={pill.label}
+                  badgeTone={pill.tone}
+                  title={item.title}
+                  subtitle={`${item.subtitle} · ${formatDateShort(item.due_date)}`}
+                  amount={`${item.is_inflow ? '+' : ''}${formatCurrency(item.amount, item.currency_code)}`}
+                  amountColor={item.is_inflow ? '#34D399' : undefined}
+                  actionLabel={item.is_inflow ? 'Received' : 'Mark paid'}
+                  actionLoading={busyId === item.id}
+                  onAction={() => settle(item)}
+                />
+              );
+            })
+          )}
+        </DepartureBoard>
 
         <View style={{ gap: space.xl }}>
           <Section
@@ -442,14 +435,15 @@ function Legend({ color, label }: { color: string; label: string }) {
 }
 
 const styles = (c: Palette) => ({
-  moreRow: {
+  boardMoreRow: {
     borderTopWidth: 1,
-    borderTopColor: c.separator,
-    minHeight: 48,
+    borderTopColor: c.boardLine,
+    minHeight: 44,
+    marginTop: 4,
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
   },
-  moreText: { ...type.callout, fontWeight: '600' as const, color: c.tint },
+  boardMoreText: { ...type.callout, color: '#60A5FA' },
   legend: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, gap: space.md, marginBottom: space.sm },
   month: { paddingVertical: 7, gap: 6 },
   monthHead: { flexDirection: 'row' as const, justifyContent: 'space-between' as const, alignItems: 'baseline' as const },

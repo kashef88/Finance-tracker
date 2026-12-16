@@ -5,29 +5,29 @@ primary_target: "app/(tabs)/index.tsx"
 related_targets: ["app/(tabs)/_layout.tsx","app/(tabs)/accounts.tsx","app/(tabs)/installments.tsx","app/(tabs)/investments.tsx","app/(tabs)/settings.tsx","app/modal.tsx","app/_layout.tsx"]
 ---
 
-# Surface Brief: Banknote Security Print app shell
+# Surface Brief: Transit Timetable app shell
 
 ## Scope & Mode
-- Surface: the whole app shell and all screens (Home, Cards & Cash, Plans, Savings & Gold, Settings, New Entry sheet, root/lock).
-- Mode: operate. Ships to iPhone, Android, iPad, desktop web. Light and Dark follow the system.
+- Surface: the whole app shell and all 5 tabs (Home, Cards & Cash, Plans, Savings & Gold, Settings, New Entry sheet, root/lock).
+- Mode: operate. Ships to iPhone, Android, iPad, and PWA web. Light and Dark follow the system.
 
 ## Audience & Task
-- Egyptian individuals and families tracking salary, cards, pay-later apps (ValU, Sympl, Souhoola, Contact), loans, certificates and gold, in plain language. Task: know what is left to spend, what is due next, mark it paid.
+- Egyptian individuals and families tracking salary, credit cards, pay-later apps (ValU, Sympl, Souhoola, Contact), loans, certificates, and gold in plain language. Task: know safe-to-spend and next bills due in 3 seconds, mark paid, and edit any entry effortlessly.
 
 ## Constraints
-- Every user-reported layout error fixed: nothing clipped or truncated that matters, no broken grids on tablet, one primary Add action per screen context.
-- Native controls and tab bar on phone; sidebar on wide screens.
+- Keep 5-tab structure and all current features (edit/delete, isolated Spaces, SQLite offline-first, light + dark mode).
+- Native controls and tab bar on phone; sidebar on wide screens; zero clipped text or broken grids.
 
 ## Direction contract
 
-THESIS: Money that looks like money. Each kind of obligation wears its own Egyptian-pound-note colour, and each screen's one headline figure sits on a tinted note field with fine-line security print; refuses both the dark-navy fintech dashboard and the warm-paper boarding-pass look it replaces.
+THESIS: Personal finance styled with Swiss SBB departure-board precision: cool alabaster enamel surfaces and a high-contrast obsidian "Next bills due" departure board replace the muted green banknote look and generic fintech cards.
 
-OWN-WORLD: Cool security-paper ground (light #F3F5F1 / dark #0F1714), white and deep-green surfaces, note-green tint #1F6F5C. Denomination hues as data colour: cards violet, pay-later petrol blue, loans sienna, savings blue, gold ochre; income green, due red. Guilloche rosette line work only behind the headline figure. Leading denomination tile on every row, never a side bar.
+OWN-WORLD: Alabaster enamel ground (light #F4F5F7 / dark #0B0E14), crisp white / dark-slate cards (#FFFFFF / #141821) with hairline borders (#DFE3EA / #252D3D), electric cobalt primary signal (#1D4ED8 / #60A5FA), and obsidian departure board (#0F1115 / #161B26) with countdown pills (vermilion #E11D48 <=3d, amber #D97706 <=10d, slate later). Zero guilloche rosettes; crisp tabular numerals throughout.
 
-STORY: The user opens Home, reads Left to Spend on the note field, sees what is due next with one Mark Paid tap, then drills into cards, plans or savings, each led by its own note.
+STORY: User opens Home, reads safe-to-spend with inset Income / Bills due / Spent KPI wells, immediately scans the obsidian departure board of next bills due with countdown badges and one-tap Mark paid, then drills into Cards, Plans, Gold, or Settings.
 
-FIRST VIEWPORT: Large title with space switcher and one Add button; the green note field with Left to Spend at display size and income / bills due / spent beneath; Coming Up list starts above the fold. On wide screens a sidebar plus two columns.
+FIRST VIEWPORT: Header with title, space pill, and cobalt circular + button; clean alabaster safe-to-spend hero card with 3 inset KPI wells; obsidian Next Bills Due departure board starting immediately above the fold. On wide screens, 248pt sidebar plus measured two-column split.
 
-FORM: Pick card (Banknote Security Print), position 1 of 7 on the grounded list; seed:777c9d03ef0cae2a.
+FORM: Pick card (Transit Timetable), position 1 of 7 on the grounded list; seed:f50a62601ce03c6b.
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance.

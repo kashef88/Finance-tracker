@@ -187,7 +187,7 @@ const styles = (c: Palette) => ({
     width: 34,
     height: 34,
     borderRadius: 10,
-    backgroundColor: c.note,
+    backgroundColor: c.tint,
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
   },
