@@ -474,7 +474,7 @@ export default function InvestmentsPortfolioScreen() {
       >
         <Field
           label={`24K per gram (${base})`}
-          keyboardType="numeric"
+          keyboardType="decimal-pad"
           inputStyle={tabular}
           value={gold24k}
           onChangeText={(v) => {
@@ -486,7 +486,7 @@ export default function InvestmentsPortfolioScreen() {
         <Field
           label={`21K per gram (${base})`}
           hint="Filled in from the 24K price. Change it if your shop’s price differs."
-          keyboardType="numeric"
+          keyboardType="decimal-pad"
           inputStyle={tabular}
           value={gold21k}
           onChangeText={setGold21k}
@@ -510,7 +510,7 @@ export default function InvestmentsPortfolioScreen() {
               ? `You put in ${formatCurrency(editingInv.principal_cost, editingInv.currency_code)}`
               : undefined
           }
-          keyboardType="numeric"
+          keyboardType="decimal-pad"
           inputStyle={tabular}
           value={newValuationInput}
           onChangeText={setNewValuationInput}
@@ -562,22 +562,22 @@ export default function InvestmentsPortfolioScreen() {
             style={s.rowField}
             label="Amount paid"
             hint={assetType === 'gold' ? 'Leave empty to use today’s price' : undefined}
-            keyboardType="numeric"
+            keyboardType="decimal-pad"
             inputStyle={tabular}
             value={invPrincipal}
             onChangeText={setInvPrincipal}
-            placeholder="100000"
+            placeholder="0.00"
           />
           {assetType !== 'cd_tbill' && assetType !== 'gold' ? (
             <Field
               style={s.rowField}
               label="Worth today"
               hint="Leave empty if the same"
-              keyboardType="numeric"
+              keyboardType="decimal-pad"
               inputStyle={tabular}
               value={invValuation}
               onChangeText={setInvValuation}
-              placeholder="115000"
+              placeholder="0.00"
             />
           ) : null}
         </FieldRow>
@@ -589,7 +589,7 @@ export default function InvestmentsPortfolioScreen() {
               <Field
                 style={s.rowField}
                 label="Yearly return (%)"
-                keyboardType="numeric"
+                keyboardType="decimal-pad"
                 inputStyle={tabular}
                 value={cdRate}
                 onChangeText={setCdRate}
@@ -631,11 +631,11 @@ export default function InvestmentsPortfolioScreen() {
             </View>
             <Field
               label="Weight (grams)"
-              keyboardType="numeric"
+              keyboardType="decimal-pad"
               inputStyle={tabular}
               value={goldGrams}
               onChangeText={setGoldGrams}
-              placeholder="50"
+              placeholder="0.00"
             />
           </>
         ) : null}
@@ -653,11 +653,11 @@ export default function InvestmentsPortfolioScreen() {
             <Field
               style={s.rowField}
               label="Units"
-              keyboardType="numeric"
+              keyboardType="decimal-pad"
               inputStyle={tabular}
               value={stockUnits}
               onChangeText={setStockUnits}
-              placeholder="250"
+              placeholder="0.00"
             />
           </FieldRow>
         ) : null}

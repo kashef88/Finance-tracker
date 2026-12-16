@@ -57,8 +57,8 @@ const clampDay = (raw: string, fallback: number) => Math.min(28, Math.max(1, Num
 
 /** Headline figure: whole units so it fits one line; very large totals go compact. */
 function heroAmount(amount: number, code: string) {
-  const whole = formatCurrency(Math.round(amount), code);
-  return whole.length > 14 ? formatCurrency(amount, code, true) : whole;
+  const full = formatCurrency(amount, code);
+  return full.length > 16 ? formatCurrency(amount, code, true) : full;
 }
 
 export default function AccountsAndCardsScreen() {
@@ -833,10 +833,10 @@ export default function AccountsAndCardsScreen() {
             ) : null}
             <Field
               label={`Amount (${payingCard.currency_code})`}
-              keyboardType="numeric"
+              keyboardType="decimal-pad"
               value={payAmount}
               onChangeText={setPayAmount}
-              placeholder="0"
+              placeholder="0.00"
               inputStyle={tabular}
             />
             <View style={{ gap: 6 }}>
@@ -888,10 +888,10 @@ export default function AccountsAndCardsScreen() {
         </FieldPair>
         <Field
           label={`Total card limit (${settings.base_currency})`}
-          keyboardType="numeric"
+          keyboardType="decimal-pad"
           value={cardLimit}
           onChangeText={setCardLimit}
-          placeholder="120000"
+          placeholder="120000.00"
           inputStyle={tabular}
         />
         <FieldPair>
@@ -917,14 +917,14 @@ export default function AccountsAndCardsScreen() {
         <FieldPair>
           <Field
             label="Current bill"
-            keyboardType="numeric"
+            keyboardType="decimal-pad"
             value={cardStmtBalance}
             onChangeText={setCardStmtBalance}
             inputStyle={tabular}
           />
           <Field
             label="New purchases"
-            keyboardType="numeric"
+            keyboardType="decimal-pad"
             value={cardUnbilled}
             onChangeText={setCardUnbilled}
             inputStyle={tabular}
@@ -987,10 +987,10 @@ export default function AccountsAndCardsScreen() {
         ) : null}
         <Field
           label="Current balance"
-          keyboardType="numeric"
+          keyboardType="decimal-pad"
           value={debitBalance}
           onChangeText={setDebitBalance}
-          placeholder="25000"
+          placeholder="0.00"
           inputStyle={tabular}
         />
       </FormSheet>
@@ -1013,10 +1013,10 @@ export default function AccountsAndCardsScreen() {
         <FieldPair>
           <Field
             label={`Amount (${settings.base_currency})`}
-            keyboardType="numeric"
+            keyboardType="decimal-pad"
             value={incAmount}
             onChangeText={setIncAmount}
-            placeholder="55000"
+            placeholder="0.00"
             inputStyle={tabular}
           />
           <Field

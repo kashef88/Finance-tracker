@@ -396,7 +396,7 @@ export default function HomeScreen() {
               <Field label="Title" value={txTitle} onChangeText={setTxTitle} />
               <Field
                 label={`Amount (${editingTx?.currency_code ?? base})`}
-                keyboardType="numeric"
+                keyboardType="decimal-pad"
                 value={txAmount}
                 onChangeText={setTxAmount}
                 inputStyle={tabular}

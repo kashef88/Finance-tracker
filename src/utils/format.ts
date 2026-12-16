@@ -58,7 +58,7 @@ export function formatCurrency(amount: number, currencyCode = 'EGP', compact = f
   }
 
   const formatted = absVal.toLocaleString('en-US', {
-    minimumFractionDigits: absVal % 1 === 0 ? 0 : 2,
+    minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
   return `${sign}${formatted} ${currencyCode}`;

@@ -652,14 +652,14 @@ export default function InstallmentsAndMicrofinanceScreen() {
                     <Pairs min={130}>
                       <Field
                         label="Interest waived (%)"
-                        keyboardType="numeric"
+                        keyboardType="decimal-pad"
                         value={rebatePercent}
                         onChangeText={setRebatePercent}
                         inputStyle={tabular}
                       />
                       <Field
                         label="Early closing fee"
-                        keyboardType="numeric"
+                        keyboardType="decimal-pad"
                         value={penaltyFee}
                         onChangeText={setPenaltyFee}
                         inputStyle={tabular}
@@ -836,34 +836,34 @@ export default function InstallmentsAndMicrofinanceScreen() {
           <Field label="Store or bank" value={planMerchant} onChangeText={setPlanMerchant} placeholder="e.g. B.TECH" />
           <Field
             label={`Total price (${base})`}
-            keyboardType="numeric"
+            keyboardType="decimal-pad"
             value={planPrice}
             onChangeText={setPlanPrice}
-            placeholder="60000"
+            placeholder="0.00"
             inputStyle={tabular}
           />
           <Field
             label="Paid upfront"
-            keyboardType="numeric"
+            keyboardType="decimal-pad"
             value={planDownPayment}
             onChangeText={setPlanDownPayment}
-            placeholder="0"
+            placeholder="0.00"
             inputStyle={tabular}
           />
           <Field
             label="One-time fee"
-            keyboardType="numeric"
+            keyboardType="decimal-pad"
             value={planAdminFee}
             onChangeText={setPlanAdminFee}
-            placeholder="0"
+            placeholder="0.00"
             inputStyle={tabular}
           />
           <Field
             label="Total interest"
-            keyboardType="numeric"
+            keyboardType="decimal-pad"
             value={planTotalInterest}
             onChangeText={setPlanTotalInterest}
-            placeholder="0"
+            placeholder="0.00"
             inputStyle={tabular}
           />
           <Field
@@ -1014,10 +1014,10 @@ export default function InstallmentsAndMicrofinanceScreen() {
         <Field label="Service name" value={provName} onChangeText={setProvName} placeholder="e.g. ValU" />
         <Field
           label={`Total approved limit (${base})`}
-          keyboardType="numeric"
+          keyboardType="decimal-pad"
           value={provLimit}
           onChangeText={setProvLimit}
-          placeholder="75000"
+          placeholder="0.00"
           inputStyle={tabular}
         />
       </Sheet>
