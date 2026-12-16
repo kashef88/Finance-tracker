@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import { useFinance } from '@/src/context/FinanceContext';
 import {
   closeCreditCardStatementCycle,
@@ -38,14 +39,16 @@ import { confirmAction, notify } from '@/src/ui/dialog';
 import { useLayout } from '@/src/ui/layout';
 
 type IconName = React.ComponentProps<typeof KindTile>['icon'];
-type Tab = 'cards' | 'debit' | 'income';
+type Tab = 'cards' | 'wallets' | 'debit' | 'income';
 
 const ACCOUNT_TYPES: { value: AccountType; label: string; icon: IconName; kind: MoneyKind }[] = [
   { value: 'checking', label: 'Bank account', icon: 'business', kind: 'neutral' },
   { value: 'savings', label: 'Savings', icon: 'trending-up', kind: 'savings' },
-  { value: 'wallet', label: 'Mobile wallet', icon: 'phone-portrait', kind: 'neutral' },
-  { value: 'cash', label: 'Cash', icon: 'cash', kind: 'neutral' },
+  { value: 'wallet', label: 'Mobile wallet', icon: 'phone-portrait', kind: 'payLater' },
+  { value: 'cash', label: 'Cash wallet', icon: 'cash', kind: 'income' },
 ];
+
+const isWalletType = (t: AccountType) => t === 'cash' || t === 'wallet';
 
 const accountTypeInfo = (t: AccountType) => ACCOUNT_TYPES.find((a) => a.value === t) ?? ACCOUNT_TYPES[0];
 
@@ -59,9 +62,13 @@ function heroAmount(amount: number, code: string) {
 }
 
 export default function AccountsAndCardsScreen() {
+  const router = useRouter();
   const c = usePalette();
   const s = useThemedStyles(styles);
   const { debitAccounts, creditCards, recurringIncomes, currencies, settings, metrics, refreshAll } = useFinance();
+
+  const wallets = debitAccounts.filter((a) => isWalletType(a.account_type));
+  const bankAccounts = debitAccounts.filter((a) => !isWalletType(a.account_type));
 
   const [activeTab, setActiveTab] = useState<Tab>('cards');
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -117,6 +124,14 @@ export default function AccountsAndCardsScreen() {
     0
   );
   const cardsNewBase = creditCards.reduce((sum, card) => sum + toBase(card.unbilled_balance, card.currency_code), 0);
+  const walletsBase = wallets.reduce((sum, a) => sum + toBase(a.current_balance, a.currency_code), 0);
+  const physicalCashBase = wallets
+    .filter((a) => a.account_type === 'cash')
+    .reduce((sum, a) => sum + toBase(a.current_balance, a.currency_code), 0);
+  const mobileWalletBase = wallets
+    .filter((a) => a.account_type === 'wallet')
+    .reduce((sum, a) => sum + toBase(a.current_balance, a.currency_code), 0);
+  const bankCashBase = bankAccounts.reduce((sum, a) => sum + toBase(a.current_balance, a.currency_code), 0);
   const cashBase =
     metrics?.total_liquid_cash_base ??
     debitAccounts.reduce((sum, a) => sum + toBase(a.current_balance, a.currency_code), 0);
@@ -137,6 +152,16 @@ export default function AccountsAndCardsScreen() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const openAddWallet = () => {
+    setEditingDebit(null);
+    setDebitName('');
+    setDebitBank('');
+    setDebitType('cash');
+    setDebitCurrency(settings.base_currency);
+    setDebitBalance('');
+    setShowAddDebit(true);
   };
 
   const openAddDebit = () => {
@@ -160,8 +185,16 @@ export default function AccountsAndCardsScreen() {
   };
 
   const handleSaveDebit = () => {
-    if (!debitName.trim() || !debitBank.trim()) {
-      notify('Missing details', 'Please enter an account name and the bank or wallet it is with.');
+    const walletMode = isWalletType(debitType);
+    const resolvedBank =
+      debitBank.trim() || (debitType === 'cash' ? 'Cash' : debitType === 'wallet' ? 'Mobile wallet' : '');
+    if (!debitName.trim() || (!walletMode && !resolvedBank)) {
+      notify(
+        'Missing details',
+        walletMode
+          ? 'Please enter a wallet name (e.g. Pocket Cash or Vodafone Cash).'
+          : 'Please enter an account name and the bank it is with.'
+      );
       return;
     }
     const target = editingDebit;
@@ -170,14 +203,14 @@ export default function AccountsAndCardsScreen() {
         target
           ? updateDebitAccount(target.id, {
               name: debitName,
-              bank_name: debitBank,
+              bank_name: resolvedBank,
               account_type: debitType,
               currency_code: debitCurrency || settings.base_currency,
               current_balance: Number(debitBalance) || 0,
             })
           : createDebitAccount({
               name: debitName,
-              bank_name: debitBank,
+              bank_name: resolvedBank,
               account_type: debitType,
               currency_code: debitCurrency || settings.base_currency,
               initial_balance: Number(debitBalance) || 0,
@@ -475,11 +508,17 @@ export default function AccountsAndCardsScreen() {
         <NoteStat label="New purchases" value={formatCurrency(cardsNewBase, base, true)} />
         <NoteStat label="Total limit" value={formatCurrency(cardsLimitBase, base, true)} />
       </NoteHero>
+    ) : activeTab === 'wallets' ? (
+      <NoteHero bg={c.income} label="Money in your wallets" value={heroAmount(walletsBase, base)}>
+        <NoteStat label="Cash" value={formatCurrency(physicalCashBase, base, true)} color={c.income} />
+        <NoteStat label="Mobile wallets" value={formatCurrency(mobileWalletBase, base, true)} color={c.payLater} />
+        <NoteStat label="Wallets" value={String(wallets.length)} />
+      </NoteHero>
     ) : activeTab === 'debit' ? (
-      <NoteHero label="Money in your accounts" value={heroAmount(cashBase, base)}>
-        <NoteStat label="Accounts" value={String(debitAccounts.length)} />
-        <NoteStat label="Card bills" value={formatCurrency(cardsBillBase, base, true)} />
-        <NoteStat label="After card bills" value={formatCurrency(cashBase - cardsBillBase, base, true)} />
+      <NoteHero label="Money in bank accounts" value={heroAmount(bankCashBase, base)}>
+        <NoteStat label="Accounts" value={String(bankAccounts.length)} />
+        <NoteStat label="Card bills" value={formatCurrency(cardsBillBase, base, true)} color={cardsBillBase > 0 ? c.due : undefined} />
+        <NoteStat label="All cash + bank" value={formatCurrency(cashBase, base, true)} />
       </NoteHero>
     ) : (
       <NoteHero label="Income you expect each month" value={heroAmount(incomeBase, base)}>
@@ -503,12 +542,13 @@ export default function AccountsAndCardsScreen() {
     <>
       <Screen onRefresh={refreshAll}>
         <Segmented
-          style={{ width: '100%', maxWidth: 480 }}
+          style={{ width: '100%', maxWidth: 520 }}
           value={activeTab}
           onChange={setActiveTab}
           options={[
             { value: 'cards', label: 'Cards' },
-            { value: 'debit', label: 'Accounts' },
+            { value: 'wallets', label: 'Wallets' },
+            { value: 'debit', label: 'Banks' },
             { value: 'income', label: 'Income' },
           ]}
         />
@@ -550,25 +590,89 @@ export default function AccountsAndCardsScreen() {
           </Section>
         )}
 
+        {activeTab === 'wallets' && (
+          <Section
+            title="Cash & mobile wallets"
+            detail={
+              wallets.length
+                ? `${wallets.length} ${wallets.length === 1 ? 'wallet' : 'wallets'} · tap Record to log cash spending`
+                : 'Pocket cash, home cash, Vodafone Cash, InstaPay'
+            }
+            action={<Button variant="secondary" icon="add" label="Add wallet" onPress={openAddWallet} />}
+          >
+            <Card padded={false}>
+              {wallets.length === 0 ? (
+                <EmptyState
+                  icon="cash-outline"
+                  title="No wallets yet"
+                  body="Add a cash wallet or mobile wallet to record daily cash spending and income."
+                  action={<Button icon="add" label="Add cash wallet" onPress={openAddWallet} />}
+                />
+              ) : (
+                wallets.map((acc, i) => {
+                  const info = accountTypeInfo(acc.account_type);
+                  return (
+                    <ListRow
+                      key={acc.id}
+                      first={i === 0}
+                      leading={<KindTile kind={info.kind} icon={info.icon} />}
+                      title={acc.name}
+                      subtitle={`${acc.bank_name} · ${info.label}`}
+                      trailing={formatCurrency(acc.current_balance, acc.currency_code)}
+                      trailingColor={acc.current_balance < 0 ? c.due : undefined}
+                      onPress={() => openEditDebit(acc)}
+                      action={
+                        <View style={{ flexDirection: 'row', gap: 4 }}>
+                          <Button
+                            size="sm"
+                            variant="plain"
+                            icon="create-outline"
+                            label="Edit"
+                            onPress={() => openEditDebit(acc)}
+                            accessibilityLabel={`Edit ${acc.name}`}
+                          />
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            icon="add"
+                            label="Record"
+                            onPress={() =>
+                              router.push({
+                                pathname: '/modal',
+                                params: { mode: 'expense', fromAccountId: acc.id },
+                              })
+                            }
+                            accessibilityLabel={`Record cash transaction from ${acc.name}`}
+                          />
+                        </View>
+                      }
+                    />
+                  );
+                })
+              )}
+            </Card>
+          </Section>
+        )}
+
         {activeTab === 'debit' && (
           <Section
-            title="Bank and cash"
+            title="Bank accounts"
             detail={
-              debitAccounts.length
-                ? `${debitAccounts.length} ${debitAccounts.length === 1 ? 'account' : 'accounts'}`
+              bankAccounts.length
+                ? `${bankAccounts.length} ${bankAccounts.length === 1 ? 'account' : 'accounts'}`
                 : undefined
             }
             action={<Button variant="secondary" icon="add" label="Add account" onPress={openAddDebit} />}
           >
             <Card padded={false}>
-              {debitAccounts.length === 0 ? (
+              {bankAccounts.length === 0 ? (
                 <EmptyState
-                  icon="wallet-outline"
-                  title="No accounts yet"
-                  body="Add the bank accounts, wallets and cash you pay from."
+                  icon="business-outline"
+                  title="No bank accounts yet"
+                  body="Add checking or savings bank accounts you pay bills from."
                 />
               ) : (
-                debitAccounts.map((acc, i) => {
+                bankAccounts.map((acc, i) => {
                   const info = accountTypeInfo(acc.account_type);
                   return (
                     <ListRow
@@ -829,11 +933,19 @@ export default function AccountsAndCardsScreen() {
         <Text style={s.help}>Days run from 1 to 28 so the bill lands every month.</Text>
       </FormSheet>
 
-      {/* Add / edit bank / cash account */}
+      {/* Add / edit bank account or wallet */}
       <FormSheet
         visible={showAddDebit}
-        title={editingDebit ? 'Edit account' : 'Add bank or cash account'}
-        confirmLabel={editingDebit ? 'Save changes' : 'Save account'}
+        title={
+          editingDebit
+            ? isWalletType(debitType)
+              ? 'Edit wallet'
+              : 'Edit account'
+            : isWalletType(debitType)
+            ? 'Add cash or mobile wallet'
+            : 'Add bank account'
+        }
+        confirmLabel={editingDebit ? 'Save changes' : isWalletType(debitType) ? 'Save wallet' : 'Save account'}
         saving={saving}
         onCancel={() => {
           setShowAddDebit(false);
@@ -841,14 +953,19 @@ export default function AccountsAndCardsScreen() {
         }}
         onConfirm={handleSaveDebit}
         onDelete={editingDebit ? handleDeleteDebit : undefined}
-        deleteLabel="Delete account"
+        deleteLabel={isWalletType(debitType) ? 'Delete wallet' : 'Delete account'}
       >
-        <Field label="Account name" value={debitName} onChangeText={setDebitName} placeholder="e.g. Salary account" />
         <Field
-          label="Bank or wallet"
+          label={isWalletType(debitType) ? 'Wallet name' : 'Account name'}
+          value={debitName}
+          onChangeText={setDebitName}
+          placeholder={isWalletType(debitType) ? 'e.g. Pocket Cash, Vodafone Cash' : 'e.g. Salary account'}
+        />
+        <Field
+          label={isWalletType(debitType) ? 'Provider or label (optional)' : 'Bank'}
           value={debitBank}
           onChangeText={setDebitBank}
-          placeholder="e.g. NBE, CIB, InstaPay"
+          placeholder={isWalletType(debitType) ? 'e.g. Cash on hand, Vodafone, Orange' : 'e.g. NBE, CIB, QNB'}
         />
         <View style={{ gap: 6 }}>
           <Text style={s.label}>Type</Text>

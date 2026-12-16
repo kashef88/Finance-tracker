@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useFinance } from '@/src/context/FinanceContext';
 import { recordTransaction } from '@/src/services/financeService';
-import { PaymentSourceType } from '@/src/types/finance';
+import { AccountType, PaymentSourceType } from '@/src/types/finance';
 import { formatCurrency } from '@/src/utils/format';
 import { Button, ChoiceChips, Field, Segmented } from '@/src/ui/kit';
 import { Palette, radius, space, tabular, type, usePalette, useThemedStyles } from '@/src/ui/theme';
@@ -25,29 +25,59 @@ const INCOME_CATEGORIES = ['Salary', 'Bonus', 'Freelance', 'Investment Return', 
 type Mode = 'expense' | 'income' | 'transfer';
 type Errors = { amount?: string; title?: string; accounts?: string; save?: string };
 
+function accountPrefix(type: AccountType) {
+  if (type === 'cash') return 'Cash';
+  if (type === 'wallet') return 'Wallet';
+  return 'Bank';
+}
+
 export default function QuickEntryModal() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ mode?: string; fromAccountId?: string }>();
   const c = usePalette();
   const s = useThemedStyles(styles);
   const { gutter } = useLayout();
   const { debitAccounts, creditCards, settings, refreshAll } = useFinance();
 
-  const [mode, setMode] = useState<Mode>('expense');
+  const initialMode: Mode =
+    params.mode === 'income' || params.mode === 'transfer' ? params.mode : 'expense';
+  const paramAccountId = typeof params.fromAccountId === 'string' ? params.fromAccountId : '';
+
+  const [mode, setMode] = useState<Mode>(initialMode);
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
-  const [category, setCategory] = useState('Groceries');
+  const [category, setCategory] = useState(
+    initialMode === 'income' ? 'Salary' : initialMode === 'transfer' ? 'Transfer' : 'Groceries'
+  );
   const [notes, setNotes] = useState('');
   const [errors, setErrors] = useState<Errors>({});
   const [saving, setSaving] = useState(false);
 
   // Payment source for expense / transfer
   const [fromType, setFromType] = useState<PaymentSourceType>('debit');
-  const [fromId, setFromId] = useState(debitAccounts[0]?.id || '');
+  const [fromId, setFromId] = useState(paramAccountId || debitAccounts[0]?.id || '');
 
   // Destination for income / transfer
-  const [toDebitId, setToDebitId] = useState(debitAccounts[1]?.id || debitAccounts[0]?.id || '');
+  const [toDebitId, setToDebitId] = useState(
+    initialMode === 'income' && paramAccountId
+      ? paramAccountId
+      : debitAccounts[1]?.id || debitAccounts[0]?.id || ''
+  );
 
-  const base = settings.base_currency;
+  const activeAccountCurrency = (() => {
+    if (mode === 'expense') {
+      if (fromType === 'credit_card') {
+        return creditCards.find((x) => x.id === fromId)?.currency_code || settings.base_currency;
+      }
+      return debitAccounts.find((x) => x.id === (fromId || debitAccounts[0]?.id))?.currency_code || settings.base_currency;
+    }
+    if (mode === 'income') {
+      return debitAccounts.find((x) => x.id === (toDebitId || debitAccounts[0]?.id))?.currency_code || settings.base_currency;
+    }
+    return debitAccounts.find((x) => x.id === (fromId || debitAccounts[0]?.id))?.currency_code || settings.base_currency;
+  })();
+
+  const base = activeAccountCurrency;
 
   const changeMode = (m: Mode) => {
     setMode(m);
@@ -129,14 +159,14 @@ export default function QuickEntryModal() {
   const debitOptions = debitAccounts.map((acc) => ({
     value: acc.id,
     label: acc.name,
-    sub: formatCurrency(acc.current_balance, acc.currency_code, true),
+    sub: `${accountPrefix(acc.account_type)} · ${formatCurrency(acc.current_balance, acc.currency_code, true)}`,
   }));
 
   const paidWithOptions = [
     ...debitAccounts.map((acc) => ({
       value: `debit:${acc.id}`,
       label: acc.name,
-      sub: formatCurrency(acc.current_balance, acc.currency_code, true),
+      sub: `${accountPrefix(acc.account_type)} · ${formatCurrency(acc.current_balance, acc.currency_code, true)}`,
     })),
     ...creditCards.map((card) => ({
       value: `credit_card:${card.id}`,
