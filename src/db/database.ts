@@ -2,7 +2,7 @@ import { Platform } from 'react-native';
 import * as SQLite from 'expo-sqlite';
 import * as SecureStore from 'expo-secure-store';
 import { VaultProfile } from '@/src/types/finance';
-import { addMonthsYMD, generateUUID, nowISO, todayYMD } from '@/src/utils/format';
+import { generateUUID, nowISO } from '@/src/utils/format';
 
 const VAULT_REGISTRY_KEY = 'finance_vault_profiles_v1';
 const ACTIVE_VAULT_ID_KEY = 'finance_active_vault_id_v1';
@@ -19,7 +19,6 @@ const DEFAULT_VAULT: VaultProfile = {
 
 let dbInstances: Record<string, SQLite.SQLiteDatabase> = {};
 let activeVaultCache: VaultProfile | null = null;
-let shouldSeedEmptyOnCreate = false;
 
 async function readSecureKey(key: string): Promise<string | null> {
   if (Platform.OS === 'web') {
@@ -89,7 +88,6 @@ export async function createNewVaultProfile(input: {
   name: string;
   color?: string;
   icon?: string;
-  seedWithSampleData?: boolean;
 }): Promise<VaultProfile> {
   const profiles = await getVaultProfiles();
   const id = generateUUID();
@@ -112,11 +110,28 @@ export async function createNewVaultProfile(input: {
   const updated = [...profiles, newVault];
   await writeSecureKey(VAULT_REGISTRY_KEY, JSON.stringify(updated));
 
-  shouldSeedEmptyOnCreate = !input.seedWithSampleData;
   await switchActiveVault(newVault.id);
-  shouldSeedEmptyOnCreate = false;
 
   return newVault;
+}
+
+export async function clearAllVaultData(): Promise<void> {
+  const db = await getDatabase();
+  await clearFinancialTables(db);
+}
+
+async function clearFinancialTables(db: SQLite.SQLiteDatabase): Promise<void> {
+  await db.execAsync(`
+    DELETE FROM transactions;
+    DELETE FROM installment_schedules;
+    DELETE FROM installment_plans;
+    DELETE FROM credit_card_statements;
+    DELETE FROM credit_cards;
+    DELETE FROM microfinance_providers;
+    DELETE FROM debit_accounts;
+    DELETE FROM investments;
+    DELETE FROM recurring_incomes;
+  `);
 }
 
 export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
@@ -132,7 +147,7 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
   if (!dbOpening[filename]) {
     dbOpening[filename] = (async () => {
       const db = await SQLite.openDatabaseAsync(filename);
-      await initializeSchema(db, shouldSeedEmptyOnCreate);
+      await initializeSchema(db);
       dbInstances[filename] = db;
       return db;
     })().finally(() => {
@@ -144,10 +159,7 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
 
 const dbOpening: Record<string, Promise<SQLite.SQLiteDatabase>> = {};
 
-async function initializeSchema(
-  db: SQLite.SQLiteDatabase,
-  seedMinimalOnly = false
-): Promise<void> {
+async function initializeSchema(db: SQLite.SQLiteDatabase): Promise<void> {
   if (Platform.OS !== 'web') {
     await db.execAsync('PRAGMA journal_mode = WAL;');
     await db.execAsync('PRAGMA foreign_keys = ON;');
@@ -336,16 +348,23 @@ async function initializeSchema(
   );
 
   if (!existingCurrency || existingCurrency.count === 0) {
-    await seedInitialData(db, seedMinimalOnly);
+    await seedInitialData(db);
+  } else {
+    const clearedFlag = await db.getFirstAsync<{ value: string }>(
+      "SELECT value FROM app_settings WHERE key = 'sample_data_cleared_v1';"
+    );
+    if (!clearedFlag) {
+      await clearFinancialTables(db);
+      await db.runAsync(
+        `INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES ('sample_data_cleared_v1', 'true', ?);`,
+        [nowISO()]
+      );
+    }
   }
 }
 
-async function seedInitialData(
-  db: SQLite.SQLiteDatabase,
-  seedMinimalOnly = false
-): Promise<void> {
+async function seedInitialData(db: SQLite.SQLiteDatabase): Promise<void> {
   const ts = nowISO();
-  const today = todayYMD();
 
   // Default Settings
   await db.runAsync(
@@ -355,8 +374,9 @@ async function seedInitialData(
       ('notifications_enabled', 'true', ?),
       ('reminder_days_before', '3', ?),
       ('gold_24k_price_base', '4280', ?),
-      ('gold_21k_price_base', '3745', ?);`,
-    [ts, ts, ts, ts, ts, ts]
+      ('gold_21k_price_base', '3745', ?),
+      ('sample_data_cleared_v1', 'true', ?);`,
+    [ts, ts, ts, ts, ts, ts, ts]
   );
 
   // Default Currencies
@@ -368,223 +388,5 @@ async function seedInitialData(
       ('SAR', 'Saudi Riyal', 'SAR', 13.2, 0, ?),
       ('AED', 'UAE Dirham', 'AED', 13.48, 0, ?);`,
     [ts, ts, ts, ts, ts]
-  );
-
-  if (seedMinimalOnly) {
-    return;
-  }
-
-  // Sample Debit Accounts
-  const cibDebitId = generateUUID();
-  const nbeSavingsId = generateUUID();
-  const usdAccountId = generateUUID();
-
-  await db.runAsync(
-    `INSERT INTO debit_accounts (id, name, bank_name, account_type, currency_code, current_balance, color, icon, created_at, updated_at, sync_status)
-     VALUES
-      (?, 'Primary Payroll Account', 'CIB', 'checking', 'EGP', 68500, '#0A84FF', 'building', ?, ?, 'pending'),
-      (?, 'High-Yield Savings & InstaPay', 'NBE', 'savings', 'EGP', 42000, '#30D158', 'wallet', ?, ?, 'pending'),
-      (?, 'USD Foreign Account', 'QNB', 'savings', 'USD', 1500, '#BF5AF2', 'globe', ?, ?, 'pending');`,
-    [cibDebitId, ts, ts, nbeSavingsId, ts, ts, usdAccountId, ts, ts]
-  );
-
-  // Sample Recurring Incomes
-  await db.runAsync(
-    `INSERT INTO recurring_incomes (id, title, source_category, amount, currency_code, day_of_month, target_debit_account_id, is_active, created_at, updated_at, sync_status)
-     VALUES
-      (?, 'Monthly Net Salary', 'salary', 55000, 'EGP', 28, ?, 1, ?, ?, 'pending'),
-      (?, 'NBE 27% CD Monthly Yield', 'cd_yield', 6750, 'EGP', 5, ?, 1, ?, ?, 'pending');`,
-    [generateUUID(), cibDebitId, ts, ts, generateUUID(), nbeSavingsId, ts, ts]
-  );
-
-  // Sample Credit Cards
-  const cibCardId = generateUUID();
-  const hsbcCardId = generateUUID();
-
-  await db.runAsync(
-    `INSERT INTO credit_cards (id, name, bank_name, last_four, credit_limit, statement_day, due_day, currency_code, current_statement_balance, unbilled_balance, color, created_at, updated_at, sync_status)
-     VALUES
-      (?, 'CIB Titanium Rewards', 'CIB', '4821', 120000, 25, 15, 'EGP', 9250, 3400, '#5E5CE6', ?, ?, 'pending'),
-      (?, 'HSBC Cashback Platinum', 'HSBC', '9104', 80000, 1, 22, 'EGP', 4100, 1250, '#FF375F', ?, ?, 'pending');`,
-    [cibCardId, ts, ts, hsbcCardId, ts, ts]
-  );
-
-  // Sample Microfinance Providers
-  const valuId = generateUUID();
-  const symplId = generateUUID();
-  const souhoolaId = generateUUID();
-
-  await db.runAsync(
-    `INSERT INTO microfinance_providers (id, name, total_limit, currency_code, default_payment_account_type, default_payment_account_id, color, created_at, updated_at, sync_status)
-     VALUES
-      (?, 'ValU', 90000, 'EGP', 'debit', ?, '#00C7BE', ?, ?, 'pending'),
-      (?, 'Sympl', 45000, 'EGP', 'credit_card', ?, '#FF2D55', ?, ?, 'pending'),
-      (?, 'Souhoola', 60000, 'EGP', 'debit', ?, '#FF9F0A', ?, ?, 'pending');`,
-    [valuId, cibDebitId, ts, ts, symplId, cibCardId, ts, ts, souhoolaId, cibDebitId, ts, ts]
-  );
-
-  // Sample Installment Plan 1: Credit Card Linked (MacBook Pro on CIB Card - 12m 0% interest)
-  const ccPlanId = generateUUID();
-  const ccStart = addMonthsYMD(today, -3, 25);
-  await db.runAsync(
-    `INSERT INTO installment_plans (
-      id, title, merchant_or_lender, source_type, credit_card_id, microfinance_provider_id, linked_investment_id,
-      currency_code, purchase_price, down_payment, total_principal, admin_fees, total_interest, cashback_discount,
-      tenure_months, start_date, day_of_month_due, default_payment_source_type, default_payment_source_id, status,
-      created_at, updated_at, sync_status
-    ) VALUES (?, 'MacBook Pro M3 (0% Plan)', 'Tradeline Stores', 'credit_card', ?, NULL, NULL,
-      'EGP', 72000, 0, 72000, 1440, 0, 0, 12, ?, 15, 'debit', ?, 'active', ?, ?, 'pending');`,
-    [ccPlanId, cibCardId, ccStart, cibDebitId, ts, ts]
-  );
-
-  for (let i = 1; i <= 12; i++) {
-    const sliceDue = addMonthsYMD(ccStart, i, 15);
-    const fee = i === 1 ? 1440 : 0;
-    const isPaid = i <= 2;
-    const isBilled = i === 3;
-    const status = isPaid ? 'paid' : isBilled ? 'billed_to_statement' : 'upcoming';
-    await db.runAsync(
-      `INSERT INTO installment_schedules (
-        id, plan_id, installment_number, due_date, principal_amount, interest_amount, fee_amount, total_amount,
-        status, paid_at, created_at, updated_at, sync_status
-      ) VALUES (?, ?, ?, ?, 6000, 0, ?, ?, ?, ?, ?, ?, 'pending');`,
-      [generateUUID(), ccPlanId, i, sliceDue, fee, 6000 + fee, status, isPaid ? ts : null, ts, ts]
-    );
-  }
-
-  // Sample Installment Plan 2: Microfinance (ValU Home Appliances - 12m with down payment & interest)
-  const valuPlanId = generateUUID();
-  const valuStart = addMonthsYMD(today, -2, 10);
-  await db.runAsync(
-    `INSERT INTO installment_plans (
-      id, title, merchant_or_lender, source_type, credit_card_id, microfinance_provider_id, linked_investment_id,
-      currency_code, purchase_price, down_payment, total_principal, admin_fees, total_interest, cashback_discount,
-      tenure_months, start_date, day_of_month_due, default_payment_source_type, default_payment_source_id, status,
-      created_at, updated_at, sync_status
-    ) VALUES (?, 'LG Smart Inverter AC & Fridge', 'B.TECH via ValU', 'microfinance', NULL, ?, NULL,
-      'EGP', 54000, 6000, 48000, 960, 7200, 1500, 12, ?, 10, 'debit', ?, 'active', ?, ?, 'pending');`,
-    [valuPlanId, valuId, valuStart, cibDebitId, ts, ts]
-  );
-
-  for (let i = 1; i <= 12; i++) {
-    const sliceDue = addMonthsYMD(valuStart, i, 10);
-    const isPaid = i <= 2;
-    await db.runAsync(
-      `INSERT INTO installment_schedules (
-        id, plan_id, installment_number, due_date, principal_amount, interest_amount, fee_amount, total_amount,
-        status, paid_at, created_at, updated_at, sync_status
-      ) VALUES (?, ?, ?, ?, 4000, 600, 0, 4600, ?, ?, ?, ?, 'pending');`,
-      [generateUUID(), valuPlanId, i, sliceDue, isPaid ? 'paid' : 'upcoming', isPaid ? ts : null, ts, ts]
-    );
-  }
-
-  // Sample Installment Plan 3: Standalone (Car Loan / Property Installment)
-  const carLoanId = generateUUID();
-  const carStart = addMonthsYMD(today, -4, 5);
-  await db.runAsync(
-    `INSERT INTO installment_plans (
-      id, title, merchant_or_lender, source_type, credit_card_id, microfinance_provider_id, linked_investment_id,
-      currency_code, purchase_price, down_payment, total_principal, admin_fees, total_interest, cashback_discount,
-      tenure_months, start_date, day_of_month_due, default_payment_source_type, default_payment_source_id, status,
-      created_at, updated_at, sync_status
-    ) VALUES (?, 'Auto Loan Installment', 'CIB Auto Finance', 'standalone', NULL, NULL, NULL,
-      'EGP', 650000, 290000, 360000, 3600, 72000, 0, 24, ?, 5, 'debit', ?, 'active', ?, ?, 'pending');`,
-    [carLoanId, carStart, cibDebitId, ts, ts]
-  );
-
-  for (let i = 1; i <= 24; i++) {
-    const sliceDue = addMonthsYMD(carStart, i, 5);
-    const isPaid = i <= 4;
-    await db.runAsync(
-      `INSERT INTO installment_schedules (
-        id, plan_id, installment_number, due_date, principal_amount, interest_amount, fee_amount, total_amount,
-        status, paid_at, created_at, updated_at, sync_status
-      ) VALUES (?, ?, ?, ?, 15000, 3000, 0, 18000, ?, ?, ?, ?, 'pending');`,
-      [generateUUID(), carLoanId, i, sliceDue, isPaid ? 'paid' : 'upcoming', isPaid ? ts : null, ts, ts]
-    );
-  }
-
-  // Sample Investments
-  await db.runAsync(
-    `INSERT INTO investments (id, name, asset_type, currency_code, principal_cost, current_valuation, metadata_json, created_at, updated_at, sync_status)
-     VALUES
-      (?, 'NBE 27% Annual Platinum CD', 'cd_tbill', 'EGP', 300000, 300000, ?, ?, ?, 'pending'),
-      (?, 'BTC 24K Gold Ingot (50g)', 'gold', 'EGP', 165000, 214000, ?, ?, ?, 'pending'),
-      (?, 'EGX30 & AZ-Gold Mutual Fund', 'stock_fund', 'EGP', 85000, 104500, ?, ?, ?, 'pending'),
-      (?, 'New Cairo Commercial Studio', 'real_estate', 'EGP', 1450000, 1850000, ?, ?, ?, 'pending');`,
-    [
-      generateUUID(),
-      JSON.stringify({
-        bank_name: 'National Bank of Egypt',
-        interest_rate_annual: 27,
-        payout_frequency: 'monthly',
-        start_date: '2026-02-05',
-        maturity_date: '2027-02-05',
-        linked_debit_account_id: nbeSavingsId,
-        expected_monthly_yield: 6750,
-      }),
-      ts,
-      ts,
-      generateUUID(),
-      JSON.stringify({
-        karat: '24K',
-        weight_grams: 50,
-        buy_price_per_gram: 3300,
-        current_price_per_gram: 4280,
-      }),
-      ts,
-      ts,
-      generateUUID(),
-      JSON.stringify({
-        ticker: 'AZ-GOLD / CI30',
-        units: 500,
-        average_buy_price: 170,
-        current_unit_price: 209,
-        dividends_received: 3200,
-      }),
-      ts,
-      ts,
-      generateUUID(),
-      JSON.stringify({
-        location_or_project: '5th Settlement, New Cairo',
-        linked_installment_plan_id: null,
-      }),
-      ts,
-      ts,
-    ]
-  );
-
-  // Sample Current Month Transactions
-  await db.runAsync(
-    `INSERT INTO transactions (
-      id, title, type, amount, currency_code, exchange_rate, category, date, notes,
-      from_account_type, from_account_id, to_account_type, to_account_id, created_at, updated_at, sync_status
-    ) VALUES
-      (?, 'Monthly Net Salary', 'income', 55000, 'EGP', 1, 'Salary', ?, 'Payroll deposit', NULL, NULL, 'debit', ?, ?, ?, 'pending'),
-      (?, 'Gourmet & Groceries', 'expense', 3400, 'EGP', 1, 'Groceries', ?, 'Weekly supermarket', 'credit_card', ?, NULL, NULL, ?, ?, 'pending'),
-      (?, 'Fuel & Maintenance', 'expense', 1250, 'EGP', 1, 'Transport', ?, '95 Octane', 'credit_card', ?, NULL, NULL, ?, ?, 'pending'),
-      (?, 'Home Internet & Utilities', 'expense', 1850, 'EGP', 1, 'Bills & Utilities', ?, 'Electricity & Fiber', 'debit', ?, NULL, NULL, ?, ?, 'pending');`,
-    [
-      generateUUID(),
-      today,
-      cibDebitId,
-      ts,
-      ts,
-      generateUUID(),
-      today,
-      cibCardId,
-      ts,
-      ts,
-      generateUUID(),
-      today,
-      hsbcCardId,
-      ts,
-      ts,
-      generateUUID(),
-      today,
-      cibDebitId,
-      ts,
-      ts,
-    ]
   );
 }

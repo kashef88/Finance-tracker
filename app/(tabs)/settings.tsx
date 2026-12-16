@@ -9,6 +9,7 @@ import {
   resetToFreeTier,
   saveEntitlementState,
 } from '@/src/services/entitlementService';
+import { clearAllVaultData } from '@/src/db/database';
 import { updateAppSetting, updateCurrencyRate } from '@/src/services/financeService';
 import {
   authenticateWithBiometrics,
@@ -96,7 +97,6 @@ export default function SettingsScreen() {
   // New space
   const [showCreateVaultModal, setShowCreateVaultModal] = useState(false);
   const [newVaultName, setNewVaultName] = useState('');
-  const [seedNewVaultSample, setSeedNewVaultSample] = useState(false);
   const [vaultError, setVaultError] = useState<string | null>(null);
   const [creatingVault, setCreatingVault] = useState(false);
 
@@ -130,10 +130,8 @@ export default function SettingsScreen() {
       await createVault({
         name: newVaultName,
         color: noteArt.tint,
-        seedWithSampleData: seedNewVaultSample,
       });
       setNewVaultName('');
-      setSeedNewVaultSample(false);
       closeCreateVault();
     } catch (e: any) {
       setVaultError(e?.message || 'Could not create the space. Please try again.');
@@ -264,6 +262,23 @@ export default function SettingsScreen() {
     }
   };
 
+  const handleClearAllData = async () => {
+    const ok = await confirmAction(
+      `Clear all data in ${friendlyActiveSpaceName}?`,
+      'All accounts, cards, plans, investments, incomes, and transactions in this space will be permanently deleted. This cannot be undone.',
+      'Clear all',
+      true
+    );
+    if (!ok) return;
+    try {
+      await clearAllVaultData();
+      await refreshAll();
+      notify('Data cleared', `${friendlyActiveSpaceName} is now empty.`);
+    } catch (e: any) {
+      notify('Could not clear data', e?.message || 'Please try again.');
+    }
+  };
+
   const handleToggleLaunchFreeMode = async (freeMode: boolean) => {
     if (!freeMode) {
       await resetToFreeTier(false);
@@ -384,6 +399,12 @@ export default function SettingsScreen() {
             title="Restore from a backup"
             subtitle={`Replaces the data in ${friendlyActiveSpaceName}`}
             onPress={openRestore}
+          />
+          <Row
+            leading={<KindTile kind="due" icon="trash-outline" size={36} />}
+            title="Clear all data"
+            subtitle={`Remove all entries in ${friendlyActiveSpaceName} and start fresh`}
+            onPress={handleClearAllData}
           />
         </Card>
       </Section>
@@ -509,10 +530,6 @@ export default function SettingsScreen() {
           autoFocus
         />
         {vaultError ? <Text style={s.error}>{vaultError}</Text> : null}
-        <View style={s.inlineToggle}>
-          <Text style={s.inlineToggleText}>Add sample accounts to explore</Text>
-          <AppSwitch value={seedNewVaultSample} onChange={setSeedNewVaultSample} label="Add sample accounts" />
-        </View>
         <View style={s.sheetActions}>
           <Button variant="plain" label="Cancel" onPress={closeCreateVault} />
           <Button label="Create space" loading={creatingVault} onPress={handleConfirmCreateVault} />

@@ -58,7 +58,6 @@ interface FinanceContextValue {
   createVault: (input: {
     name: string;
     color?: string;
-    seedWithSampleData?: boolean;
   }) => Promise<void>;
   // Entitlement & Paid Feature Privilege Engine
   entitlements: EntitlementState;
@@ -251,7 +250,6 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     async (input: {
       name: string;
       color?: string;
-      seedWithSampleData?: boolean;
     }) => {
       await createNewVaultProfile(input);
       await refreshAll();
