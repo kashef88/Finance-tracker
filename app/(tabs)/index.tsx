@@ -1,24 +1,23 @@
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useFinance } from '@/src/context/FinanceContext';
 import {
   collectInvestmentYield,
-  deleteTransaction,
   payCreditCardStatement,
   payInstallmentSlice,
   recordTransaction,
-  updateTransaction,
+  setBaseCurrency,
 } from '@/src/services/financeService';
-import { Transaction, UpcomingObligationItem } from '@/src/types/finance';
-import { formatCurrency, formatDateShort } from '@/src/utils/format';
+import { PaymentSourceType, Transaction, UpcomingObligationItem } from '@/src/types/finance';
+import { formatCurrency, formatDateShort, todayYMD } from '@/src/utils/format';
 import {
   Button,
   Card,
   DepartureBoard,
   DepartureRow,
+  ChoiceChips,
   EmptyState,
-  Field,
   KindTile,
   NoteBadge,
   NoteHero,
@@ -31,8 +30,10 @@ import {
   StackBar,
   Stat,
 } from '@/src/ui/kit';
-import { Palette, radius, space, tabular, type, usePalette, useThemedStyles } from '@/src/ui/theme';
-import { confirmAction, notify } from '@/src/ui/dialog';
+import { Palette, space, tabular, type, usePalette, useThemedStyles } from '@/src/ui/theme';
+import { notify } from '@/src/ui/dialog';
+import { Sheet } from '@/src/ui/controls';
+import { TransactionEditSheet } from '@/src/components/TransactionEditSheet';
 
 function countdownPill(days: number, isInflow: boolean): { label: string; tone: 'urgent' | 'soon' | 'normal' | 'income' } {
   if (isInflow) {
@@ -50,73 +51,25 @@ export default function HomeScreen() {
   const c = usePalette();
   const s = useThemedStyles(styles);
   const router = useRouter();
-  const { metrics, debitAccounts, creditCards, installmentPlans, upcomingObligations, cashflowProjection, recentTransactions, refreshAll } =
-    useFinance();
+  const {
+    metrics,
+    debitAccounts,
+    creditCards,
+    installmentPlans,
+    recurringIncomes,
+    currencies,
+    upcomingObligations,
+    cashflowProjection,
+    recentTransactions,
+    refreshAll,
+  } = useFinance();
   const [horizon, setHorizon] = useState<6 | 12>(6);
   const [showAllDue, setShowAllDue] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
-  const [txTitle, setTxTitle] = useState('');
-  const [txAmount, setTxAmount] = useState('');
-  const [txCategory, setTxCategory] = useState('');
-  const [txDate, setTxDate] = useState('');
-  const [txNotes, setTxNotes] = useState('');
-  const [txSaving, setTxSaving] = useState(false);
-
-  const openEditTx = (tx: Transaction) => {
-    setEditingTx(tx);
-    setTxTitle(tx.title);
-    setTxAmount(String(tx.amount));
-    setTxCategory(tx.category);
-    setTxDate(tx.date);
-    setTxNotes(tx.notes || '');
-  };
-
-  const handleSaveTx = async () => {
-    if (!editingTx) return;
-    const amt = Number(txAmount);
-    if (!txTitle.trim() || !(amt > 0)) {
-      notify('Missing details', 'Enter a title and an amount above zero.');
-      return;
-    }
-    setTxSaving(true);
-    try {
-      await updateTransaction(editingTx.id, {
-        title: txTitle,
-        amount: amt,
-        category: txCategory,
-        date: txDate,
-        notes: txNotes,
-      });
-      setEditingTx(null);
-      await refreshAll();
-    } catch (e: any) {
-      notify('Could not save that', e?.message || 'Please try again.');
-    } finally {
-      setTxSaving(false);
-    }
-  };
-
-  const handleDeleteTx = async () => {
-    if (!editingTx) return;
-    const ok = await confirmAction(
-      `Delete ${editingTx.title}?`,
-      'This removes the entry and reverses its balance change.',
-      'Delete',
-      true
-    );
-    if (!ok) return;
-    setTxSaving(true);
-    try {
-      await deleteTransaction(editingTx.id);
-      setEditingTx(null);
-      await refreshAll();
-    } catch (e: any) {
-      notify('Could not delete that', e?.message || 'Please try again.');
-    } finally {
-      setTxSaving(false);
-    }
-  };
+  const [paying, setPaying] = useState<UpcomingObligationItem | null>(null);
+  const [payFrom, setPayFrom] = useState('');
+  const [changingCurrency, setChangingCurrency] = useState(false);
 
   if (!metrics) return null;
   const base = metrics.base_currency;
@@ -128,49 +81,87 @@ export default function HomeScreen() {
       ? { label: 'Busy month', icon: 'alert-circle' as const }
       : { label: 'Heavy bill month', icon: 'warning' as const };
 
-  const settle = async (item: UpcomingObligationItem) => {
-    const account = debitAccounts[0];
-    if (!account) {
-      notify('Add a bank or cash account first', 'Payments come out of your bank or cash account.');
+  const planForSlice = (item: UpcomingObligationItem) =>
+    item.schedule_id ? installmentPlans.find((p) => p.schedules.some((sc) => sc.id === item.schedule_id)) : undefined;
+
+  /** Accounts the person can settle this item with, as "type:id" values. */
+  const payOptions = (item: UpcomingObligationItem) => {
+    const opts = debitAccounts.map((a) => ({
+      value: `debit:${a.id}`,
+      label: a.name,
+      sub: formatCurrency(a.current_balance, a.currency_code, true),
+    }));
+    const plan = planForSlice(item);
+    if (plan?.default_payment_source_type === 'credit_card' && plan.default_payment_source_id) {
+      const card = creditCards.find((cc) => cc.id === plan.default_payment_source_id);
+      if (card) {
+        opts.push({
+          value: `credit_card:${card.id}`,
+          label: card.name,
+          sub: `Card · ${formatCurrency(card.available_limit, card.currency_code, true)} left`,
+        });
+      }
+    }
+    return opts;
+  };
+
+  const openSettle = (item: UpcomingObligationItem) => {
+    const opts = payOptions(item);
+    if (!opts.length) {
+      notify(
+        'Add a bank or cash account first',
+        item.is_inflow ? 'Payouts go into your bank or cash account.' : 'Payments come out of your bank or cash account.'
+      );
       return;
     }
-    const amount = formatCurrency(item.amount, item.currency_code);
-    const ok = await confirmAction(
-      item.is_inflow ? 'Record this payout?' : 'Mark as paid?',
-      item.is_inflow
-        ? `${amount} from ${item.title} goes into ${account.name}.`
-        : `${amount} for ${item.title} comes out of ${account.name}.`,
-      item.is_inflow ? 'Mark received' : 'Mark paid'
-    );
-    if (!ok) return;
+    const plan = planForSlice(item);
+    const preferred =
+      plan?.default_payment_source_id
+        ? `${plan.default_payment_source_type}:${plan.default_payment_source_id}`
+        : item.target_debit_account_id
+        ? `debit:${item.target_debit_account_id}`
+        : '';
+    setPayFrom(opts.some((o) => o.value === preferred) ? preferred : opts[0].value);
+    setPaying(item);
+  };
+
+  const confirmSettle = async () => {
+    const item = paying;
+    if (!item || !payFrom) return;
+    const [sourceType, ...rest] = payFrom.split(':');
+    const sourceId = rest.join(':');
+    setPaying(null);
     setBusyId(item.id);
     try {
       if (item.kind === 'cc_statement' && item.credit_card_id) {
         await payCreditCardStatement({
           credit_card_id: item.credit_card_id,
-          from_debit_account_id: account.id,
+          from_debit_account_id: sourceId,
           amount: item.amount,
         });
       } else if (item.schedule_id) {
-        await payInstallmentSlice({ schedule_id: item.schedule_id });
+        await payInstallmentSlice({
+          schedule_id: item.schedule_id,
+          payment_source_type: sourceType as PaymentSourceType,
+          payment_source_id: sourceId,
+        });
       } else if (item.kind === 'cd_yield' && item.investment_id) {
         await collectInvestmentYield({
           investment_id: item.investment_id,
           amount: item.amount,
-          target_debit_account_id: account.id,
+          target_debit_account_id: sourceId,
         });
       } else if (item.kind === 'recurring_income') {
-        const dest =
-          debitAccounts.find((a) => a.id === item.target_debit_account_id) ?? account;
         await recordTransaction({
           title: item.title,
           type: 'income',
           amount: item.amount,
           currency_code: item.currency_code,
           category: 'Salary',
-          date: item.due_date,
+          // Received early? Date it today, not on the future payday.
+          date: item.due_date < todayYMD() ? item.due_date : todayYMD(),
           to_account_type: 'debit',
-          to_account_id: dest.id,
+          to_account_id: sourceId,
         });
       }
       await refreshAll();
@@ -181,10 +172,31 @@ export default function HomeScreen() {
     }
   };
 
+  const chooseCurrency = async (code: string) => {
+    if (code === base || changingCurrency) return;
+    setChangingCurrency(true);
+    try {
+      await setBaseCurrency(code);
+      await refreshAll();
+    } catch (e: any) {
+      notify('Could not change the currency', e?.message || 'Please try again.');
+    } finally {
+      setChangingCurrency(false);
+    }
+  };
+
   const due = showAllDue ? upcomingObligations : upcomingObligations.slice(0, 3);
   const months = cashflowProjection.slice(0, horizon);
   const maxMonth = Math.max(1, ...months.map((m) => m.total_installments_base));
   const plansTotal = metrics.total_microfinance_debt_base + metrics.total_standalone_debt_base;
+
+  const hasAccount = debitAccounts.length > 0;
+  const hasIncome = recurringIncomes.length > 0;
+  const hasDebts = creditCards.length > 0 || installmentPlans.length > 0;
+  const stepsDone = [hasAccount, hasIncome, creditCards.length > 0, installmentPlans.length > 0].filter(Boolean).length;
+  const needsSetup = !hasAccount || !hasIncome || !hasDebts;
+  // Currency can only be picked before any money is entered.
+  const isFreshSpace = !hasAccount && !hasDebts && recentTransactions.length === 0 && currencies.length > 1;
 
   return (
     <Screen onRefresh={refreshAll}>
@@ -199,27 +211,46 @@ export default function HomeScreen() {
         <NoteStat label="Spent so far" value={formatCurrency(metrics.monthly_daily_expenses_base, base, true)} />
       </NoteHero>
 
-      {debitAccounts.length === 0 || (creditCards.length === 0 && installmentPlans.length === 0) ? (
-        <Section title="Get started" detail="Three quick steps and your month is clear">
+      {needsSetup ? (
+        <Section title="Get started" detail={`${stepsDone} of 4 done · a few steps and your month is clear`}>
           <Card padded={false}>
+            {isFreshSpace ? (
+              <View style={s.currencyStep}>
+                <Text style={s.currencyTitle}>Your main currency</Text>
+                <Text style={s.currencySub}>Totals and “Left to spend” are shown in this currency.</Text>
+                <ChoiceChips
+                  value={base}
+                  onChange={chooseCurrency}
+                  options={[...currencies]
+                    .sort((a, b) => a.code.localeCompare(b.code))
+                    .map((cur) => ({ value: cur.code, label: cur.code, sub: cur.name }))}
+                />
+              </View>
+            ) : null}
             <Row
-              first
-              leading={<KindTile kind={debitAccounts.length ? 'income' : 'neutral'} icon={debitAccounts.length ? 'checkmark' : 'wallet-outline'} />}
+              first={!isFreshSpace}
+              leading={<KindTile kind={hasAccount ? 'income' : 'neutral'} icon={hasAccount ? 'checkmark' : 'wallet-outline'} />}
               title="Add your bank or cash account"
               subtitle="Where your salary arrives"
-              onPress={() => router.push('/accounts')}
+              onPress={() => router.push({ pathname: '/accounts', params: { add: 'debit' } })}
+            />
+            <Row
+              leading={<KindTile kind={hasIncome ? 'income' : 'neutral'} icon={hasIncome ? 'checkmark' : 'cash-outline'} />}
+              title="Add your salary"
+              subtitle="So we know what’s left to spend each month"
+              onPress={() => router.push({ pathname: '/accounts', params: { add: 'income' } })}
             />
             <Row
               leading={<KindTile kind={creditCards.length ? 'income' : 'card'} icon={creditCards.length ? 'checkmark' : 'card-outline'} />}
               title="Add a credit card"
               subtitle="See bills before they are due"
-              onPress={() => router.push('/accounts')}
+              onPress={() => router.push({ pathname: '/accounts', params: { add: 'card' } })}
             />
             <Row
               leading={<KindTile kind={installmentPlans.length ? 'income' : 'payLater'} icon={installmentPlans.length ? 'checkmark' : 'calendar-outline'} />}
               title="Add a monthly plan"
               subtitle="ValU, Sympl, a loan or a card plan"
-              onPress={() => router.push('/installments')}
+              onPress={() => router.push({ pathname: '/installments', params: { add: 'plan' } })}
             />
           </Card>
         </Section>
@@ -269,7 +300,7 @@ export default function HomeScreen() {
                   amountColor={item.is_inflow ? '#34D399' : undefined}
                   actionLabel={item.is_inflow ? 'Received' : 'Mark paid'}
                   actionLoading={busyId === item.id}
-                  onAction={() => settle(item)}
+                  onAction={() => openSettle(item)}
                 />
               );
             })
@@ -363,7 +394,14 @@ export default function HomeScreen() {
         </View>
       </Split>
 
-      <Section title="Recent activity">
+      <Section
+        title="Recent activity"
+        action={
+          recentTransactions.length ? (
+            <Button variant="plain" size="sm" label="See all" onPress={() => router.push('/history')} />
+          ) : undefined
+        }
+      >
         <Card padded={false}>
           {recentTransactions.length === 0 ? (
             <EmptyState
@@ -390,7 +428,7 @@ export default function HomeScreen() {
                   subtitle={`${tx.category} · ${formatDateShort(tx.date)}`}
                   trailing={`${inflow ? '+' : '−'}${formatCurrency(tx.amount, tx.currency_code)}`}
                   trailingColor={inflow ? c.income : undefined}
-                  onPress={() => openEditTx(tx)}
+                  onPress={() => setEditingTx(tx)}
                   accessibilityLabel={`Edit ${tx.title}`}
                 />
               );
@@ -399,41 +437,34 @@ export default function HomeScreen() {
         </Card>
       </Section>
 
-      <Modal visible={!!editingTx} transparent animationType="fade" onRequestClose={() => setEditingTx(null)}>
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={s.backdrop}>
-          <Pressable style={s.backdropTap} onPress={() => setEditingTx(null)} accessibilityLabel="Close" />
-          <ScrollView contentContainerStyle={s.sheetScroll} keyboardShouldPersistTaps="handled" style={{ width: '100%', flexGrow: 0 }}>
-            <View style={s.sheet}>
-              <Text style={s.sheetTitle} accessibilityRole="header">
-                Edit entry
-              </Text>
-              <Field label="Title" value={txTitle} onChangeText={setTxTitle} />
-              <Field
-                label={`Amount (${editingTx?.currency_code ?? base})`}
-                keyboardType="decimal-pad"
-                value={txAmount}
-                onChangeText={setTxAmount}
-                inputStyle={tabular}
-              />
-              <Field label="Category" value={txCategory} onChangeText={setTxCategory} />
-              <Field label="Date (YYYY-MM-DD)" value={txDate} onChangeText={setTxDate} inputStyle={tabular} />
-              <Field label="Notes" value={txNotes} onChangeText={setTxNotes} />
-              <View style={s.sheetActions}>
-                <Button
-                  variant="danger"
-                  icon="trash-outline"
-                  label="Delete"
-                  onPress={handleDeleteTx}
-                  loading={txSaving}
-                  style={{ marginRight: 'auto' }}
-                />
-                <Button variant="plain" label="Cancel" onPress={() => setEditingTx(null)} />
-                <Button label="Save changes" onPress={handleSaveTx} loading={txSaving} />
-              </View>
+      <TransactionEditSheet tx={editingTx} onClose={() => setEditingTx(null)} />
+
+      <Sheet
+        visible={!!paying}
+        title={paying ? (paying.is_inflow ? `Record ${paying.title}` : `Pay ${paying.title}`) : ''}
+        onClose={() => setPaying(null)}
+      >
+        {paying ? (
+          <>
+            <Text style={s.payAmount}>
+              {paying.is_inflow ? '+' : ''}
+              {formatCurrency(paying.amount, paying.currency_code)}
+            </Text>
+            <View style={{ gap: 6 }}>
+              <Text style={s.payLabel}>{paying.is_inflow ? 'Paid into' : 'Pay from'}</Text>
+              <ChoiceChips value={payFrom} onChange={setPayFrom} options={payOptions(paying)} />
             </View>
-          </ScrollView>
-        </KeyboardAvoidingView>
-      </Modal>
+            <View style={s.sheetActions}>
+              <Button variant="plain" label="Cancel" onPress={() => setPaying(null)} />
+              <Button
+                icon="checkmark"
+                label={paying.is_inflow ? 'Mark received' : 'Mark paid'}
+                onPress={confirmSettle}
+              />
+            </View>
+          </>
+        ) : null}
+      </Sheet>
     </Screen>
   );
 }
@@ -467,30 +498,6 @@ const styles = (c: Palette) => ({
   netValue: { ...type.title1, ...tabular, color: c.ink, marginTop: 2 },
   statRow: { flexDirection: 'row' as const, gap: space.md },
   statNote: { ...type.caption, ...tabular, color: c.ink3, marginTop: 4 },
-  backdrop: {
-    flex: 1,
-    backgroundColor: c.overlay,
-    justifyContent: 'center' as const,
-    alignItems: 'center' as const,
-  },
-  backdropTap: { position: 'absolute' as const, top: 0, left: 0, right: 0, bottom: 0 },
-  sheetScroll: {
-    flexGrow: 1,
-    justifyContent: 'center' as const,
-    alignItems: 'center' as const,
-    padding: space.md,
-  },
-  sheet: {
-    width: '100%' as const,
-    maxWidth: 480,
-    backgroundColor: c.bg,
-    borderRadius: radius.xl,
-    padding: space.lg,
-    gap: space.md,
-    borderWidth: 1,
-    borderColor: c.separator,
-  },
-  sheetTitle: { ...type.title2, color: c.ink },
   sheetActions: {
     flexDirection: 'row' as const,
     justifyContent: 'flex-end' as const,
@@ -498,4 +505,9 @@ const styles = (c: Palette) => ({
     gap: space.xs,
     marginTop: space.xs,
   },
+  payAmount: { ...type.title1, ...tabular, color: c.ink },
+  payLabel: { ...type.footnote, fontWeight: '600' as const, color: c.ink2 },
+  currencyStep: { padding: space.md, gap: space.xs },
+  currencyTitle: { ...type.bodyStrong, color: c.ink },
+  currencySub: { ...type.footnote, color: c.ink3, marginBottom: 4 },
 });

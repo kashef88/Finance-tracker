@@ -118,6 +118,38 @@ export async function getRateMap(): Promise<Record<string, number>> {
   return map;
 }
 
+/**
+ * Makes another known currency the main one. Every stored rate is re-expressed
+ * against the new main currency (and gold prices with it), so amounts saved in
+ * any currency keep the same real value.
+ */
+export async function setBaseCurrency(code: string): Promise<void> {
+  const db = await getDatabase();
+  const ts = nowISO();
+  const currencies = await getCurrencies();
+  const target = currencies.find((c) => c.code === code);
+  if (!target) throw new Error(`Unknown currency ${code}`);
+  if (target.is_base) return;
+
+  // How much one unit of the new main currency is worth in the old one.
+  const pivot = target.exchange_rate_to_base;
+  if (!(pivot > 0)) throw new Error(`Set a rate for ${code} first.`);
+
+  for (const cur of currencies) {
+    const oldRate = cur.is_base ? 1 : cur.exchange_rate_to_base;
+    const nextRate = cur.code === code ? 1 : oldRate / pivot;
+    await db.runAsync(
+      'UPDATE currencies SET exchange_rate_to_base = ?, is_base = ?, updated_at = ? WHERE code = ?;',
+      [nextRate, cur.code === code ? 1 : 0, ts, cur.code]
+    );
+  }
+
+  const settings = await getAppSettings();
+  await updateAppSetting('gold_24k_price_base', String(settings.gold_24k_price_base / pivot));
+  await updateAppSetting('gold_21k_price_base', String(settings.gold_21k_price_base / pivot));
+  await updateAppSetting('base_currency', code);
+}
+
 export async function getDebitAccounts(): Promise<DebitAccount[]> {
   const db = await getDatabase();
   return db.getAllAsync<DebitAccount>(
@@ -1181,6 +1213,14 @@ export async function getRecentTransactions(limit = 50): Promise<Transaction[]> 
   return db.getAllAsync<Transaction>(
     'SELECT * FROM transactions WHERE deleted_at IS NULL ORDER BY date DESC, created_at DESC LIMIT ?;',
     [limit]
+  );
+}
+
+/** Every entry in the active space, newest first, for the history screen. */
+export async function getAllTransactions(): Promise<Transaction[]> {
+  const db = await getDatabase();
+  return db.getAllAsync<Transaction>(
+    'SELECT * FROM transactions WHERE deleted_at IS NULL ORDER BY date DESC, created_at DESC;'
   );
 }
 

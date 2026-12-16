@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useFinance } from '@/src/context/FinanceContext';
 import {
   closeCreditCardStatementCycle,
@@ -487,6 +487,30 @@ export default function AccountsAndCardsScreen() {
       setBusyId(null);
     }
   };
+
+  // Deep link from Home's "Get started" steps: /accounts?add=debit|card|wallet|income
+  const { add } = useLocalSearchParams<{ add?: string }>();
+  const [handledAdd, setHandledAdd] = useState<string | undefined>();
+  if (add !== handledAdd) {
+    setHandledAdd(add);
+    if (add === 'debit') {
+      setActiveTab('debit');
+      openAddDebit();
+    } else if (add === 'wallet') {
+      setActiveTab('wallets');
+      openAddWallet();
+    } else if (add === 'card') {
+      setActiveTab('cards');
+      openAddCard();
+    } else if (add === 'income') {
+      setActiveTab('income');
+      openAddIncome();
+    }
+  }
+  // Clear the link so the same step can be opened again later.
+  useEffect(() => {
+    if (add) router.setParams({ add: undefined });
+  }, [add, router]);
 
   /* ----------------------------- hero ------------------------------ */
 

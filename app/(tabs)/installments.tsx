@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -105,6 +106,18 @@ export default function InstallmentsAndMicrofinanceScreen() {
   // Keep only the id so the open sheet always shows fresh data after a refresh.
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
   const [showAddPlan, setShowAddPlan] = useState(false);
+
+  // Deep link from Home's "Get started" steps: /installments?add=plan|provider
+  const { add } = useLocalSearchParams<{ add?: string }>();
+  const [handledAdd, setHandledAdd] = useState<string | undefined>();
+  if (add !== handledAdd) {
+    setHandledAdd(add);
+    if (add === 'plan') setShowAddPlan(true);
+  }
+  // Clear the link so the same step can be opened again later.
+  useEffect(() => {
+    if (add) router.setParams({ add: undefined });
+  }, [add]);
   const [editingPlan, setEditingPlan] = useState<InstallmentPlanWithSchedules | null>(null);
   const [showAddProvider, setShowAddProvider] = useState(false);
   const [editingProvider, setEditingProvider] = useState<MicrofinanceProviderComputed | null>(null);

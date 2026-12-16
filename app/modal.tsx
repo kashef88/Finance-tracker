@@ -7,23 +7,12 @@ import { parseBankSms } from '@/src/services/bankSmsParser';
 import { createInstallmentPlan, recordTransaction, updateAppSetting } from '@/src/services/financeService';
 import { AccountType, InstallmentSourceType, PaymentSourceType } from '@/src/types/finance';
 import { evaluateAmountExpression, hasMathOperator } from '@/src/utils/calc';
+import { categoriesFor } from '@/src/utils/categories';
 import { formatCurrency, todayYMD } from '@/src/utils/format';
 import { Button, ChoiceChips, Field, Segmented } from '@/src/ui/kit';
+import { DateStepper } from '@/src/ui/controls';
 import { Palette, radius, space, tabular, type, usePalette, useThemedStyles } from '@/src/ui/theme';
 import { useLayout } from '@/src/ui/layout';
-
-const EXPENSE_CATEGORIES = [
-  'Groceries',
-  'Food & Dining',
-  'Bills & Utilities',
-  'Transport & Fuel',
-  'Subscriptions',
-  'Shopping',
-  'Health',
-  'Other',
-];
-
-const INCOME_CATEGORIES = ['Salary', 'Bonus', 'Freelance', 'Investment Return', 'Other'];
 
 type Mode = 'expense' | 'income' | 'transfer' | 'installment';
 type Errors = { amount?: string; title?: string; accounts?: string; save?: string };
@@ -79,7 +68,7 @@ export default function QuickEntryModal() {
       : 'Groceries'
   );
   const [notes, setNotes] = useState(initialParsed?.amount ? initialParsed.raw.slice(0, 140) : '');
-  const [txDate, setTxDate] = useState(initialParsed?.amount ? initialParsed.date : '');
+  const [txDate, setTxDate] = useState(initialParsed?.amount && initialParsed.date ? initialParsed.date : todayYMD());
   const [showSmsBox, setShowSmsBox] = useState(false);
   const [smsText, setSmsText] = useState(incomingSms);
   const [smsStatus, setSmsStatus] = useState<string | null>(() => {
@@ -105,12 +94,8 @@ export default function QuickEntryModal() {
   const [showAddCategory, setShowAddCategory] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
 
-  const expenseCategories = Array.from(
-    new Set([...EXPENSE_CATEGORIES, ...settings.custom_expense_categories])
-  );
-  const incomeCategories = Array.from(
-    new Set([...INCOME_CATEGORIES, ...settings.custom_income_categories])
-  );
+  const expenseCategories = categoriesFor('expense', settings);
+  const incomeCategories = categoriesFor('income', settings);
 
   const handleAddCategory = async () => {
     const clean = newCategoryName.trim();
@@ -282,7 +267,7 @@ export default function QuickEntryModal() {
     setAmount(parsed.amount.toFixed(2));
     setTitle(parsed.title);
     setCategory(parsed.category);
-    setTxDate(parsed.date);
+    setTxDate(parsed.date || todayYMD());
     setNotes(parsed.raw.slice(0, 140));
     setErrors({});
 
@@ -901,6 +886,8 @@ export default function QuickEntryModal() {
           {(mode === 'income' || mode === 'transfer') && debitOptions.length === 0 ? (
             <Text style={s.hint}>Add a bank or cash account first.</Text>
           ) : null}
+
+          {mode !== 'installment' ? <DateStepper value={txDate} onChange={setTxDate} /> : null}
 
           {mode !== 'installment' ? (
             <Field label="Note (optional)" value={notes} onChangeText={setNotes} placeholder="Add a note" />

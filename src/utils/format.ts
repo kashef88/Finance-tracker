@@ -89,3 +89,38 @@ export function formatMonthShort(monthKey: string): string {
   const mLabel = months[(m - 1 + 12) % 12] || 'Jan';
   return `${mLabel} '${String(y).slice(-2)}`;
 }
+
+/** Moves a "YYYY-MM-DD" date by whole days (negative goes back). */
+export function shiftDaysYMD(ymd: string, days: number): string {
+  const [y, m, d] = ymd.slice(0, 10).split('-').map(Number);
+  const date = new Date(y, (m || 1) - 1, (d || 1) + days);
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${mm}-${dd}`;
+}
+
+/** Plain-language day label: "Today", "Yesterday", or "Dec 5". */
+export function formatDayLabel(ymd: string): string {
+  const today = todayYMD();
+  if (ymd === today) return 'Today';
+  if (ymd === shiftDaysYMD(today, -1)) return 'Yesterday';
+  if (ymd === shiftDaysYMD(today, 1)) return 'Tomorrow';
+  return formatDateShort(ymd);
+}
+
+const MONTHS_LONG = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+/** "2026-12" -> "December 2026". */
+export function formatMonthKey(key: string): string {
+  const [y, m] = key.split('-').map(Number);
+  if (!y || !m) return key;
+  return `${MONTHS_LONG[(m - 1 + 12) % 12]} ${y}`;
+}
+
+/** Moves a "YYYY-MM" month key by whole months. */
+export function shiftMonthKey(key: string, months: number): string {
+  return addMonthsYMD(`${key}-01`, months, 1).slice(0, 7);
+}

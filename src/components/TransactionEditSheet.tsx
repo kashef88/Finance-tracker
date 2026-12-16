@@ -1,0 +1,119 @@
+import React, { useState } from 'react';
+import { Text, View } from 'react-native';
+import { useFinance } from '@/src/context/FinanceContext';
+import { deleteTransaction, updateTransaction } from '@/src/services/financeService';
+import { Transaction } from '@/src/types/finance';
+import { categoriesFor } from '@/src/utils/categories';
+import { Button, ChoiceChips, Field } from '@/src/ui/kit';
+import { DateStepper, Sheet } from '@/src/ui/controls';
+import { confirmAction, notify } from '@/src/ui/dialog';
+import { space, tabular, type, usePalette } from '@/src/ui/theme';
+
+/** Edit or delete one entry. Used by Home's recent activity and the History screen. */
+export function TransactionEditSheet({ tx, onClose }: { tx: Transaction | null; onClose: () => void }) {
+  return (
+    <Sheet visible={!!tx} title="Edit entry" onClose={onClose}>
+      {/* Keyed by entry so the form starts fresh for each one. */}
+      {tx ? <EditForm key={tx.id} tx={tx} onClose={onClose} /> : null}
+    </Sheet>
+  );
+}
+
+function EditForm({ tx, onClose }: { tx: Transaction; onClose: () => void }) {
+  const c = usePalette();
+  const { settings, refreshAll } = useFinance();
+  const [title, setTitle] = useState(tx.title);
+  const [amount, setAmount] = useState(String(tx.amount));
+  const [category, setCategory] = useState(tx.category);
+  const [date, setDate] = useState(tx.date);
+  const [notes, setNotes] = useState(tx.notes || '');
+  const [saving, setSaving] = useState(false);
+
+  const chipKind = tx.type === 'expense' ? 'expense' : tx.type === 'income' ? 'income' : null;
+  const categoryOptions = chipKind
+    ? Array.from(new Set([...categoriesFor(chipKind, settings), category].filter(Boolean)))
+    : [];
+
+  const handleSave = async () => {
+    const amt = Number(amount);
+    if (!title.trim() || !(amt > 0)) {
+      notify('Missing details', 'Enter a title and an amount above zero.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await updateTransaction(tx.id, { title, amount: amt, category, date, notes });
+      onClose();
+      await refreshAll();
+    } catch (e: any) {
+      notify('Could not save that', e?.message || 'Please try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    const ok = await confirmAction(
+      `Delete ${tx.title}?`,
+      'This removes the entry and reverses its balance change.',
+      'Delete',
+      true
+    );
+    if (!ok) return;
+    setSaving(true);
+    try {
+      await deleteTransaction(tx.id);
+      onClose();
+      await refreshAll();
+    } catch (e: any) {
+      notify('Could not delete that', e?.message || 'Please try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <>
+      <Field label="Title" value={title} onChangeText={setTitle} />
+      <Field
+        label={`Amount (${tx.currency_code || settings.base_currency})`}
+        keyboardType="decimal-pad"
+        value={amount}
+        onChangeText={setAmount}
+        inputStyle={tabular}
+      />
+      {chipKind ? (
+        <View style={{ gap: 6 }}>
+          <Text style={{ ...type.footnote, fontWeight: '600', color: c.ink2 }}>Category</Text>
+          <ChoiceChips
+            value={category}
+            onChange={setCategory}
+            options={categoryOptions.map((cat) => ({ value: cat, label: cat }))}
+          />
+        </View>
+      ) : null}
+      {date ? <DateStepper value={date} onChange={setDate} /> : null}
+      <Field label="Notes" value={notes} onChangeText={setNotes} />
+      <View
+        style={{
+          flexDirection: 'row',
+          justifyContent: 'flex-end',
+          flexWrap: 'wrap',
+          gap: space.xs,
+          marginTop: space.xs,
+        }}
+      >
+        <Button
+          variant="danger"
+          icon="trash-outline"
+          label="Delete"
+          onPress={handleDelete}
+          loading={saving}
+          style={{ marginRight: 'auto' }}
+        />
+        <Button variant="plain" label="Cancel" onPress={onClose} />
+        <Button label="Save changes" onPress={handleSave} loading={saving} />
+      </View>
+    </>
+  );
+}

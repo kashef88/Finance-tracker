@@ -154,6 +154,7 @@ function RootLayoutNav() {
         }}
       >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="history" options={{ title: 'History', headerBackTitle: 'Home' }} />
         <Stack.Screen
           name="modal"
           options={({ navigation }) => ({
