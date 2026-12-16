@@ -17,6 +17,9 @@ import { Palette, radius, space, tabular, type, usePalette, useThemedStyles } fr
 import { TransactionEditSheet } from '@/src/components/TransactionEditSheet';
 import { BudgetRow, BudgetsSheet } from '@/src/components/Budgets';
 import { dirIcon, t } from '@/src/i18n';
+import { exportTransactionsCSV } from '@/src/services/csvExport';
+import { notify } from '@/src/ui/dialog';
+import { useToast } from '@/src/ui/toast';
 
 type Filter = 'all' | 'spent' | 'income' | 'transfer' | 'bills';
 
@@ -49,6 +52,21 @@ export default function HistoryScreen() {
   const [query, setQuery] = useState('');
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [showBudgets, setShowBudgets] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const toast = useToast();
+
+  const exportMonth = async () => {
+    setExporting(true);
+    try {
+      const { result, count } = await exportTransactionsCSV({ month, baseCurrency: base });
+      if (result === 'unavailable') notify(t('Could not export'), t('Sharing is not available on this device.'));
+      else if (result === 'downloaded') toast(t('{a} entries exported', { a: count }));
+    } catch (e: any) {
+      notify(t('Could not export'), e?.message || t('Please try again.'));
+    } finally {
+      setExporting(false);
+    }
+  };
   const budgets = settings.category_budgets;
 
   // recentTransactions changes after every refreshAll, so this keeps the list
@@ -205,7 +223,19 @@ export default function HistoryScreen() {
         </Card>
       </Section>
 
-      <Section title={t('Entries')}>
+      <Section
+        title={t('Entries')}
+        action={
+          <Button
+            variant="plain"
+            size="sm"
+            icon="download-outline"
+            label={t('Export CSV')}
+            loading={exporting}
+            onPress={exportMonth}
+          />
+        }
+      >
         <Field
           value={query}
           onChangeText={setQuery}

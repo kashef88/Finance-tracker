@@ -22,6 +22,7 @@ import { noteArt, Palette, radius, space, tabular, type, usePalette, useThemedSt
 import { confirmAction, notify } from '@/src/ui/dialog';
 import { useAppearance } from '@/src/ui/appearance';
 import { getLangPref, LangPref, setLanguagePref, t } from '@/src/i18n';
+import { exportTransactionsCSV } from '@/src/services/csvExport';
 
 /* Honest platform copy: the backup service writes a file and opens the share
    sheet on iOS/Android (where iCloud Drive is one destination on iOS); on web
@@ -66,6 +67,16 @@ export default function SettingsScreen() {
   } = useFinance();
   const [ratesBusy, setRatesBusy] = useState(false);
   const appearance = useAppearance();
+
+  const exportAllCsv = async () => {
+    try {
+      const { result, count } = await exportTransactionsCSV({ baseCurrency: settings.base_currency });
+      if (result === 'unavailable') notify(t('Could not export'), t('Sharing is not available on this device.'));
+      else if (result === 'downloaded') notify(t('Export ready'), t('{a} entries exported', { a: count }));
+    } catch (e: any) {
+      notify(t('Could not export'), e?.message || t('Please try again.'));
+    }
+  };
 
   const changeLanguage = async (pref: LangPref) => {
     if (pref === getLangPref()) return;
@@ -466,6 +477,12 @@ export default function SettingsScreen() {
             title={BACKUP_COPY.action}
             subtitle={t('Saves {a}', { a: friendlyActiveSpaceName })}
             onPress={() => setShowBackupSheet(true)}
+          />
+          <Row
+            leading={<KindTile kind="neutral" icon="document-text-outline" size={36} />}
+            title={t('Export entries as CSV')}
+            subtitle={t('Open in Excel or Google Sheets')}
+            onPress={exportAllCsv}
           />
           <Row
             leading={<KindTile kind="neutral" icon="refresh" size={36} />}

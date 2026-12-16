@@ -761,4 +761,16 @@ export const AR: Record<string, string> = {
   'Yours': 'ملكك',
   'of {a}': 'من {a}',
   '{a} · now': '{a} · الآن',
+  // CSV export
+  'Export CSV': 'تصدير CSV',
+  'Export entries': 'تصدير العمليات',
+  'Export entries as CSV': 'تصدير العمليات كملف CSV',
+  'Open in Excel or Google Sheets': 'افتحه في Excel أو Google Sheets',
+  'Export ready': 'التصدير جاهز',
+  '{a} entries exported': 'تم تصدير {a} عملية',
+  'Could not export': 'تعذّر التصدير',
+  'Sharing is not available on this device.': 'المشاركة غير متاحة على هذا الجهاز.',
+  'Card bill': 'فاتورة بطاقة',
+  'Plan payment': 'دفعة قسط',
+  'Payout': 'عائد',
 };

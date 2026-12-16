@@ -1,8 +1,7 @@
 import { Platform } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as Notifications from 'expo-notifications';
-import * as FileSystem from 'expo-file-system';
-import * as Sharing from 'expo-sharing';
+import { saveAndShareText } from '@/src/services/csvExport';
 import { getDatabase } from '@/src/db/database';
 import { decryptBackup, encryptBackup } from '@/src/services/backupCrypto';
 import { getAppSettings, getUpcomingObligations } from '@/src/services/financeService';
@@ -192,25 +191,14 @@ export async function exportBackupFile(passphrase?: string): Promise<{
     : plainJson;
 
   if (Platform.OS !== 'web') {
-    const dir =
-      (FileSystem as any).documentDirectory ||
-      (FileSystem as any).cacheDirectory ||
-      '';
-    if (dir) {
-      const suffix = isEncrypted ? 'encrypted.vault.json' : 'backup.json';
-      const fileUri = `${dir}finance_${todayYMD()}_${suffix}`;
-      await (FileSystem as any).writeAsStringAsync(fileUri, finalPayload);
-      const canShare = await Sharing.isAvailableAsync();
-      if (canShare) {
-        await Sharing.shareAsync(fileUri, {
-          mimeType: 'application/json',
-          dialogTitle: isEncrypted
-            ? t('Save locked backup to iCloud Drive')
-            : t('Save Finance Tracker backup'),
-        });
-        return { shared: true, jsonPreview: finalPayload, isEncrypted };
-      }
-    }
+    const suffix = isEncrypted ? 'encrypted.vault.json' : 'backup.json';
+    const result = await saveAndShareText(
+      `finance_${todayYMD()}_${suffix}`,
+      finalPayload,
+      'application/json',
+      isEncrypted ? t('Save locked backup to iCloud Drive') : t('Save Finance Tracker backup')
+    );
+    if (result === 'shared') return { shared: true, jsonPreview: finalPayload, isEncrypted };
   }
 
   return { shared: false, jsonPreview: finalPayload, isEncrypted };
