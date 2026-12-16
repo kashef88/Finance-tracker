@@ -12,6 +12,7 @@ import { gcm } from '@noble/ciphers/aes.js';
 import { bytesToHex, bytesToUtf8, hexToBytes, utf8ToBytes } from '@noble/ciphers/utils.js';
 import { scryptAsync } from '@noble/hashes/scrypt.js';
 import { getRandomBytes } from 'expo-crypto';
+import { t } from '@/src/i18n';
 
 const KDF = { N: 2 ** 15, r: 8, p: 1, dkLen: 32 };
 // Refuse files asking for absurd work, which could freeze the app.
@@ -21,7 +22,7 @@ const NONCE_BYTES = 12;
 
 export class WrongPassphraseError extends Error {
   constructor() {
-    super('That backup password is not right, or the file was changed.');
+    super(t('That backup password is not right, or the file was changed.'));
     this.name = 'WrongPassphraseError';
   }
 }
@@ -52,7 +53,7 @@ export function isEncryptedBackup(raw: string): boolean {
 
 /** Encrypts backup JSON with the password. Returns the file contents. */
 export async function encryptBackup(plainJson: string, passphrase: string): Promise<string> {
-  if (!passphrase) throw new Error('Enter a backup password.');
+  if (!passphrase) throw new Error(t('Enter a backup password.'));
   const salt = getRandomBytes(SALT_BYTES);
   const nonce = getRandomBytes(NONCE_BYTES);
   const key = await deriveKey(passphrase, salt, KDF);
@@ -76,7 +77,7 @@ export async function encryptBackup(plainJson: string, passphrase: string): Prom
 export async function decryptBackup(raw: string, passphrase: string): Promise<string> {
   const env = JSON.parse(raw);
   if (!env?.vault_encrypted) return raw;
-  if (!passphrase) throw new Error('This backup is locked. Enter its backup password.');
+  if (!passphrase) throw new Error(t('This backup is locked. Enter its backup password.'));
 
   if (env.format_version === 2) {
     const { N, r, p } = env.kdf_params ?? {};
@@ -92,7 +93,7 @@ export async function decryptBackup(raw: string, passphrase: string): Promise<st
       p < 1 ||
       p > 16
     ) {
-      throw new Error('This backup file is damaged or from a newer version of the app.');
+      throw new Error(t('This backup file is damaged or from a newer version of the app.'));
     }
     const key = await deriveKey(passphrase, hexToBytes(env.salt), { N, r, p });
     try {
@@ -103,7 +104,7 @@ export async function decryptBackup(raw: string, passphrase: string): Promise<st
   }
 
   if (typeof env.ciphertext === 'string') return decryptLegacyV1(env.ciphertext, passphrase);
-  throw new Error('This backup file is damaged or from a newer version of the app.');
+  throw new Error(t('This backup file is damaged or from a newer version of the app.'));
 }
 
 /** Original scheme, for restoring old backups only. Do not use for new files. */

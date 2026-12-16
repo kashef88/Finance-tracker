@@ -16,6 +16,7 @@ import { Button, Card, ChipRow, EmptyState, Field, KindTile, Row, Screen, Sectio
 import { Palette, radius, space, tabular, type, usePalette, useThemedStyles } from '@/src/ui/theme';
 import { TransactionEditSheet } from '@/src/components/TransactionEditSheet';
 import { BudgetRow, BudgetsSheet } from '@/src/components/Budgets';
+import { dirIcon, t } from '@/src/i18n';
 
 type Filter = 'all' | 'spent' | 'income' | 'transfer' | 'bills';
 
@@ -137,10 +138,10 @@ export default function HistoryScreen() {
         <Pressable
           onPress={() => changeMonth(-1)}
           accessibilityRole="button"
-          accessibilityLabel="Previous month"
+          accessibilityLabel={t('Previous month')}
           style={({ pressed }) => [s.monthBtn, pressed && { opacity: 0.6 }]}
         >
-          <Ionicons name="chevron-back" size={22} color={c.ink} />
+          <Ionicons name={dirIcon('chevron-back')} size={22} color={c.ink} />
         </Pressable>
         <Text style={s.monthTitle} accessibilityRole="header">
           {formatMonthKey(month)}
@@ -149,38 +150,38 @@ export default function HistoryScreen() {
           onPress={() => month < thisMonth && changeMonth(1)}
           disabled={month >= thisMonth}
           accessibilityRole="button"
-          accessibilityLabel="Next month"
+          accessibilityLabel={t('Next month')}
           accessibilityState={{ disabled: month >= thisMonth }}
           style={({ pressed }) => [s.monthBtn, month >= thisMonth && { opacity: 0.3 }, pressed && { opacity: 0.6 }]}
         >
-          <Ionicons name="chevron-forward" size={22} color={c.ink} />
+          <Ionicons name={dirIcon('chevron-forward')} size={22} color={c.ink} />
         </Pressable>
       </View>
 
       <Card>
         <View style={s.totals}>
-          <Total label="Spent" value={formatCurrency(totals.spent, base, true)} />
-          <Total label="Income" value={`+${formatCurrency(totals.income, base, true)}`} color={c.income} />
-          <Total label="Bills paid" value={formatCurrency(totals.bills, base, true)} />
+          <Total label={t('Spent')} value={formatCurrency(totals.spent, base, true)} />
+          <Total label={t('Income')} value={`+${formatCurrency(totals.income, base, true)}`} color={c.income} />
+          <Total label={t('Bills paid')} value={formatCurrency(totals.bills, base, true)} />
         </View>
       </Card>
 
       <Section
-        title="Where it went"
-        detail={category ? 'Tap again to show everything' : 'Tap a category to see its entries'}
+        title={t('Where it went')}
+        detail={category ? t('Tap again to show everything') : t('Tap a category to see its entries')}
         action={
           <Button
             variant="plain"
             size="sm"
             icon="speedometer-outline"
-            label={Object.keys(budgets).length ? 'Budgets' : 'Set budgets'}
+            label={Object.keys(budgets).length ? t('Budgets') : t('Set budgets')}
             onPress={() => setShowBudgets(true)}
           />
         }
       >
         <Card padded={false}>
           {byCategory.length === 0 ? (
-            <EmptyState icon="pie-chart-outline" title="No spending this month" />
+            <EmptyState icon="pie-chart-outline" title={t('No spending this month')} />
           ) : (
             byCategory.map(([name, value], i) => {
               const on = category === name;
@@ -204,14 +205,14 @@ export default function HistoryScreen() {
         </Card>
       </Section>
 
-      <Section title="Entries">
+      <Section title={t('Entries')}>
         <Field
           value={query}
           onChangeText={setQuery}
-          placeholder="Search by name, category or note"
+          placeholder={t('Search by name, category or note')}
           returnKeyType="search"
           clearButtonMode="while-editing"
-          accessibilityLabel="Search entries"
+          accessibilityLabel={t('Search entries')}
         />
         <ChipRow
           value={filter}
@@ -220,11 +221,11 @@ export default function HistoryScreen() {
             if (f !== 'all' && f !== 'spent') setCategory(null);
           }}
           options={[
-            { value: 'all', label: 'All', count: counts.all },
-            { value: 'spent', label: 'Spent', count: counts.spent },
-            { value: 'income', label: 'Income', count: counts.income },
-            { value: 'bills', label: 'Bills paid', count: counts.bills },
-            { value: 'transfer', label: 'Transfers', count: counts.transfer },
+            { value: 'all', label: t('All'), count: counts.all },
+            { value: 'spent', label: t('Spent'), count: counts.spent },
+            { value: 'income', label: t('Income'), count: counts.income },
+            { value: 'bills', label: t('Bills paid'), count: counts.bills },
+            { value: 'transfer', label: t('Transfers'), count: counts.transfer },
           ]}
         />
 
@@ -232,13 +233,13 @@ export default function HistoryScreen() {
           <Card padded={false}>
             <EmptyState
               icon={filtersOn ? 'search-outline' : 'receipt-outline'}
-              title={filtersOn ? 'Nothing matches' : `Nothing in ${formatMonthKey(month)}`}
-              body={filtersOn ? 'Try another search or filter.' : 'Entries you add will show up here.'}
+              title={filtersOn ? t('Nothing matches') : t('Nothing in {a}', { a: formatMonthKey(month) })}
+              body={filtersOn ? t('Try another search or filter.') : t('Entries you add will show up here.')}
               action={
                 filtersOn ? (
                   <Button
                     variant="secondary"
-                    label="Clear filters"
+                    label={t('Clear filters')}
                     onPress={() => {
                       setFilter('all');
                       setCategory(null);
@@ -246,7 +247,7 @@ export default function HistoryScreen() {
                     }}
                   />
                 ) : (
-                  <Button icon="add" label="Add entry" onPress={() => router.push('/modal')} />
+                  <Button icon="add" label={t('Add entry')} onPress={() => router.push('/modal')} />
                 )
               }
             />
@@ -280,12 +281,12 @@ export default function HistoryScreen() {
                             icon={inflow ? 'arrow-down' : isPayment ? 'checkmark' : tx.type === 'transfer' ? 'swap-horizontal' : 'arrow-up'}
                           />
                         }
-                        title={tx.title}
-                        subtitle={tx.notes ? `${tx.category} · ${tx.notes}` : tx.category}
+                        title={t(tx.title)}
+                        subtitle={tx.notes ? `${t(tx.category)} · ${tx.notes}` : t(tx.category)}
                         trailing={`${inflow ? '+' : tx.type === 'transfer' ? '' : '−'}${formatCurrency(tx.amount, tx.currency_code)}`}
                         trailingColor={inflow ? c.income : undefined}
                         onPress={() => setEditingTx(tx)}
-                        accessibilityLabel={`Edit ${tx.title}`}
+                        accessibilityLabel={t('Edit {a}', { a: tx.title })}
                       />
                     );
                   })}

@@ -10,11 +10,12 @@ import { DateStepper, Sheet } from '@/src/ui/controls';
 import { confirmAction, notify } from '@/src/ui/dialog';
 import { useToast } from '@/src/ui/toast';
 import { space, tabular, type, usePalette } from '@/src/ui/theme';
+import { t } from '@/src/i18n';
 
 /** Edit or delete one entry. Used by Home's recent activity and the History screen. */
 export function TransactionEditSheet({ tx, onClose }: { tx: Transaction | null; onClose: () => void }) {
   return (
-    <Sheet visible={!!tx} title="Edit entry" onClose={onClose}>
+    <Sheet visible={!!tx} title={t('Edit entry')} onClose={onClose}>
       {/* Keyed by entry so the form starts fresh for each one. */}
       {tx ? <EditForm key={tx.id} tx={tx} onClose={onClose} /> : null}
     </Sheet>
@@ -49,7 +50,7 @@ function EditForm({ tx, onClose }: { tx: Transaction; onClose: () => void }) {
   const cardChips = creditCards.map((cc) => ({
     value: `credit_card:${cc.id}`,
     label: cc.name,
-    sub: `Card · ${formatCurrency(cc.available_limit, cc.currency_code, true)} left`,
+    sub: t('Card · {a} left', { a: formatCurrency(cc.available_limit, cc.currency_code, true) }),
   }));
   const fromChips = tx.type === 'expense' ? [...debitChips, ...cardChips] : tx.type === 'transfer' ? debitChips : [];
   const toChips = tx.type === 'income' || tx.type === 'transfer' ? debitChips.map((d) => ({ ...d, value: d.value.slice(6) })) : [];
@@ -67,7 +68,7 @@ function EditForm({ tx, onClose }: { tx: Transaction; onClose: () => void }) {
   const handleSave = async () => {
     const amt = Number(amount);
     if (!title.trim() || !(amt > 0)) {
-      notify('Missing details', 'Enter a title and an amount above zero.');
+      notify(t('Missing details'), t('Enter a title and an amount above zero.'));
       return;
     }
     setSaving(true);
@@ -77,7 +78,7 @@ function EditForm({ tx, onClose }: { tx: Transaction; onClose: () => void }) {
       await refreshAll();
       toast('Changes saved');
     } catch (e: any) {
-      notify('Could not save that', e?.message || 'Please try again.');
+      notify(t('Could not save that'), e?.message || t('Please try again.'));
     } finally {
       setSaving(false);
     }
@@ -85,8 +86,8 @@ function EditForm({ tx, onClose }: { tx: Transaction; onClose: () => void }) {
 
   const handleDelete = async () => {
     const ok = await confirmAction(
-      `Delete ${tx.title}?`,
-      'This removes the entry and reverses its balance change.',
+      t('Delete {a}?', { a: tx.title }),
+      t('This removes the entry and reverses its balance change.'),
       'Delete',
       true
     );
@@ -98,7 +99,7 @@ function EditForm({ tx, onClose }: { tx: Transaction; onClose: () => void }) {
       await refreshAll();
       toast('Entry deleted');
     } catch (e: any) {
-      notify('Could not delete that', e?.message || 'Please try again.');
+      notify(t('Could not delete that'), e?.message || t('Please try again.'));
     } finally {
       setSaving(false);
     }
@@ -106,9 +107,9 @@ function EditForm({ tx, onClose }: { tx: Transaction; onClose: () => void }) {
 
   return (
     <>
-      <Field label="Title" value={title} onChangeText={setTitle} />
+      <Field label={t('Title')} value={title} onChangeText={setTitle} />
       <Field
-        label={`Amount (${tx.currency_code || settings.base_currency})`}
+        label={t('Amount ({a})', { a: tx.currency_code || settings.base_currency })}
         keyboardType="decimal-pad"
         value={amount}
         onChangeText={setAmount}
@@ -116,11 +117,11 @@ function EditForm({ tx, onClose }: { tx: Transaction; onClose: () => void }) {
       />
       {chipKind ? (
         <View style={{ gap: 6 }}>
-          <Text style={{ ...type.footnote, fontWeight: '600', color: c.ink2 }}>Category</Text>
+          <Text style={{ ...type.footnote, fontWeight: '600', color: c.ink2 }}>{t('Category')}</Text>
           <ChoiceChips
             value={category}
             onChange={setCategory}
-            options={categoryOptions.map((cat) => ({ value: cat, label: cat }))}
+            options={categoryOptions.map((cat) => ({ value: cat, label: t(cat) }))}
           />
         </View>
       ) : null}
@@ -141,7 +142,7 @@ function EditForm({ tx, onClose }: { tx: Transaction; onClose: () => void }) {
         </View>
       ) : null}
       {date ? <DateStepper value={date} onChange={setDate} /> : null}
-      <Field label="Notes" value={notes} onChangeText={setNotes} />
+      <Field label={t('Notes')} value={notes} onChangeText={setNotes} />
       <View
         style={{
           flexDirection: 'row',
@@ -154,13 +155,13 @@ function EditForm({ tx, onClose }: { tx: Transaction; onClose: () => void }) {
         <Button
           variant="danger"
           icon="trash-outline"
-          label="Delete"
+          label={t('Delete')}
           onPress={handleDelete}
           loading={saving}
           style={{ marginRight: 'auto' }}
         />
-        <Button variant="plain" label="Cancel" onPress={onClose} />
-        <Button label="Save changes" onPress={handleSave} loading={saving} />
+        <Button variant="plain" label={t('Cancel')} onPress={onClose} />
+        <Button label={t('Save changes')} onPress={handleSave} loading={saving} />
       </View>
     </>
   );

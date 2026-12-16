@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { formatDayLabel, shiftDaysYMD, todayYMD } from '@/src/utils/format';
 import { IconButton } from '@/src/ui/kit';
 import { Palette, radius, space, tabular, type, usePalette, useThemedStyles } from '@/src/ui/theme';
+import { dirIcon, t } from '@/src/i18n';
 
 /** Centered dialog sheet with a title and close button. */
 export function Sheet({
@@ -21,14 +22,14 @@ export function Sheet({
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={s.backdrop}>
-        <Pressable style={s.fill} onPress={onClose} accessibilityLabel="Close" />
+        <Pressable style={s.fill} onPress={onClose} accessibilityLabel={t('Close')} />
         <View style={s.sheet}>
           <ScrollView contentContainerStyle={s.inner} keyboardShouldPersistTaps="handled">
             <View style={s.head}>
               <Text style={s.title} accessibilityRole="header" numberOfLines={2}>
                 {title}
               </Text>
-              <IconButton icon="close" variant="plain" label="Close" onPress={onClose} />
+              <IconButton icon="close" variant="plain" label={t('Close')} onPress={onClose} />
             </View>
             {children}
           </ScrollView>
@@ -43,7 +44,7 @@ export function Sheet({
  * quick jump to today. Future dates are blocked unless `allowFuture`.
  */
 export function DateStepper({
-  label = 'Date',
+  label = t('Date'),
   value,
   onChange,
   allowFuture = false,
@@ -65,11 +66,11 @@ export function DateStepper({
         <Pressable
           onPress={() => onChange(shiftDaysYMD(value, -1))}
           accessibilityRole="button"
-          accessibilityLabel="Previous day"
+          accessibilityLabel={t('Previous day')}
           hitSlop={6}
           style={({ pressed }) => [s.stepBtn, pressed && { opacity: 0.6 }]}
         >
-          <Ionicons name="chevron-back" size={20} color={c.ink} />
+          <Ionicons name={dirIcon('chevron-back')} size={20} color={c.ink} />
         </Pressable>
         <View style={s.stepMid} accessibilityLiveRegion="polite">
           <Ionicons name="calendar-outline" size={16} color={c.ink2} />
@@ -79,12 +80,12 @@ export function DateStepper({
           onPress={() => canGoForward && onChange(shiftDaysYMD(value, 1))}
           disabled={!canGoForward}
           accessibilityRole="button"
-          accessibilityLabel="Next day"
+          accessibilityLabel={t('Next day')}
           accessibilityState={{ disabled: !canGoForward }}
           hitSlop={6}
           style={({ pressed }) => [s.stepBtn, !canGoForward && { opacity: 0.3 }, pressed && { opacity: 0.6 }]}
         >
-          <Ionicons name="chevron-forward" size={20} color={c.ink} />
+          <Ionicons name={dirIcon('chevron-forward')} size={20} color={c.ink} />
         </Pressable>
         {value !== today ? (
           <Pressable
@@ -93,7 +94,7 @@ export function DateStepper({
             hitSlop={6}
             style={({ pressed }) => [s.todayBtn, pressed && { opacity: 0.6 }]}
           >
-            <Text style={s.todayText}>Today</Text>
+            <Text style={s.todayText}>{t('Today')}</Text>
           </Pressable>
         ) : null}
       </View>

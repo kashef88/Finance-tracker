@@ -1,3 +1,5 @@
+import { t } from '@/src/i18n';
+
 /**
  * Payday / salary working-day adjustment rule:
  * If the scheduled payday falls on a weekend (Friday or Saturday) or a public
@@ -44,12 +46,12 @@ function parseLocalYMD(ymd: string): Date {
 
 function nonWorkingReason(d: Date, customHolidaySet: Set<string>): string | null {
   const dow = d.getDay();
-  if (dow === 5) return 'Friday weekend';
-  if (dow === 6) return 'Saturday weekend';
+  if (dow === 5) return t('Friday weekend');
+  if (dow === 6) return t('Saturday weekend');
   const ymd = toYMD(d);
-  if (customHolidaySet.has(ymd)) return 'vacation/holiday';
+  if (customHolidaySet.has(ymd)) return t('vacation/holiday');
   const md = ymd.slice(5);
-  if (FIXED_HOLIDAYS_MD[md]) return FIXED_HOLIDAYS_MD[md];
+  if (FIXED_HOLIDAYS_MD[md]) return t(FIXED_HOLIDAYS_MD[md]);
   return null;
 }
 

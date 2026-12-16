@@ -1,3 +1,5 @@
+import { getLang, t } from '@/src/i18n';
+
 export function generateUUID(): string {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
     const r = (Math.random() * 16) | 0;
@@ -45,7 +47,16 @@ export function daysBetweenTodayAnd(targetYMD: string): number {
   return Math.round(diffMs / (1000 * 60 * 60 * 24));
 }
 
+/**
+ * In Arabic, amounts are wrapped in a left-to-right isolate so "-1,250.00 EGP"
+ * keeps its order inside right-to-left sentences.
+ */
 export function formatCurrency(amount: number, currencyCode = 'EGP', compact = false): string {
+  const out = formatCurrencyRaw(amount, currencyCode, compact);
+  return isAr ? `\u2066${out}\u2069` : out;
+}
+
+function formatCurrencyRaw(amount: number, currencyCode: string, compact: boolean): string {
   const safeAmount = Number.isFinite(amount) ? amount : 0;
   const absVal = Math.abs(safeAmount);
   const sign = safeAmount < 0 ? '-' : '';
@@ -64,30 +75,33 @@ export function formatCurrency(amount: number, currencyCode = 'EGP', compact = f
   return `${sign}${formatted} ${currencyCode}`;
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// Egyptian month names (يناير، فبراير…). Digits stay Western (0-9), as on Egyptian bank apps and SMS.
+const MONTHS_AR = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+const MONTHS = getLang() === 'ar' ? MONTHS_AR : MONTHS_EN;
+const isAr = getLang() === 'ar';
 
 /** "2026-12-05" -> "Dec 5" (adds the year only when it is not this year). */
 export function formatDateShort(ymd: string): string {
   if (!ymd) return '';
   const [y, m, d] = ymd.slice(0, 10).split('-').map(Number);
   if (!y || !m || !d) return ymd;
-  const label = `${MONTHS[(m - 1 + 12) % 12]} ${d}`;
-  return y === new Date().getFullYear() ? label : `${label}, ${y}`;
+  const label = isAr ? `${d} ${MONTHS[(m - 1 + 12) % 12]}` : `${MONTHS[(m - 1 + 12) % 12]} ${d}`;
+  return y === new Date().getFullYear() ? label : isAr ? `${label} ${y}` : `${label}, ${y}`;
 }
 
 /** Plain-language countdown: "Today", "Tomorrow", "In 6 days", "3 days late". */
 export function formatDueIn(days: number): string {
-  if (days === 0) return 'Today';
-  if (days === 1) return 'Tomorrow';
-  if (days < 0) return `${Math.abs(days)} ${Math.abs(days) === 1 ? 'day' : 'days'} late`;
-  return `In ${days} days`;
+  if (days === 0) return t('Today');
+  if (days === 1) return t('Tomorrow');
+  if (days < 0) return Math.abs(days) === 1 ? t('1 day late') : t('{a} days late', { a: Math.abs(days) });
+  return t('In {a} days', { a: days });
 }
 
 export function formatMonthShort(monthKey: string): string {
   const [y, m] = monthKey.split('-').map(Number);
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const mLabel = months[(m - 1 + 12) % 12] || 'Jan';
-  return `${mLabel} '${String(y).slice(-2)}`;
+  const mLabel = MONTHS[(m - 1 + 12) % 12] || MONTHS[0];
+  return isAr ? `${mLabel} ${y}` : `${mLabel} '${String(y).slice(-2)}`;
 }
 
 /** Moves a "YYYY-MM-DD" date by whole days (negative goes back). */
@@ -102,16 +116,15 @@ export function shiftDaysYMD(ymd: string, days: number): string {
 /** Plain-language day label: "Today", "Yesterday", or "Dec 5". */
 export function formatDayLabel(ymd: string): string {
   const today = todayYMD();
-  if (ymd === today) return 'Today';
-  if (ymd === shiftDaysYMD(today, -1)) return 'Yesterday';
-  if (ymd === shiftDaysYMD(today, 1)) return 'Tomorrow';
+  if (ymd === today) return t('Today');
+  if (ymd === shiftDaysYMD(today, -1)) return t('Yesterday');
+  if (ymd === shiftDaysYMD(today, 1)) return t('Tomorrow');
   return formatDateShort(ymd);
 }
 
-const MONTHS_LONG = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
-];
+const MONTHS_LONG = isAr
+  ? MONTHS_AR
+  : ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 /** "2026-12" -> "December 2026". */
 export function formatMonthKey(key: string): string {

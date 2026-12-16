@@ -55,6 +55,7 @@ import {
 } from '@/src/ui/theme';
 import { useLayout } from '@/src/ui/layout';
 import { confirmAction, notify } from '@/src/ui/dialog';
+import { t } from '@/src/i18n';
 
 type IconName = React.ComponentProps<typeof KindTile>['icon'];
 type Filter = 'all' | InvestmentAssetType;
@@ -65,10 +66,10 @@ const ASSET_META: Record<
   InvestmentAssetType,
   { label: string; plural: string; kind: MoneyKind; icon: IconName }
 > = {
-  cd_tbill: { label: 'Bank certificate', plural: 'Certificates', kind: 'savings', icon: 'ribbon' },
-  gold: { label: 'Gold', plural: 'Gold', kind: 'gold', icon: 'diamond' },
-  stock_fund: { label: 'Fund or shares', plural: 'Funds & shares', kind: 'fund', icon: 'trending-up' },
-  real_estate: { label: 'Property', plural: 'Property', kind: 'property', icon: 'business' },
+  cd_tbill: { label: t('Bank certificate'), plural: t('Certificates'), kind: 'savings', icon: 'ribbon' },
+  gold: { label: t('Gold'), plural: t('Gold'), kind: 'gold', icon: 'diamond' },
+  stock_fund: { label: t('Fund or shares'), plural: t('Funds & shares'), kind: 'fund', icon: 'trending-up' },
+  real_estate: { label: t('Property'), plural: t('Property'), kind: 'property', icon: 'business' },
 };
 
 function signed(amount: number, code: string, compact = false) {
@@ -129,7 +130,7 @@ export default function InvestmentsPortfolioScreen() {
   );
 
   const filterOptions: { value: Filter; label: string; count?: number }[] = [
-    { value: 'all', label: 'All', count: investments.length },
+    { value: 'all', label: t('All'), count: investments.length },
     ...byType.map((t) => ({ value: t.type as Filter, label: ASSET_META[t.type].plural, count: t.count })),
   ];
 
@@ -147,7 +148,7 @@ export default function InvestmentsPortfolioScreen() {
     const p24 = Number(gold24k);
     const p21 = Number(gold21k);
     if (!p24 || p24 <= 0) {
-      notify('Enter a price', 'Type today’s 24K gold price per gram.');
+      notify(t('Enter a price'), t('Type today’s 24K gold price per gram.'));
       return;
     }
     setBusy('gold');
@@ -159,7 +160,7 @@ export default function InvestmentsPortfolioScreen() {
       setShowGoldUpdater(false);
       await refreshAll();
     } catch (e: any) {
-      notify('Could not save that', e?.message || 'Please try again.');
+      notify(t('Could not save that'), e?.message || t('Please try again.'));
     } finally {
       setBusy(null);
     }
@@ -201,8 +202,8 @@ export default function InvestmentsPortfolioScreen() {
   const handleDeleteInvestment = async () => {
     if (!editingFullInv) return;
     const ok = await confirmAction(
-      `Delete ${editingFullInv.name}?`,
-      'This removes this holding from your portfolio.',
+      t('Delete {a}?', { a: editingFullInv.name }),
+      t('This removes this holding from your portfolio.'),
       'Delete',
       true
     );
@@ -214,7 +215,7 @@ export default function InvestmentsPortfolioScreen() {
       setShowAddModal(false);
       await refreshAll();
     } catch (e: any) {
-      notify('Could not delete that', e?.message || 'Please try again.');
+      notify(t('Could not delete that'), e?.message || t('Please try again.'));
     } finally {
       setBusy(null);
     }
@@ -222,7 +223,7 @@ export default function InvestmentsPortfolioScreen() {
 
   const handleCreateInvestment = async () => {
     if (!invName.trim()) {
-      notify('Add a name', 'Give this item a name you will recognise.');
+      notify(t('Add a name'), t('Give this item a name you will recognise.'));
       return;
     }
 
@@ -232,7 +233,7 @@ export default function InvestmentsPortfolioScreen() {
 
     if (assetType === 'cd_tbill') {
       if (cost <= 0) {
-        notify('Add the amount', 'Enter how much you put into this certificate.');
+        notify(t('Add the amount'), t('Enter how much you put into this certificate.'));
         return;
       }
       const rate = Number(cdRate) || 20;
@@ -266,7 +267,7 @@ export default function InvestmentsPortfolioScreen() {
     }
 
     if (cost <= 0 && currentVal <= 0) {
-      notify('Add the amount', 'Enter what you paid or what it is worth today.');
+      notify(t('Add the amount'), t('Enter what you paid or what it is worth today.'));
       return;
     }
 
@@ -294,7 +295,7 @@ export default function InvestmentsPortfolioScreen() {
       setShowAddModal(false);
       await refreshAll();
     } catch (e: any) {
-      notify('Could not save that', e?.message || 'Please try again.');
+      notify(t('Could not save that'), e?.message || t('Please try again.'));
     } finally {
       setBusy(null);
     }
@@ -304,16 +305,16 @@ export default function InvestmentsPortfolioScreen() {
     const destId = inv.metadata.linked_debit_account_id || debitAccounts[0]?.id;
     const dest = debitAccounts.find((a) => a.id === destId);
     if (!destId) {
-      notify('Add a bank or cash account first', 'Payouts go into your bank or cash account.');
+      notify(t('Add a bank or cash account first'), t('Payouts go into your bank or cash account.'));
       return;
     }
     const yieldAmt = inv.metadata.expected_monthly_yield || 0;
     if (yieldAmt <= 0) return;
 
     const ok = await confirmAction(
-      'Record this payout?',
-      `${formatCurrency(yieldAmt, inv.currency_code)} from ${inv.name} goes into ${dest?.name ?? 'your account'}.`,
-      'Add payout'
+      t('Record this payout?'),
+      t('{a} from {b} goes into {c}.', { a: formatCurrency(yieldAmt, inv.currency_code), b: inv.name, c: dest?.name ?? t('your account') }),
+      t('Add payout')
     );
     if (!ok) return;
 
@@ -326,7 +327,7 @@ export default function InvestmentsPortfolioScreen() {
       });
       await refreshAll();
     } catch (e: any) {
-      notify('Could not save that', e?.message || 'Please try again.');
+      notify(t('Could not save that'), e?.message || t('Please try again.'));
     } finally {
       setBusy(null);
     }
@@ -341,7 +342,7 @@ export default function InvestmentsPortfolioScreen() {
     if (!editingInv) return;
     const val = Number(newValuationInput);
     if (!newValuationInput.trim() || !Number.isFinite(val) || val < 0) {
-      notify('Check the value', 'Enter what this is worth today, using numbers only.');
+      notify(t('Check the value'), t('Enter what this is worth today, using numbers only.'));
       return;
     }
     setBusy('value');
@@ -350,7 +351,7 @@ export default function InvestmentsPortfolioScreen() {
       setEditingInv(null);
       await refreshAll();
     } catch (e: any) {
-      notify('Could not save that', e?.message || 'Please try again.');
+      notify(t('Could not save that'), e?.message || t('Please try again.'));
     } finally {
       setBusy(null);
     }
@@ -359,40 +360,40 @@ export default function InvestmentsPortfolioScreen() {
   /* ----------------------------- render ---------------------------- */
 
   const addButton = (
-    <Button size="sm" icon="add" label="Add" onPress={openAddInvestment} accessibilityLabel="Add savings, gold or property" />
+    <Button size="sm" icon="add" label={t('Add')} onPress={openAddInvestment} accessibilityLabel={t('Add savings, gold or property')} />
   );
 
   return (
     <Screen onRefresh={refreshAll}>
       <NoteHero
         bg={noteArt.savings}
-        label="Worth today"
+        label={t('Worth today')}
         value={formatCurrency(totalValuation, base)}
         badge={
           <Pressable
             onPress={openGoldUpdater}
             hitSlop={12}
             accessibilityRole="button"
-            accessibilityLabel="Update today’s gold price"
+            accessibilityLabel={t('Update today’s gold price')}
             style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
           >
             <NoteBadge
               icon="pencil"
-              label={`24K gold ${formatCurrency(settings.gold_24k_price_base, base)}/g`}
+              label={t('24K gold {a}/g', { a: formatCurrency(settings.gold_24k_price_base, base) })}
             />
           </Pressable>
         }
       >
-        <NoteStat label="Put in" value={formatCurrency(totalCost, base, true)} />
+        <NoteStat label={t('Put in')} value={formatCurrency(totalCost, base, true)} />
         <NoteStat
-          label={totalCost > 0 ? `Growth · ${totalGain >= 0 ? '+' : ''}${totalGainPct}%` : 'Growth'}
+          label={totalCost > 0 ? t('Growth · {a}{b}%', { a: totalGain >= 0 ? '+' : '', b: totalGainPct }) : t('Growth')}
           value={signed(totalGain, base, true)}
         />
       </NoteHero>
 
       {totalValuation > 0 ? (
         <Card>
-          <Text style={s.cardTitle}>How it’s split</Text>
+          <Text style={s.cardTitle}>{t('How it’s split')}</Text>
           <View style={{ marginTop: space.sm, marginBottom: space.md }}>
             <StackBar
               height={10}
@@ -421,7 +422,7 @@ export default function InvestmentsPortfolioScreen() {
       ) : null}
 
       <Section
-        title="Your holdings"
+        title={t('Your holdings')}
         detail={investments.length ? `${investments.length} ${investments.length === 1 ? 'item' : 'items'}` : undefined}
         action={investments.length ? addButton : undefined}
       >
@@ -429,9 +430,9 @@ export default function InvestmentsPortfolioScreen() {
           <Card padded={false}>
             <EmptyState
               icon="wallet-outline"
-              title="Nothing saved here yet"
-              body="Add a bank certificate, gold, a fund or property to see what it’s worth."
-              action={<Button icon="add" label="Add an item" onPress={openAddInvestment} />}
+              title={t('Nothing saved here yet')}
+              body={t('Add a bank certificate, gold, a fund or property to see what it’s worth.')}
+              action={<Button icon="add" label={t('Add an item')} onPress={openAddInvestment} />}
             />
           </Card>
         ) : (
@@ -466,14 +467,14 @@ export default function InvestmentsPortfolioScreen() {
       <Sheet
         visible={showGoldUpdater}
         onClose={() => setShowGoldUpdater(false)}
-        title="Today’s gold price"
-        subtitle="Updates the value of all your gold."
+        title={t('Today’s gold price')}
+        subtitle={t('Updates the value of all your gold.')}
         primaryLabel="Update gold"
         onPrimary={handleSaveGoldPrices}
         loading={busy === 'gold'}
       >
         <Field
-          label={`24K per gram (${base})`}
+          label={t('24K per gram ({a})', { a: base })}
           keyboardType="decimal-pad"
           inputStyle={tabular}
           value={gold24k}
@@ -484,8 +485,8 @@ export default function InvestmentsPortfolioScreen() {
           }}
         />
         <Field
-          label={`21K per gram (${base})`}
-          hint="Filled in from the 24K price. Change it if your shop’s price differs."
+          label={t('21K per gram ({a})', { a: base })}
+          hint={t('Filled in from the 24K price. Change it if your shop’s price differs.')}
           keyboardType="decimal-pad"
           inputStyle={tabular}
           value={gold21k}
@@ -497,17 +498,17 @@ export default function InvestmentsPortfolioScreen() {
       <Sheet
         visible={!!editingInv}
         onClose={() => setEditingInv(null)}
-        title="Update value"
+        title={t('Update value')}
         subtitle={editingInv?.name}
         primaryLabel="Save value"
         onPrimary={handleSaveValuationEdit}
         loading={busy === 'value'}
       >
         <Field
-          label={`Worth today (${editingInv?.currency_code ?? base})`}
+          label={t('Worth today ({a})', { a: editingInv?.currency_code ?? base })}
           hint={
             editingInv
-              ? `You put in ${formatCurrency(editingInv.principal_cost, editingInv.currency_code)}`
+              ? t('You put in {a}', { a: formatCurrency(editingInv.principal_cost, editingInv.currency_code) })
               : undefined
           }
           keyboardType="decimal-pad"
@@ -525,15 +526,15 @@ export default function InvestmentsPortfolioScreen() {
           setShowAddModal(false);
           setEditingFullInv(null);
         }}
-        title={editingFullInv ? 'Edit holding' : 'Add savings, gold or property'}
-        primaryLabel={editingFullInv ? 'Save changes' : 'Save item'}
+        title={editingFullInv ? t('Edit holding') : t('Add savings, gold or property')}
+        primaryLabel={editingFullInv ? t('Save changes') : t('Save item')}
         onPrimary={handleCreateInvestment}
         onDelete={editingFullInv ? handleDeleteInvestment : undefined}
         loading={busy === 'create'}
       >
         {!editingFullInv ? (
           <View style={{ gap: 6 }}>
-            <Text style={s.fieldLabel}>Type</Text>
+            <Text style={s.fieldLabel}>{t('Type')}</Text>
             <ChoiceChips
               value={assetType}
               onChange={setAssetType}
@@ -543,25 +544,25 @@ export default function InvestmentsPortfolioScreen() {
         ) : null}
 
         <Field
-          label="Name"
+          label={t('Name')}
           value={invName}
           onChangeText={setInvName}
           placeholder={
             assetType === 'cd_tbill'
-              ? 'e.g. NBE 27% certificate'
+              ? t('e.g. NBE 27% certificate')
               : assetType === 'gold'
-              ? 'e.g. 24K gold bar 20g'
+              ? t('e.g. 24K gold bar 20g')
               : assetType === 'stock_fund'
-              ? 'e.g. Azimut gold fund'
-              : 'e.g. New Cairo apartment'
+              ? t('e.g. Azimut gold fund')
+              : t('e.g. New Cairo apartment')
           }
         />
 
         <FieldRow>
           <Field
             style={s.rowField}
-            label="Amount paid"
-            hint={assetType === 'gold' ? 'Leave empty to use today’s price' : undefined}
+            label={t('Amount paid')}
+            hint={assetType === 'gold' ? t('Leave empty to use today’s price') : undefined}
             keyboardType="decimal-pad"
             inputStyle={tabular}
             value={invPrincipal}
@@ -571,8 +572,8 @@ export default function InvestmentsPortfolioScreen() {
           {assetType !== 'cd_tbill' && assetType !== 'gold' ? (
             <Field
               style={s.rowField}
-              label="Worth today"
-              hint="Leave empty if the same"
+              label={t('Worth today')}
+              hint={t('Leave empty if the same')}
               keyboardType="decimal-pad"
               inputStyle={tabular}
               value={invValuation}
@@ -584,11 +585,11 @@ export default function InvestmentsPortfolioScreen() {
 
         {assetType === 'cd_tbill' ? (
           <>
-            <Field label="Bank" value={cdBank} onChangeText={setCdBank} />
+            <Field label={t('Bank')} value={cdBank} onChangeText={setCdBank} />
             <FieldRow>
               <Field
                 style={s.rowField}
-                label="Yearly return (%)"
+                label={t('Yearly return (%)')}
                 keyboardType="decimal-pad"
                 inputStyle={tabular}
                 value={cdRate}
@@ -596,7 +597,7 @@ export default function InvestmentsPortfolioScreen() {
               />
               <Field
                 style={s.rowField}
-                label="Length (months)"
+                label={t('Length (months)')}
                 keyboardType="numeric"
                 inputStyle={tabular}
                 value={cdMonths}
@@ -619,7 +620,7 @@ export default function InvestmentsPortfolioScreen() {
         {assetType === 'gold' ? (
           <>
             <View style={{ gap: 6 }}>
-              <Text style={s.fieldLabel}>Karat</Text>
+              <Text style={s.fieldLabel}>{t('Karat')}</Text>
               <ChoiceChips
                 value={goldKarat}
                 onChange={setGoldKarat}
@@ -630,7 +631,7 @@ export default function InvestmentsPortfolioScreen() {
               />
             </View>
             <Field
-              label="Weight (grams)"
+              label={t('Weight (grams)')}
               keyboardType="decimal-pad"
               inputStyle={tabular}
               value={goldGrams}
@@ -644,15 +645,15 @@ export default function InvestmentsPortfolioScreen() {
           <FieldRow>
             <Field
               style={s.rowField}
-              label="Fund or share code"
+              label={t('Fund or share code')}
               value={stockTicker}
               onChangeText={setStockTicker}
-              placeholder="EGX30"
+              placeholder={t('EGX30')}
               autoCapitalize="characters"
             />
             <Field
               style={s.rowField}
-              label="Units"
+              label={t('Units')}
               keyboardType="decimal-pad"
               inputStyle={tabular}
               value={stockUnits}
@@ -664,17 +665,17 @@ export default function InvestmentsPortfolioScreen() {
 
         {assetType === 'real_estate' ? (
           <View style={{ gap: 6 }}>
-            <Text style={s.fieldLabel}>Still paying for it?</Text>
+            <Text style={s.fieldLabel}>{t('Still paying for it?')}</Text>
             <ChoiceChips<string>
               value={linkedLoanId ?? 'none'}
               onChange={(v) => setLinkedLoanId(v === 'none' ? null : v)}
               options={[
-                { value: 'none', label: 'Fully paid' },
+                { value: 'none', label: t('Fully paid') },
                 ...standalonePlans.map((p) => ({ value: p.id, label: p.title })),
               ]}
             />
             {standalonePlans.length ? (
-              <Text style={s.hint}>Pick its monthly plan so what you still owe is taken off.</Text>
+              <Text style={s.hint}>{t('Pick its monthly plan so what you still owe is taken off.')}</Text>
             ) : null}
           </View>
         ) : null}
@@ -718,29 +719,29 @@ function HoldingCard({
   let stats: { label: string; value: string; color?: string }[] = [];
   if (inv.asset_type === 'cd_tbill') {
     stats = [
-      { label: 'Yearly return', value: `${m.interest_rate_annual ?? 0}%`, color: c.income },
-      { label: 'Pays monthly', value: formatCurrency(monthly, code) },
-      { label: 'Ends', value: m.maturity_date ? formatDateShort(m.maturity_date) : '—' },
+      { label: t('Yearly return'), value: `${m.interest_rate_annual ?? 0}%`, color: c.income },
+      { label: t('Pays monthly'), value: formatCurrency(monthly, code) },
+      { label: t('Ends'), value: m.maturity_date ? formatDateShort(m.maturity_date) : '—' },
     ];
   } else if (inv.asset_type === 'gold') {
     stats = [
-      { label: 'Weight', value: `${m.weight_grams ?? 0} g · ${m.karat ?? '24K'}` },
-      { label: 'Bought at', value: `${formatCurrency(m.buy_price_per_gram || 0, code)}/g` },
-      { label: 'Today', value: `${formatCurrency(m.current_price_per_gram || 0, code)}/g` },
+      { label: t('Weight'), value: `${m.weight_grams ?? 0} g · ${m.karat ?? '24K'}` },
+      { label: t('Bought at'), value: `${formatCurrency(m.buy_price_per_gram || 0, code)}/g` },
+      { label: t('Today'), value: `${formatCurrency(m.current_price_per_gram || 0, code)}/g` },
     ];
   } else if (inv.asset_type === 'stock_fund') {
     stats = [
-      { label: 'Units', value: String(m.units ?? 0) },
-      { label: 'Bought at', value: formatCurrency(m.average_buy_price || 0, code) },
-      { label: 'Today', value: formatCurrency(m.current_unit_price || 0, code) },
+      { label: t('Units'), value: String(m.units ?? 0) },
+      { label: t('Bought at'), value: formatCurrency(m.average_buy_price || 0, code) },
+      { label: t('Today'), value: formatCurrency(m.current_unit_price || 0, code) },
     ];
   } else {
     stats = [
-      { label: 'Paid', value: formatCurrency(inv.principal_cost, code, true) },
-      { label: 'Yours', value: formatCurrency(inv.net_equity, code, true), color: c.income },
+      { label: t('Paid'), value: formatCurrency(inv.principal_cost, code, true) },
+      { label: t('Yours'), value: formatCurrency(inv.net_equity, code, true), color: c.income },
     ];
     if (inv.linked_liability_remaining > 0) {
-      stats.push({ label: 'Still owed', value: formatCurrency(inv.linked_liability_remaining, code, true), color: c.due });
+      stats.push({ label: t('Still owed'), value: formatCurrency(inv.linked_liability_remaining, code, true), color: c.due });
     }
   }
 
@@ -794,27 +795,27 @@ function HoldingCard({
             size="sm"
             variant="income"
             icon="arrow-down"
-            label="Add payout"
+            label={t('Add payout')}
             loading={payoutBusy}
             onPress={onPayout}
-            accessibilityLabel={`Add payout of ${formatCurrency(monthly, code)} from ${inv.name}`}
+            accessibilityLabel={t('Add payout of {a} from {b}', { a: formatCurrency(monthly, code), b: inv.name })}
           />
         ) : null}
         <Button
           size="sm"
           variant="secondary"
           icon="trending-up-outline"
-          label="Update value"
+          label={t('Update value')}
           onPress={onUpdate}
-          accessibilityLabel={`Update value of ${inv.name}`}
+          accessibilityLabel={t('Update value of {a}', { a: inv.name })}
         />
         <Button
           size="sm"
           variant="plain"
           icon="create-outline"
-          label="Edit"
+          label={t('Edit')}
           onPress={onEdit}
-          accessibilityLabel={`Edit ${inv.name}`}
+          accessibilityLabel={t('Edit {a}', { a: inv.name })}
         />
       </View>
     </Card>
@@ -859,7 +860,7 @@ function Sheet({
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={{ flex: 1, backgroundColor: c.overlay }}
       >
-        <Pressable style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} onPress={onClose} accessibilityLabel="Close" />
+        <Pressable style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} onPress={onClose} accessibilityLabel={t('Close')} />
         <ScrollView
           contentContainerStyle={{
             flexGrow: 1,
@@ -883,12 +884,12 @@ function Sheet({
                 <Button
                   variant="danger"
                   icon="trash-outline"
-                  label="Delete"
+                  label={t('Delete')}
                   onPress={onDelete}
                   style={{ marginRight: 'auto' }}
                 />
               ) : null}
-              <Button variant="plain" label="Cancel" onPress={onClose} />
+              <Button variant="plain" label={t('Cancel')} onPress={onClose} />
               <Button label={primaryLabel} onPress={onPrimary} loading={loading} />
             </View>
           </View>

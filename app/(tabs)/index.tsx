@@ -40,17 +40,18 @@ import { useToast } from '@/src/ui/toast';
 import { Sheet } from '@/src/ui/controls';
 import { TransactionEditSheet } from '@/src/components/TransactionEditSheet';
 import { BudgetRow, BudgetsSheet } from '@/src/components/Budgets';
+import { t } from '@/src/i18n';
 
 function countdownPill(days: number, isInflow: boolean): { label: string; tone: 'urgent' | 'soon' | 'normal' | 'income' } {
   if (isInflow) {
     return { label: days <= 0 ? 'TODAY' : `+${days}D`, tone: 'income' };
   }
-  if (days < 0) return { label: `${Math.abs(days)}D LATE`, tone: 'urgent' };
-  if (days === 0) return { label: 'TODAY', tone: 'urgent' };
+  if (days < 0) return { label: t('{a}D LATE', { a: Math.abs(days) }), tone: 'urgent' };
+  if (days === 0) return { label: t('TODAY'), tone: 'urgent' };
   if (days === 1) return { label: '1 DAY', tone: 'urgent' };
-  if (days <= 3) return { label: `${days} DAYS`, tone: 'urgent' };
-  if (days <= 10) return { label: `${days} DAYS`, tone: 'soon' };
-  return { label: `${days} DAYS`, tone: 'normal' };
+  if (days <= 3) return { label: t('{a} DAYS', { a: days }), tone: 'urgent' };
+  if (days <= 10) return { label: t('{a} DAYS', { a: days }), tone: 'soon' };
+  return { label: t('{a} DAYS', { a: days }), tone: 'normal' };
 }
 
 export default function HomeScreen() {
@@ -93,10 +94,10 @@ export default function HomeScreen() {
 
   const pace =
     metrics.dti_ratio_percent < 35
-      ? { label: 'Comfortable month', icon: 'leaf' as const }
+      ? { label: t('Comfortable month'), icon: 'leaf' as const }
       : metrics.dti_ratio_percent < 50
-      ? { label: 'Busy month', icon: 'alert-circle' as const }
-      : { label: 'Heavy bill month', icon: 'warning' as const };
+      ? { label: t('Busy month'), icon: 'alert-circle' as const }
+      : { label: t('Heavy bill month'), icon: 'warning' as const };
 
   const planForSlice = (item: UpcomingObligationItem) =>
     item.schedule_id ? installmentPlans.find((p) => p.schedules.some((sc) => sc.id === item.schedule_id)) : undefined;
@@ -114,7 +115,7 @@ export default function HomeScreen() {
         opts.push({
           value: `credit_card:${card.id}`,
           label: card.name,
-          sub: `Card · ${formatCurrency(card.available_limit, card.currency_code, true)} left`,
+          sub: t('Card · {a} left', { a: formatCurrency(card.available_limit, card.currency_code, true) }),
         });
       }
       return opts;
@@ -126,7 +127,7 @@ export default function HomeScreen() {
         opts.push({
           value: `credit_card:${card.id}`,
           label: card.name,
-          sub: `Card · ${formatCurrency(card.available_limit, card.currency_code, true)} left`,
+          sub: t('Card · {a} left', { a: formatCurrency(card.available_limit, card.currency_code, true) }),
         });
       }
     }
@@ -137,8 +138,8 @@ export default function HomeScreen() {
     const opts = payOptions(item);
     if (!opts.length) {
       notify(
-        'Add a bank or cash account first',
-        item.is_inflow ? 'Payouts go into your bank or cash account.' : 'Payments come out of your bank or cash account.'
+        t('Add a bank or cash account first'),
+        item.is_inflow ? t('Payouts go into your bank or cash account.') : t('Payments come out of your bank or cash account.')
       );
       return;
     }
@@ -204,9 +205,9 @@ export default function HomeScreen() {
         if (item.recurring_income_id) await markRecurringIncomeReceived(item.recurring_income_id, item.due_date);
       }
       await refreshAll();
-      toast(item.is_inflow ? `${item.title} marked received` : `${item.title} marked paid`);
+      toast(item.is_inflow ? t('{a} marked received', { a: item.title }) : t('{a} marked paid', { a: item.title }));
     } catch (e: any) {
-      notify('Could not save that', e?.message || 'Please try again.');
+      notify(t('Could not save that'), e?.message || t('Please try again.'));
     } finally {
       setBusyId(null);
     }
@@ -225,9 +226,9 @@ export default function HomeScreen() {
     try {
       await skipRecurringBill(item.recurring_bill_id);
       await refreshAll();
-      toast(`${item.title} skipped this month`);
+      toast(t('{a} skipped this month', { a: item.title }));
     } catch (e: any) {
-      notify('Could not skip that', e?.message || 'Please try again.');
+      notify(t('Could not skip that'), e?.message || t('Please try again.'));
     }
   };
 
@@ -238,7 +239,7 @@ export default function HomeScreen() {
       await setBaseCurrency(code);
       await refreshAll();
     } catch (e: any) {
-      notify('Could not change the currency', e?.message || 'Please try again.');
+      notify(t('Could not change the currency'), e?.message || t('Please try again.'));
     } finally {
       setChangingCurrency(false);
     }
@@ -265,23 +266,23 @@ export default function HomeScreen() {
   return (
     <Screen onRefresh={refreshAll}>
       <NoteHero
-        label="Left to spend this month"
+        label={t('Left to spend this month')}
         value={formatCurrency(metrics.safe_to_spend_base, base)}
         valueColor={metrics.safe_to_spend_base < 0 ? c.due : undefined}
         badge={<NoteBadge label={pace.label} icon={pace.icon} />}
       >
-        <NoteStat label="Income" value={`+${formatCurrency(metrics.monthly_expected_income_base, base, true)}`} color={c.income} />
-        <NoteStat label="Bills due" value={formatCurrency(metrics.monthly_obligations_due_base, base, true)} color={metrics.monthly_obligations_due_base > 0 ? c.due : undefined} />
-        <NoteStat label="Spent so far" value={formatCurrency(metrics.monthly_daily_expenses_base, base, true)} />
+        <NoteStat label={t('Income')} value={`+${formatCurrency(metrics.monthly_expected_income_base, base, true)}`} color={c.income} />
+        <NoteStat label={t('Bills due')} value={formatCurrency(metrics.monthly_obligations_due_base, base, true)} color={metrics.monthly_obligations_due_base > 0 ? c.due : undefined} />
+        <NoteStat label={t('Spent so far')} value={formatCurrency(metrics.monthly_daily_expenses_base, base, true)} />
       </NoteHero>
 
       {needsSetup ? (
-        <Section title="Get started" detail={`${stepsDone} of 4 done · a few steps and your month is clear`}>
+        <Section title={t('Get started')} detail={t('{a} of 4 done · a few steps and your month is clear', { a: stepsDone })}>
           <Card padded={false}>
             {isFreshSpace ? (
               <View style={s.currencyStep}>
-                <Text style={s.currencyTitle}>Your main currency</Text>
-                <Text style={s.currencySub}>Totals and “Left to spend” are shown in this currency.</Text>
+                <Text style={s.currencyTitle}>{t('Your main currency')}</Text>
+                <Text style={s.currencySub}>{t('Totals and “Left to spend” are shown in this currency.')}</Text>
                 <ChoiceChips
                   value={base}
                   onChange={chooseCurrency}
@@ -294,26 +295,26 @@ export default function HomeScreen() {
             <Row
               first={!isFreshSpace}
               leading={<KindTile kind={hasAccount ? 'income' : 'neutral'} icon={hasAccount ? 'checkmark' : 'wallet-outline'} />}
-              title="Add your bank or cash account"
-              subtitle="Where your salary arrives"
+              title={t('Add your bank or cash account')}
+              subtitle={t('Where your salary arrives')}
               onPress={() => router.push({ pathname: '/accounts', params: { add: 'debit' } })}
             />
             <Row
               leading={<KindTile kind={hasIncome ? 'income' : 'neutral'} icon={hasIncome ? 'checkmark' : 'cash-outline'} />}
-              title="Add your salary"
-              subtitle="So we know what’s left to spend each month"
+              title={t('Add your salary')}
+              subtitle={t('So we know what’s left to spend each month')}
               onPress={() => router.push({ pathname: '/accounts', params: { add: 'income' } })}
             />
             <Row
               leading={<KindTile kind={creditCards.length ? 'income' : 'card'} icon={creditCards.length ? 'checkmark' : 'card-outline'} />}
-              title="Add a credit card"
-              subtitle="See bills before they are due"
+              title={t('Add a credit card')}
+              subtitle={t('See bills before they are due')}
               onPress={() => router.push({ pathname: '/accounts', params: { add: 'card' } })}
             />
             <Row
               leading={<KindTile kind={installmentPlans.length ? 'income' : 'payLater'} icon={installmentPlans.length ? 'checkmark' : 'calendar-outline'} />}
-              title="Add a monthly plan"
-              subtitle="ValU, Sympl, a loan or a card plan"
+              title={t('Add a monthly plan')}
+              subtitle={t('ValU, Sympl, a loan or a card plan')}
               onPress={() => router.push({ pathname: '/installments', params: { add: 'plan' } })}
             />
           </Card>
@@ -322,10 +323,10 @@ export default function HomeScreen() {
 
       <Split ratio={[1.1, 1]}>
         <DepartureBoard
-          title="Next bills due"
+          title={t('Next bills due')}
           countLabel={
             upcomingObligations.length
-              ? `${upcomingObligations.length} UPCOMING`
+              ? t('{a} UPCOMING', { a: upcomingObligations.length })
               : 'CLEAR'
           }
           footer={
@@ -336,7 +337,7 @@ export default function HomeScreen() {
                 style={({ pressed }) => [s.boardMoreRow, pressed && { opacity: 0.72 }]}
               >
                 <Text style={s.boardMoreText}>
-                  {showAllDue ? 'Show less' : `Show all ${upcomingObligations.length} upcoming`}
+                  {showAllDue ? t('Show less') : t('Show all {a} upcoming', { a: upcomingObligations.length })}
                 </Text>
               </Pressable>
             ) : undefined
@@ -344,9 +345,9 @@ export default function HomeScreen() {
         >
           {upcomingObligations.length === 0 ? (
             <View style={{ paddingVertical: space.lg, alignItems: 'center', gap: 4 }}>
-              <Text style={{ ...type.bodyStrong, color: c.boardInk }}>Nothing due in the next 45 days</Text>
+              <Text style={{ ...type.bodyStrong, color: c.boardInk }}>{t('Nothing due in the next 45 days')}</Text>
               <Text style={{ ...type.footnote, color: c.boardInk2, textAlign: 'center' }}>
-                Add rent, a credit card or a monthly plan to see upcoming due dates here.
+                {t('Add rent, a credit card or a monthly plan to see upcoming due dates here.')}
               </Text>
               <Pressable
                 onPress={() => router.push({ pathname: '/installments', params: { add: 'bill' } })}
@@ -354,7 +355,7 @@ export default function HomeScreen() {
                 hitSlop={8}
                 style={({ pressed }) => [{ marginTop: space.xs }, pressed && { opacity: 0.7 }]}
               >
-                <Text style={s.boardMoreText}>Add a regular bill</Text>
+                <Text style={s.boardMoreText}>{t('Add a regular bill')}</Text>
               </Pressable>
             </View>
           ) : (
@@ -370,7 +371,7 @@ export default function HomeScreen() {
                   subtitle={`${item.subtitle} · ${formatDateShort(item.due_date)}`}
                   amount={`${item.is_inflow ? '+' : ''}${formatCurrency(item.amount, item.currency_code)}`}
                   amountColor={item.is_inflow ? '#34D399' : undefined}
-                  actionLabel={item.is_inflow ? 'Received' : 'Mark paid'}
+                  actionLabel={item.is_inflow ? t('Received') : t('Mark paid')}
                   actionLoading={busyId === item.id}
                   onAction={() => openSettle(item)}
                 />
@@ -381,8 +382,8 @@ export default function HomeScreen() {
 
         <View style={{ gap: space.xl }}>
           <Section
-            title="Plan payments ahead"
-            detail="What your monthly plans take each month"
+            title={t('Plan payments ahead')}
+            detail={t('What your monthly plans take each month')}
             action={
               <Segmented
                 style={{ width: 112 }}
@@ -397,18 +398,18 @@ export default function HomeScreen() {
           >
             <Card>
               <View style={s.legend}>
-                <Legend color={c.card} label="Card plans" />
-                <Legend color={c.payLater} label="Pay-later" />
-                <Legend color={c.loan} label="Loans" />
+                <Legend color={c.card} label={t('Card plans')} />
+                <Legend color={c.payLater} label={t('Pay-later')} />
+                <Legend color={c.loan} label={t('Loans')} />
               </View>
               {months.length === 0 ? (
-                <EmptyState icon="calendar-clear-outline" title="No plans yet" body="Add a monthly plan to see how payments drop off." />
+                <EmptyState icon="calendar-clear-outline" title={t('No plans yet')} body={t('Add a monthly plan to see how payments drop off.')} />
               ) : (
                 months.map((m, i) => (
                   <View key={m.month_key} style={s.month}>
                     <View style={s.monthHead}>
                       <Text style={[s.monthLabel, i === 0 && { color: c.tint, fontWeight: '700' }]}>
-                        {i === 0 ? `${m.label} · now` : m.label}
+                        {i === 0 ? t('{a} · now', { a: m.label }) : m.label}
                       </Text>
                       <Text style={s.monthAmount}>{formatCurrency(m.total_installments_base, base, true)}</Text>
                     </View>
@@ -429,9 +430,9 @@ export default function HomeScreen() {
             </Card>
           </Section>
 
-          <Section title="What you’re worth">
+          <Section title={t('What you’re worth')}>
             <Card>
-              <Text style={s.netLabel}>Total after debts</Text>
+              <Text style={s.netLabel}>{t('Total after debts')}</Text>
               <Text style={s.netValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
                 {formatCurrency(metrics.net_worth_base, base)}
               </Text>
@@ -447,17 +448,21 @@ export default function HomeScreen() {
               </View>
               <View style={s.statRow}>
                 <Pressable onPress={() => router.push('/investments')} style={{ flex: 1 }} accessibilityRole="button">
-                  <Stat label="You have" value={formatCurrency(metrics.total_assets_base, base, true)} color={c.income} />
+                  <Stat label={t('You have')} value={formatCurrency(metrics.total_assets_base, base, true)} color={c.income} />
                   <Text style={s.statNote}>
-                    Cash {formatCurrency(metrics.total_liquid_cash_base, base, true)} · Savings{' '}
-                    {formatCurrency(metrics.total_investments_gross_base, base, true)}
+                    {t('Cash {a} · Savings {b}', {
+                      a: formatCurrency(metrics.total_liquid_cash_base, base, true),
+                      b: formatCurrency(metrics.total_investments_gross_base, base, true),
+                    })}
                   </Text>
                 </Pressable>
                 <Pressable onPress={() => router.push('/installments')} style={{ flex: 1 }} accessibilityRole="button">
-                  <Stat label="You owe" value={formatCurrency(metrics.total_liabilities_base, base, true)} color={c.due} />
+                  <Stat label={t('You owe')} value={formatCurrency(metrics.total_liabilities_base, base, true)} color={c.due} />
                   <Text style={s.statNote}>
-                    Cards {formatCurrency(metrics.total_cc_debt_base, base, true)} · Plans{' '}
-                    {formatCurrency(plansTotal, base, true)}
+                    {t('Cards {a} · Plans {b}', {
+                      a: formatCurrency(metrics.total_cc_debt_base, base, true),
+                      b: formatCurrency(plansTotal, base, true),
+                    })}
                   </Text>
                 </Pressable>
               </View>
@@ -468,8 +473,8 @@ export default function HomeScreen() {
 
       {budgetRows.length ? (
         <Section
-          title="Budgets this month"
-          action={<Button variant="plain" size="sm" label="Edit" onPress={() => setShowBudgets(true)} />}
+          title={t('Budgets this month')}
+          action={<Button variant="plain" size="sm" label={t('Edit')} onPress={() => setShowBudgets(true)} />}
         >
           <Card padded={false}>
             {budgetRows.map(([cat, limit], i) => (
@@ -489,19 +494,19 @@ export default function HomeScreen() {
         <Card>
           <View style={s.budgetPrompt}>
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={s.budgetPromptTitle}>Set monthly budgets</Text>
-              <Text style={s.budgetPromptBody}>Get a heads-up before food or shopping runs over.</Text>
+              <Text style={s.budgetPromptTitle}>{t('Set monthly budgets')}</Text>
+              <Text style={s.budgetPromptBody}>{t('Get a heads-up before food or shopping runs over.')}</Text>
             </View>
-            <Button variant="secondary" size="sm" label="Set budgets" onPress={() => setShowBudgets(true)} />
+            <Button variant="secondary" size="sm" label={t('Set budgets')} onPress={() => setShowBudgets(true)} />
           </View>
         </Card>
       ) : null}
 
       <Section
-        title="Recent activity"
+        title={t('Recent activity')}
         action={
           recentTransactions.length ? (
-            <Button variant="plain" size="sm" label="See all" onPress={() => router.push('/history')} />
+            <Button variant="plain" size="sm" label={t('See all')} onPress={() => router.push('/history')} />
           ) : undefined
         }
       >
@@ -509,9 +514,9 @@ export default function HomeScreen() {
           {recentTransactions.length === 0 ? (
             <EmptyState
               icon="receipt-outline"
-              title="No activity yet"
-              body="Add your first expense or income to start tracking."
-              action={<Button label="Add entry" icon="add" onPress={() => router.push('/modal')} />}
+              title={t('No activity yet')}
+              body={t('Add your first expense or income to start tracking.')}
+              action={<Button label={t('Add entry')} icon="add" onPress={() => router.push('/modal')} />}
             />
           ) : (
             recentTransactions.slice(0, 4).map((tx, i) => {
@@ -527,12 +532,12 @@ export default function HomeScreen() {
                       icon={inflow ? 'arrow-down' : isPayment ? 'checkmark' : 'arrow-up'}
                     />
                   }
-                  title={tx.title}
-                  subtitle={`${tx.category} · ${formatDateShort(tx.date)}`}
+                  title={t(tx.title)}
+                  subtitle={`${t(tx.category)} · ${formatDateShort(tx.date)}`}
                   trailing={`${inflow ? '+' : '−'}${formatCurrency(tx.amount, tx.currency_code)}`}
                   trailingColor={inflow ? c.income : undefined}
                   onPress={() => setEditingTx(tx)}
-                  accessibilityLabel={`Edit ${tx.title}`}
+                  accessibilityLabel={t('Edit {a}', { a: tx.title })}
                 />
               );
             })
@@ -545,15 +550,15 @@ export default function HomeScreen() {
 
       <Sheet
         visible={!!paying}
-        title={paying ? (paying.is_inflow ? `Record ${paying.title}` : `Pay ${paying.title}`) : ''}
+        title={paying ? (paying.is_inflow ? t('Record {a}', { a: paying.title }) : t('Pay {a}', { a: paying.title })) : ''}
         onClose={() => setPaying(null)}
       >
         {paying ? (
           <>
             {paying.kind === 'recurring_bill' ? (
               <Field
-                label={`Amount this month (${paying.currency_code})`}
-                hint="Change it if this month’s bill is different."
+                label={t('Amount this month ({a})', { a: paying.currency_code })}
+                hint={t('Change it if this month’s bill is different.')}
                 keyboardType="decimal-pad"
                 value={payAmount}
                 onChangeText={setPayAmount}
@@ -566,17 +571,17 @@ export default function HomeScreen() {
               </Text>
             )}
             <View style={{ gap: 6 }}>
-              <Text style={s.payLabel}>{paying.is_inflow ? 'Paid into' : 'Pay from'}</Text>
+              <Text style={s.payLabel}>{paying.is_inflow ? t('Paid into') : t('Pay from')}</Text>
               <ChoiceChips value={payFrom} onChange={setPayFrom} options={payOptions(paying)} />
             </View>
             <View style={s.sheetActions}>
               {paying.kind === 'recurring_bill' ? (
-                <Button variant="plain" label="Skip this month" onPress={skipBill} style={{ marginRight: 'auto' }} />
+                <Button variant="plain" label={t('Skip this month')} onPress={skipBill} style={{ marginRight: 'auto' }} />
               ) : null}
-              <Button variant="plain" label="Cancel" onPress={() => setPaying(null)} />
+              <Button variant="plain" label={t('Cancel')} onPress={() => setPaying(null)} />
               <Button
                 icon="checkmark"
-                label={paying.is_inflow ? 'Mark received' : 'Mark paid'}
+                label={paying.is_inflow ? t('Mark received') : t('Mark paid')}
                 onPress={confirmSettle}
               />
             </View>

@@ -32,8 +32,10 @@ import {
   generateUUID,
   nowISO,
   todayYMD,
+  formatDateShort,
 } from '@/src/utils/format';
 import { computeNextPayday } from '@/src/utils/payday';
+import { t } from '@/src/i18n';
 
 function computeNextDateForDay(dayOfMonth: number): string {
   const now = new Date();
@@ -176,7 +178,7 @@ export async function setBaseCurrency(code: string): Promise<void> {
 
   // How much one unit of the new main currency is worth in the old one.
   const pivot = target.exchange_rate_to_base;
-  if (!(pivot > 0)) throw new Error(`Set a rate for ${code} first.`);
+  if (!(pivot > 0)) throw new Error(t('Set a rate for {a} first.', { a: code }));
 
   for (const cur of currencies) {
     const oldRate = cur.is_base ? 1 : cur.exchange_rate_to_base;
@@ -471,8 +473,8 @@ export async function payRecurringBill(input: {
     'SELECT * FROM recurring_bills WHERE id = ? AND deleted_at IS NULL;',
     [input.bill_id]
   );
-  if (!bill) throw new Error('This bill no longer exists.');
-  if (!(input.amount > 0)) throw new Error('Enter an amount above zero.');
+  if (!bill) throw new Error(t('This bill no longer exists.'));
+  if (!(input.amount > 0)) throw new Error(t('Enter an amount above zero.'));
 
   await recordTransaction({
     title: bill.title,
@@ -480,7 +482,7 @@ export async function payRecurringBill(input: {
     amount: input.amount,
     currency_code: bill.currency_code,
     category: bill.category,
-    notes: `Regular bill due ${bill.next_due_date}`,
+    notes: t('Regular bill due {a}', { a: formatDateShort(bill.next_due_date) }),
     from_account_type: input.source_type,
     from_account_id: input.source_id,
   });
@@ -748,7 +750,7 @@ export async function payCreditCardStatement(input: {
     'SELECT * FROM credit_cards WHERE id = ?;',
     [input.credit_card_id]
   );
-  if (!card) throw new Error('Credit card not found');
+  if (!card) throw new Error(t('Credit card not found'));
 
   await db.runAsync(
     `UPDATE debit_accounts
@@ -1267,7 +1269,7 @@ export async function settleInstallmentPlanEarly(input: {
     'SELECT * FROM installment_plans WHERE id = ?;',
     [input.plan_id]
   );
-  if (!plan) throw new Error('Installment plan not found');
+  if (!plan) throw new Error(t('Installment plan not found'));
 
   const unpaidSlices = await db.getAllAsync<InstallmentSchedule>(
     `SELECT * FROM installment_schedules
@@ -1512,7 +1514,7 @@ export async function updateTransaction(
     to_account_id: canMove && input.to_account_id !== undefined ? input.to_account_id : existing.to_account_id,
   };
   if (existing.type === 'transfer' && next.from_account_id && next.from_account_id === next.to_account_id) {
-    throw new Error('Pick two different accounts.');
+    throw new Error(t('Pick two different accounts.'));
   }
   const moved =
     next.from_account_type !== existing.from_account_type ||
@@ -1895,7 +1897,7 @@ export async function getUpcomingObligations(daysHorizon = 45): Promise<
       id: `bill-${bill.id}`,
       kind: 'recurring_bill',
       title: bill.title,
-      subtitle: `${bill.category} · every month on day ${bill.day_of_month}`,
+      subtitle: t('{a} · every month on day {b}', { a: t(bill.category), b: bill.day_of_month }),
       due_date: bill.next_due_date,
       days_until_due: daysUntil,
       amount: bill.amount,
@@ -1918,8 +1920,8 @@ export async function getUpcomingObligations(daysHorizon = 45): Promise<
         items.push({
           id: `cc-stmt-${card.id}`,
           kind: 'cc_statement',
-          title: `${card.name} Statement`,
-          subtitle: `${card.bank_name} •••• ${card.last_four} (Grace Period Due)`,
+          title: t('{a} bill', { a: card.name }),
+          subtitle: `${card.bank_name} •••• ${card.last_four}`,
           due_date: card.next_due_date,
           days_until_due: daysUntil,
           amount: card.current_statement_balance,
@@ -1953,7 +1955,7 @@ export async function getUpcomingObligations(daysHorizon = 45): Promise<
           id: `slice-${slice.id}`,
           kind,
           title: `${plan.title} (${slice.installment_number}/${plan.tenure_months})`,
-          subtitle: `${plan.source_label} • ${plan.merchant_or_lender}`,
+          subtitle: `${plan.source_label.replace(/^CC:\s*/, t('Card') + ' · ').replace(/^BNPL:\s*/, '').replace('Direct / Standalone Loan', t('Personal loan'))} • ${plan.merchant_or_lender}`,
           due_date: slice.due_date,
           days_until_due: daysUntil,
           amount: slice.total_amount,
@@ -1978,8 +1980,8 @@ export async function getUpcomingObligations(daysHorizon = 45): Promise<
         items.push({
           id: `cd-yield-${inv.id}`,
           kind: 'cd_yield',
-          title: `${inv.name} Yield`,
-          subtitle: `${inv.metadata.bank_name || 'Bank CD'} (${inv.metadata.interest_rate_annual}% p.a.)`,
+          title: t('{a} payout', { a: inv.name }),
+          subtitle: t('{a} ({b}% a year)', { a: inv.metadata.bank_name || t('Bank certificate'), b: inv.metadata.interest_rate_annual }),
           due_date: nextYieldDate,
           days_until_due: daysUntil,
           amount: inv.metadata.expected_monthly_yield,
@@ -2007,8 +2009,8 @@ export async function getUpcomingObligations(daysHorizon = 45): Promise<
         kind: 'recurring_income',
         title: inc.title,
         subtitle: payday.shifted
-          ? `Moved early from day ${inc.day_of_month} (${payday.reason})`
-          : `Monthly payday (day ${inc.day_of_month})`,
+          ? t('Moved early from day {a} ({b})', { a: inc.day_of_month, b: payday.reason })
+          : t('Monthly payday (day {a})', { a: inc.day_of_month }),
         due_date: payday.adjustedDate,
         days_until_due: daysUntil,
         amount: inc.amount,

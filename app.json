@@ -56,6 +56,16 @@
         {
           "faceIDPermission": "Allow Finance Tracker to use Face ID to unlock your money data."
         }
+      ],
+      [
+        "expo-localization",
+        {
+          "supportsRTL": true,
+          "supportedLocales": [
+            "en",
+            "ar"
+          ]
+        }
       ]
     ],
     "experiments": {

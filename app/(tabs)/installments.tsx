@@ -66,14 +66,15 @@ import {
 } from '@/src/ui/theme';
 import { useLayout } from '@/src/ui/layout';
 import { confirmAction, notify } from '@/src/ui/dialog';
+import { dirIcon, t } from '@/src/i18n';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 type Filter = 'all' | InstallmentSourceType;
 
 const SOURCE_META: Record<InstallmentSourceType, { kind: MoneyKind; label: string; icon: IconName }> = {
-  credit_card: { kind: 'card', label: 'Card plan', icon: 'card' },
-  microfinance: { kind: 'payLater', label: 'Pay-later', icon: 'bag-handle' },
-  standalone: { kind: 'loan', label: 'Loan', icon: 'car' },
+  credit_card: { kind: 'card', label: t('Card plan'), icon: 'card' },
+  microfinance: { kind: 'payLater', label: t('Pay-later'), icon: 'bag-handle' },
+  standalone: { kind: 'loan', label: t('Loan'), icon: 'car' },
 };
 
 /** "CC: CIB Visa" -> "Card plan · CIB Visa" */
@@ -229,7 +230,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
 
   const handleSaveProvider = async () => {
     if (!provName.trim() || !(Number(provLimit) > 0)) {
-      notify('A couple of details missing', 'Enter the service name and your total spending limit.');
+      notify(t('A couple of details missing'), t('Enter the service name and your total spending limit.'));
       return;
     }
     setBusy('provider');
@@ -254,7 +255,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
       setShowAddProvider(false);
       await refreshAll();
     } catch (e: any) {
-      notify('Could not save that', e?.message || 'Please try again.');
+      notify(t('Could not save that'), e?.message || t('Please try again.'));
     } finally {
       setBusy(null);
     }
@@ -263,8 +264,8 @@ export default function InstallmentsAndMicrofinanceScreen() {
   const handleDeleteProvider = async () => {
     if (!editingProvider) return;
     const ok = await confirmAction(
-      `Delete ${editingProvider.name}?`,
-      'This removes the pay-later service from your list.',
+      t('Delete {a}?', { a: editingProvider.name }),
+      t('This removes the pay-later service from your list.'),
       'Delete',
       true
     );
@@ -276,7 +277,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
       setShowAddProvider(false);
       await refreshAll();
     } catch (e: any) {
-      notify('Could not delete that', e?.message || 'Please try again.');
+      notify(t('Could not delete that'), e?.message || t('Please try again.'));
     } finally {
       setBusy(null);
     }
@@ -295,7 +296,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
   const handleSaveEditedPlan = async () => {
     if (!editingPlan) return;
     if (!planTitle.trim()) {
-      notify('Missing details', 'Enter a title for this plan.');
+      notify(t('Missing details'), t('Enter a title for this plan.'));
       return;
     }
     setBusy('edit-plan');
@@ -310,7 +311,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
       setEditingPlan(null);
       await refreshAll();
     } catch (e: any) {
-      notify('Could not save that', e?.message || 'Please try again.');
+      notify(t('Could not save that'), e?.message || t('Please try again.'));
     } finally {
       setBusy(null);
     }
@@ -318,8 +319,8 @@ export default function InstallmentsAndMicrofinanceScreen() {
 
   const handleDeletePlan = async (plan: InstallmentPlanWithSchedules) => {
     const ok = await confirmAction(
-      `Delete ${plan.title}?`,
-      'This removes the monthly plan and its remaining schedule.',
+      t('Delete {a}?', { a: plan.title }),
+      t('This removes the monthly plan and its remaining schedule.'),
       'Delete',
       true
     );
@@ -331,7 +332,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
       setEditingPlan(null);
       await refreshAll();
     } catch (e: any) {
-      notify('Could not delete that', e?.message || 'Please try again.');
+      notify(t('Could not delete that'), e?.message || t('Please try again.'));
     } finally {
       setBusy(null);
     }
@@ -339,11 +340,11 @@ export default function InstallmentsAndMicrofinanceScreen() {
 
   const handleCreatePlan = async () => {
     if (!planTitle.trim() || !(Number(planPrice) > 0)) {
-      notify('A couple of details missing', 'Enter what you bought and the total price.');
+      notify(t('A couple of details missing'), t('Enter what you bought and the total price.'));
       return;
     }
     if ((Number(planDownPayment) || 0) > Number(planPrice)) {
-      notify('Check the upfront payment', 'What you paid upfront can’t be more than the total price.');
+      notify(t('Check the upfront payment'), t('What you paid upfront can’t be more than the total price.'));
       return;
     }
     setBusy('plan');
@@ -377,7 +378,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
       setShowAddPlan(false);
       await refreshAll();
     } catch (e: any) {
-      notify('Could not save that', e?.message || 'Please try again.');
+      notify(t('Could not save that'), e?.message || t('Please try again.'));
     } finally {
       setBusy(null);
     }
@@ -385,9 +386,9 @@ export default function InstallmentsAndMicrofinanceScreen() {
 
   const handlePaySingleSlice = async (plan: InstallmentPlanWithSchedules, slice: InstallmentSchedule) => {
     const ok = await confirmAction(
-      'Mark as paid?',
-      `Month ${slice.installment_number} of ${plan.title}: ${formatCurrency(slice.total_amount, plan.currency_code)}.`,
-      'Mark paid'
+      t('Mark as paid?'),
+      t('Month {a} of {b}: {c}.', { a: slice.installment_number, b: plan.title, c: formatCurrency(slice.total_amount, plan.currency_code) }),
+      t('Mark paid')
     );
     if (!ok) return;
     setBusy(slice.id);
@@ -395,7 +396,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
       await payInstallmentSlice({ schedule_id: slice.id });
       await refreshAll();
     } catch (e: any) {
-      notify('Could not save that', e?.message || 'Please try again.');
+      notify(t('Could not save that'), e?.message || t('Please try again.'));
     } finally {
       setBusy(null);
     }
@@ -417,13 +418,13 @@ export default function InstallmentsAndMicrofinanceScreen() {
     const payAccount = settlementAccountId || debitAccounts[0]?.id;
     const account = debitAccounts.find((a) => a.id === payAccount);
     if (!payAccount || !account) {
-      notify('Choose an account', 'Pick the bank or cash account to pay from.');
+      notify(t('Choose an account'), t('Pick the bank or cash account to pay from.'));
       return;
     }
     const ok = await confirmAction(
-      'Pay off this plan?',
-      `${formatCurrency(computedEarlyPayoff, selectedPlan.currency_code)} comes out of ${account.name} and closes ${selectedPlan.title}.`,
-      'Pay off'
+      t('Pay off this plan?'),
+      t('{a} comes out of {b} and closes {c}.', { a: formatCurrency(computedEarlyPayoff, selectedPlan.currency_code), b: account.name, c: selectedPlan.title }),
+      t('Pay off')
     );
     if (!ok) return;
     setBusy('settle');
@@ -438,7 +439,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
       setSelectedPlanId(null);
       await refreshAll();
     } catch (e: any) {
-      notify('Could not save that', e?.message || 'Please try again.');
+      notify(t('Could not save that'), e?.message || t('Please try again.'));
     } finally {
       setBusy(null);
     }
@@ -459,7 +460,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
       <Screen onRefresh={refreshAll}>
         <NoteHero
           bg={noteArt.payLater}
-          label="Paid each month for plans"
+          label={t('Paid each month for plans')}
           value={formatCurrency(summary.monthly, base)}
           badge={
             summary.nextDue ? (
@@ -467,17 +468,17 @@ export default function InstallmentsAndMicrofinanceScreen() {
                 icon={summary.nextDue < todayYMD() ? 'alert-circle' : 'calendar-outline'}
                 label={
                   summary.nextDue < todayYMD()
-                    ? `Overdue since ${formatDateShort(summary.nextDue)}`
-                    : `Next due ${formatDateShort(summary.nextDue)}`
+                    ? t('Overdue since {a}', { a: formatDateShort(summary.nextDue) })
+                    : t('Next due {a}', { a: formatDateShort(summary.nextDue) })
                 }
               />
             ) : undefined
           }
         >
-          <NoteStat label="Left to pay" value={formatCurrency(summary.left, base, true)} />
-          <NoteStat label="Active plans" value={String(summary.active.length)} />
+          <NoteStat label={t('Left to pay')} value={formatCurrency(summary.left, base, true)} />
+          <NoteStat label={t('Active plans')} value={String(summary.active.length)} />
           <NoteStat
-            label="Next to finish"
+            label={t('Next to finish')}
             value={summary.soonest ? formatMonthShort(summary.soonest.last.slice(0, 7)) : '—'}
           />
         </NoteHero>
@@ -485,15 +486,15 @@ export default function InstallmentsAndMicrofinanceScreen() {
         <RegularBillsSection openAdd={add === 'bill'} />
 
         <Section
-          title="Pay-later limits"
-          detail="ValU, Sympl, Souhoola, Contact and others"
+          title={t('Pay-later limits')}
+          detail={t('ValU, Sympl, Souhoola, Contact and others')}
           action={
             <Button
               size="sm"
               variant="secondary"
               icon="add"
-              label="Add"
-              accessibilityLabel="Add pay-later service"
+              label={t('Add')}
+              accessibilityLabel={t('Add pay-later service')}
               onPress={openAddProvider}
             />
           }
@@ -502,8 +503,8 @@ export default function InstallmentsAndMicrofinanceScreen() {
             <Card>
               <EmptyState
                 icon="bag-handle-outline"
-                title="No pay-later services yet"
-                body="Add ValU, Sympl or another service to track how much of your limit is left."
+                title={t('No pay-later services yet')}
+                body={t('Add ValU, Sympl or another service to track how much of your limit is left.')}
               />
             </Card>
           ) : (
@@ -524,8 +525,8 @@ export default function InstallmentsAndMicrofinanceScreen() {
                         </Text>
                         <Text style={s.meta} numberOfLines={1}>
                           {prov.active_plans_count > 0
-                            ? `${prov.active_plans_count} active · used ${formatCurrency(prov.utilized_principal, prov.currency_code, true)}`
-                            : 'Not in use'}
+                            ? t('{a} active · used {b}', { a: prov.active_plans_count, b: formatCurrency(prov.utilized_principal, prov.currency_code, true) })
+                            : t('Not in use')}
                         </Text>
                       </View>
                       <View style={{ alignItems: 'flex-end', flexShrink: 0 }}>
@@ -539,7 +540,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
                       <IconButton
                         icon="create-outline"
                         variant="plain"
-                        label={`Edit ${prov.name}`}
+                        label={t('Edit {a}', { a: prov.name })}
                         onPress={() => openEditProvider(prov)}
                       />
                     </View>
@@ -552,13 +553,13 @@ export default function InstallmentsAndMicrofinanceScreen() {
         </Section>
 
         <Section
-          title="Monthly plans"
-          detail="Bar length shows how long each plan runs"
+          title={t('Monthly plans')}
+          detail={t('Bar length shows how long each plan runs')}
           action={
             <Button
               size="sm"
               icon="add"
-              label="Add plan"
+              label={t('Add plan')}
               onPress={() => setShowAddPlan(true)}
             />
           }
@@ -567,10 +568,10 @@ export default function InstallmentsAndMicrofinanceScreen() {
             value={filterType}
             onChange={setFilterType}
             options={[
-              { value: 'all', label: 'All', count: counts.all },
-              { value: 'microfinance', label: 'Pay-later', count: counts.microfinance },
-              { value: 'credit_card', label: 'Card plans', count: counts.credit_card },
-              { value: 'standalone', label: 'Loans', count: counts.standalone },
+              { value: 'all', label: t('All'), count: counts.all },
+              { value: 'microfinance', label: t('Pay-later'), count: counts.microfinance },
+              { value: 'credit_card', label: t('Card plans'), count: counts.credit_card },
+              { value: 'standalone', label: t('Loans'), count: counts.standalone },
             ]}
           />
 
@@ -578,15 +579,15 @@ export default function InstallmentsAndMicrofinanceScreen() {
             <Card>
               <EmptyState
                 icon="calendar-clear-outline"
-                title={filterType === 'all' ? 'No monthly plans yet' : 'Nothing here'}
+                title={filterType === 'all' ? t('No monthly plans yet') : t('Nothing here')}
                 body={
                   filterType === 'all'
-                    ? 'Add something you’re paying off monthly to see its schedule and payoff options.'
-                    : 'No plans of this kind. Try another filter.'
+                    ? t('Add something you’re paying off monthly to see its schedule and payoff options.')
+                    : t('No plans of this kind. Try another filter.')
                 }
                 action={
                   filterType === 'all' ? (
-                    <Button icon="add" label="Add plan" onPress={() => setShowAddPlan(true)} />
+                    <Button icon="add" label={t('Add plan')} onPress={() => setShowAddPlan(true)} />
                   ) : undefined
                 }
               />
@@ -608,7 +609,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
         title={selectedPlan?.title ?? ''}
         subtitle={
           selectedPlan
-            ? `${selectedPlan.merchant_or_lender} · ${selectedPlan.paid_count} of ${selectedPlan.tenure_months} months paid`
+            ? t('{a} · {b} of {c} months paid', { a: selectedPlan.merchant_or_lender, b: selectedPlan.paid_count, c: selectedPlan.tenure_months })
             : undefined
         }
       >
@@ -617,11 +618,11 @@ export default function InstallmentsAndMicrofinanceScreen() {
             <Card>
               <View style={s.statWrap}>
                 <Stat
-                  label="Each month"
+                  label={t('Each month')}
                   value={formatCurrency(selectedPlan.monthly_installment, selectedPlan.currency_code)}
                 />
                 <Stat
-                  label="Left to pay"
+                  label={t('Left to pay')}
                   value={formatCurrency(selectedPlan.remaining_total, selectedPlan.currency_code)}
                 />
               </View>
@@ -636,7 +637,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
                   size="sm"
                   variant="secondary"
                   icon="create-outline"
-                  label="Edit plan"
+                  label={t('Edit plan')}
                   onPress={() => openEditPlan(selectedPlan)}
                   style={{ flex: 1 }}
                 />
@@ -644,7 +645,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
                   size="sm"
                   variant="danger"
                   icon="trash-outline"
-                  label="Delete"
+                  label={t('Delete')}
                   loading={busy === 'delete-plan'}
                   onPress={() => handleDeletePlan(selectedPlan)}
                 />
@@ -653,7 +654,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
 
             {isActive(selectedPlan) ? (
               <View style={{ gap: space.sm }}>
-                <Text style={s.sheetHeading}>Pay off early</Text>
+                <Text style={s.sheetHeading}>{t('Pay off early')}</Text>
                 <Card>
                   <Text style={s.body}>
                     Paying monthly, you have{' '}
@@ -667,14 +668,14 @@ export default function InstallmentsAndMicrofinanceScreen() {
                   <View style={{ marginTop: space.md }}>
                     <Pairs min={130}>
                       <Field
-                        label="Interest waived (%)"
+                        label={t('Interest waived (%)')}
                         keyboardType="decimal-pad"
                         value={rebatePercent}
                         onChangeText={setRebatePercent}
                         inputStyle={tabular}
                       />
                       <Field
-                        label="Early closing fee"
+                        label={t('Early closing fee')}
                         keyboardType="decimal-pad"
                         value={penaltyFee}
                         onChangeText={setPenaltyFee}
@@ -684,7 +685,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
                   </View>
                   {debitAccounts.length > 0 ? (
                     <View style={{ marginTop: space.md, gap: 6 }}>
-                      <Text style={s.fieldLabel}>Pay from</Text>
+                      <Text style={s.fieldLabel}>{t('Pay from')}</Text>
                       <ChoiceChips
                         value={settlementAccountId || debitAccounts[0]?.id}
                         onChange={setSettlementAccountId}
@@ -697,7 +698,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
                     </View>
                   ) : (
                     <Text style={[s.meta, { marginTop: space.md, color: c.due }]}>
-                      Add a bank or cash account to pay off early.
+                      {t('Add a bank or cash account to pay off early.')}
                     </Text>
                   )}
                   <View style={{ marginTop: space.md }}>
@@ -705,7 +706,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
                   </View>
                   <View style={s.payoffRow}>
                     <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text style={s.meta}>One payment of</Text>
+                      <Text style={s.meta}>{t('One payment of')}</Text>
                       <Text style={s.payoffValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
                         {formatCurrency(computedEarlyPayoff, selectedPlan.currency_code)}
                       </Text>
@@ -716,7 +717,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
                       ) : null}
                     </View>
                     <Button
-                      label="Pay off"
+                      label={t('Pay off')}
                       icon="checkmark-done"
                       loading={busy === 'settle'}
                       disabled={debitAccounts.length === 0}
@@ -728,7 +729,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
             ) : null}
 
             <View style={{ gap: space.sm }}>
-              <Text style={s.sheetHeading}>Schedule</Text>
+              <Text style={s.sheetHeading}>{t('Schedule')}</Text>
               <Card padded={false}>
                 {selectedPlan.schedules.map((slice, i) => {
                   const paid = slice.status === 'paid' || slice.status === 'settled_early';
@@ -750,13 +751,13 @@ export default function InstallmentsAndMicrofinanceScreen() {
                         <Text style={s.meta} numberOfLines={2}>
                           {paid
                             ? slice.status === 'settled_early'
-                              ? 'Paid early'
-                              : 'Paid'
+                              ? t('Paid early')
+                              : t('Paid')
                             : billed
-                            ? 'On your card bill'
-                            : `Month ${slice.installment_number}`}
+                            ? t('On your card bill')
+                            : t('Month {a}', { a: slice.installment_number })}
                           {slice.fee_amount > 0
-                            ? ` · incl. ${formatCurrency(slice.fee_amount, selectedPlan.currency_code)} fee`
+                            ? ` ${t('· incl. {a} fee', { a: formatCurrency(slice.fee_amount, selectedPlan.currency_code) })}`
                             : ''}
                         </Text>
                       </View>
@@ -771,10 +772,10 @@ export default function InstallmentsAndMicrofinanceScreen() {
                           <Button
                             size="sm"
                             variant={isNext ? 'secondary' : 'plain'}
-                            label="Mark paid"
+                            label={t('Mark paid')}
                             loading={busy === slice.id}
                             onPress={() => handlePaySingleSlice(selectedPlan, slice)}
-                            accessibilityLabel={`Mark month ${slice.installment_number} paid`}
+                            accessibilityLabel={t('Mark month {a} paid', { a: slice.installment_number })}
                           />
                         ) : null}
                       </View>
@@ -791,28 +792,28 @@ export default function InstallmentsAndMicrofinanceScreen() {
       <Sheet
         visible={showAddPlan}
         onClose={() => setShowAddPlan(false)}
-        title="Add a monthly plan"
+        title={t('Add a monthly plan')}
         footer={
           <>
-            <Button variant="plain" label="Cancel" onPress={() => setShowAddPlan(false)} style={{ flex: 1 }} />
-            <Button label="Save plan" loading={busy === 'plan'} onPress={handleCreatePlan} style={{ flex: 1 }} />
+            <Button variant="plain" label={t('Cancel')} onPress={() => setShowAddPlan(false)} style={{ flex: 1 }} />
+            <Button label={t('Save plan')} loading={busy === 'plan'} onPress={handleCreatePlan} style={{ flex: 1 }} />
           </>
         }
       >
-        <FormGroup label="How are you paying?">
+        <FormGroup label={t('How are you paying?')}>
           <ChoiceChips<InstallmentSourceType>
             value={planSourceType}
             onChange={changeSourceType}
             options={[
-              { value: 'microfinance', label: 'Pay-later app' },
-              { value: 'credit_card', label: 'Card plan' },
-              { value: 'standalone', label: 'Personal or auto loan' },
+              { value: 'microfinance', label: t('Pay-later app') },
+              { value: 'credit_card', label: t('Card plan') },
+              { value: 'standalone', label: t('Personal or auto loan') },
             ]}
           />
         </FormGroup>
 
         {planSourceType === 'microfinance' ? (
-          <FormGroup label="Which app?">
+          <FormGroup label={t('Which app?')}>
             {microfinanceProviders.length ? (
               <ChoiceChips
                 value={effProviderId}
@@ -820,17 +821,17 @@ export default function InstallmentsAndMicrofinanceScreen() {
                 options={microfinanceProviders.map((p) => ({
                   value: p.id,
                   label: p.name,
-                  sub: `${formatCurrency(p.available_limit, p.currency_code, true)} left`,
+                  sub: t('{a} left', { a: formatCurrency(p.available_limit, p.currency_code, true) }),
                 }))}
               />
             ) : (
-              <Text style={s.meta}>Add a pay-later service first so this plan counts against its limit.</Text>
+              <Text style={s.meta}>{t('Add a pay-later service first so this plan counts against its limit.')}</Text>
             )}
           </FormGroup>
         ) : null}
 
         {planSourceType === 'credit_card' ? (
-          <FormGroup label="Which card?">
+          <FormGroup label={t('Which card?')}>
             {creditCards.length ? (
               <ChoiceChips
                 value={effCardId}
@@ -838,20 +839,20 @@ export default function InstallmentsAndMicrofinanceScreen() {
                 options={creditCards.map((cc) => ({
                   value: cc.id,
                   label: cc.name,
-                  sub: `${formatCurrency(cc.available_limit, cc.currency_code, true)} left`,
+                  sub: t('{a} left', { a: formatCurrency(cc.available_limit, cc.currency_code, true) }),
                 }))}
               />
             ) : (
-              <Text style={s.meta}>Add a credit card on the Accounts tab first.</Text>
+              <Text style={s.meta}>{t('Add a credit card on the Accounts tab first.')}</Text>
             )}
           </FormGroup>
         ) : null}
 
         <Pairs min={140}>
-          <Field label="What did you buy?" value={planTitle} onChangeText={setPlanTitle} placeholder="e.g. iPhone 16 Pro" />
-          <Field label="Store or bank" value={planMerchant} onChangeText={setPlanMerchant} placeholder="e.g. B.TECH" />
+          <Field label={t('What did you buy?')} value={planTitle} onChangeText={setPlanTitle} placeholder={t('e.g. iPhone 16 Pro')} />
+          <Field label={t('Store or bank')} value={planMerchant} onChangeText={setPlanMerchant} placeholder={t('e.g. B.TECH')} />
           <Field
-            label={`Total price (${base})`}
+            label={t('Total price ({a})', { a: base })}
             keyboardType="decimal-pad"
             value={planPrice}
             onChangeText={setPlanPrice}
@@ -859,7 +860,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
             inputStyle={tabular}
           />
           <Field
-            label="Paid upfront"
+            label={t('Paid upfront')}
             keyboardType="decimal-pad"
             value={planDownPayment}
             onChangeText={setPlanDownPayment}
@@ -867,7 +868,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
             inputStyle={tabular}
           />
           <Field
-            label="One-time fee"
+            label={t('One-time fee')}
             keyboardType="decimal-pad"
             value={planAdminFee}
             onChangeText={setPlanAdminFee}
@@ -875,7 +876,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
             inputStyle={tabular}
           />
           <Field
-            label="Total interest"
+            label={t('Total interest')}
             keyboardType="decimal-pad"
             value={planTotalInterest}
             onChangeText={setPlanTotalInterest}
@@ -883,7 +884,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
             inputStyle={tabular}
           />
           <Field
-            label="Months"
+            label={t('Months')}
             keyboardType="numeric"
             value={planTenure}
             onChangeText={setPlanTenure}
@@ -891,7 +892,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
             inputStyle={tabular}
           />
           <Field
-            label="Payment day (1–28)"
+            label={t('Payment day (1–28)')}
             keyboardType="numeric"
             value={planDueDay}
             onChangeText={setPlanDueDay}
@@ -900,7 +901,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
           />
         </Pairs>
 
-        <FormGroup label="Pay each month from">
+        <FormGroup label={t('Pay each month from')}>
           {debitAccounts.length || (planSourceType === 'microfinance' && creditCards.length) ? (
             <ChoiceChips
               value={`${planPaySourceType}:${effPaySourceId}`}
@@ -917,13 +918,13 @@ export default function InstallmentsAndMicrofinanceScreen() {
               ]}
             />
           ) : (
-            <Text style={s.meta}>Add a bank or cash account on the Accounts tab.</Text>
+            <Text style={s.meta}>{t('Add a bank or cash account on the Accounts tab.')}</Text>
           )}
         </FormGroup>
 
         {Number(planDownPayment) > 0 ? (
           <View style={s.switchRow}>
-            <Text style={[s.body, { flex: 1 }]}>Take the upfront payment from my balance now</Text>
+            <Text style={[s.body, { flex: 1 }]}>{t('Take the upfront payment from my balance now')}</Text>
             <Switch
               value={deductDownNow}
               onValueChange={setDeductDownNow}
@@ -938,28 +939,28 @@ export default function InstallmentsAndMicrofinanceScreen() {
       <Sheet
         visible={!!editingPlan}
         onClose={() => setEditingPlan(null)}
-        title="Edit monthly plan"
+        title={t('Edit monthly plan')}
         footer={
           <>
             {editingPlan ? (
               <Button
                 variant="danger"
                 icon="trash-outline"
-                label="Delete"
+                label={t('Delete')}
                 loading={busy === 'delete-plan'}
                 onPress={() => handleDeletePlan(editingPlan)}
               />
             ) : null}
-            <Button variant="plain" label="Cancel" onPress={() => setEditingPlan(null)} />
-            <Button label="Save changes" loading={busy === 'edit-plan'} onPress={handleSaveEditedPlan} style={{ flex: 1 }} />
+            <Button variant="plain" label={t('Cancel')} onPress={() => setEditingPlan(null)} />
+            <Button label={t('Save changes')} loading={busy === 'edit-plan'} onPress={handleSaveEditedPlan} style={{ flex: 1 }} />
           </>
         }
       >
         <Pairs min={140}>
-          <Field label="What did you buy?" value={planTitle} onChangeText={setPlanTitle} placeholder="e.g. iPhone 16 Pro" />
-          <Field label="Store or bank" value={planMerchant} onChangeText={setPlanMerchant} placeholder="e.g. B.TECH" />
+          <Field label={t('What did you buy?')} value={planTitle} onChangeText={setPlanTitle} placeholder={t('e.g. iPhone 16 Pro')} />
+          <Field label={t('Store or bank')} value={planMerchant} onChangeText={setPlanMerchant} placeholder={t('e.g. B.TECH')} />
           <Field
-            label="Payment day (1–28)"
+            label={t('Payment day (1–28)')}
             keyboardType="numeric"
             value={planDueDay}
             onChangeText={setPlanDueDay}
@@ -967,7 +968,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
             inputStyle={tabular}
           />
         </Pairs>
-        <FormGroup label="Pay each month from">
+        <FormGroup label={t('Pay each month from')}>
           {debitAccounts.length || (editingPlan?.source_type === 'microfinance' && creditCards.length) ? (
             <ChoiceChips
               value={`${planPaySourceType}:${effPaySourceId}`}
@@ -984,7 +985,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
               ]}
             />
           ) : (
-            <Text style={s.meta}>Add a bank or cash account on the Accounts tab.</Text>
+            <Text style={s.meta}>{t('Add a bank or cash account on the Accounts tab.')}</Text>
           )}
         </FormGroup>
       </Sheet>
@@ -996,22 +997,22 @@ export default function InstallmentsAndMicrofinanceScreen() {
           setShowAddProvider(false);
           setEditingProvider(null);
         }}
-        title={editingProvider ? 'Edit pay-later service' : 'Add a pay-later service'}
-        subtitle="Track your limit on ValU, Sympl, Souhoola, Contact, Forsa and more."
+        title={editingProvider ? t('Edit pay-later service') : t('Add a pay-later service')}
+        subtitle={t('Track your limit on ValU, Sympl, Souhoola, Contact, Forsa and more.')}
         footer={
           <>
             {editingProvider ? (
               <Button
                 variant="danger"
                 icon="trash-outline"
-                label="Delete"
+                label={t('Delete')}
                 loading={busy === 'provider'}
                 onPress={handleDeleteProvider}
               />
             ) : null}
             <Button
               variant="plain"
-              label="Cancel"
+              label={t('Cancel')}
               onPress={() => {
                 setShowAddProvider(false);
                 setEditingProvider(null);
@@ -1019,7 +1020,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
               style={{ flex: 1 }}
             />
             <Button
-              label={editingProvider ? 'Save changes' : 'Save service'}
+              label={editingProvider ? t('Save changes') : t('Save service')}
               loading={busy === 'provider'}
               onPress={handleSaveProvider}
               style={{ flex: 1 }}
@@ -1027,9 +1028,9 @@ export default function InstallmentsAndMicrofinanceScreen() {
           </>
         }
       >
-        <Field label="Service name" value={provName} onChangeText={setProvName} placeholder="e.g. ValU" />
+        <Field label={t('Service name')} value={provName} onChangeText={setProvName} placeholder={t('e.g. ValU')} />
         <Field
-          label={`Total approved limit (${base})`}
+          label={t('Total approved limit ({a})', { a: base })}
           keyboardType="decimal-pad"
           value={provLimit}
           onChangeText={setProvLimit}
@@ -1067,7 +1068,7 @@ function PlanCard({
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${plan.title}, ${formatCurrency(plan.monthly_installment, plan.currency_code)} a month. Open schedule and early payoff`}
+      accessibilityLabel={t('{a}, {b} a month. Open schedule and early payoff', { a: plan.title, b: formatCurrency(plan.monthly_installment, plan.currency_code) })}
       style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1 })}
     >
       <Card padded={false}>
@@ -1078,13 +1079,13 @@ function PlanCard({
               <Text style={s.planTitle} numberOfLines={2}>
                 {plan.title}
               </Text>
-              <Pill kind={active ? meta.kind : 'income'} label={active ? sourcePillLabel(plan) : 'Paid off'} />
+              <Pill kind={active ? meta.kind : 'income'} label={active ? sourcePillLabel(plan) : t('Paid off')} />
             </View>
             <View style={s.planAmountCol}>
               <Text style={s.planAmount} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
                 {formatCurrency(plan.monthly_installment, plan.currency_code)}
               </Text>
-              <Text style={s.metaRight}>a month</Text>
+              <Text style={s.metaRight}>{t('a month')}</Text>
             </View>
           </View>
 
@@ -1093,7 +1094,7 @@ function PlanCard({
             <View style={s.between}>
               <Text style={s.meta}>
                 {plan.paid_count} of {plan.tenure_months} paid
-                {onCardBill > 0 ? ` · ${onCardBill} on card bill` : ''}
+                {onCardBill > 0 ? ` ${t('· {a} on card bill', { a: onCardBill })}` : ''}
               </Text>
               <Text style={[s.meta, { color: c.ink2, fontWeight: '600' }]} numberOfLines={1}>
                 {formatCurrency(plan.remaining_total, plan.currency_code)} left
@@ -1105,16 +1106,16 @@ function PlanCard({
           <Text style={s.planFootText} numberOfLines={1}>
             {next ? (
               next.due_date < todayYMD() ? (
-                <Text style={{ color: c.due, fontWeight: '600' }}>{`Overdue since ${formatDateShort(next.due_date)} · `}</Text>
+                <Text style={{ color: c.due, fontWeight: '600' }}>{`${t('Overdue since {a} ·', { a: formatDateShort(next.due_date) })} `}</Text>
               ) : (
                 `Next: ${formatDateShort(next.due_date)} · `
               )
             ) : (
               'All paid · '
             )}
-            <Text style={{ color: c.tint }}>{active ? 'Schedule & early payoff' : 'View schedule'}</Text>
+            <Text style={{ color: c.tint }}>{active ? t('Schedule & early payoff') : t('View schedule')}</Text>
           </Text>
-          <Ionicons name="chevron-forward" size={16} color={c.tint} />
+          <Ionicons name={dirIcon('chevron-forward')} size={16} color={c.tint} />
         </View>
       </Card>
     </Pressable>
@@ -1157,7 +1158,7 @@ function Sheet({
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={[s.backdrop, { justifyContent: wide ? 'center' : 'flex-end' }]}
       >
-        <Pressable style={s.backdropTap} onPress={onClose} accessibilityLabel="Close" />
+        <Pressable style={s.backdropTap} onPress={onClose} accessibilityLabel={t('Close')} />
         <View
           style={[
             s.sheet,
@@ -1178,7 +1179,7 @@ function Sheet({
               </Text>
               {subtitle ? <Text style={s.meta}>{subtitle}</Text> : null}
             </View>
-            <IconButton icon="close" variant="plain" label="Close" onPress={onClose} />
+            <IconButton icon="close" variant="plain" label={t('Close')} onPress={onClose} />
           </View>
           <ScrollView
             style={{ flexGrow: 0, flexShrink: 1 }}

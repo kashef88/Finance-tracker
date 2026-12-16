@@ -14,6 +14,7 @@ import { DateStepper } from '@/src/ui/controls';
 import { useToast } from '@/src/ui/toast';
 import { Palette, radius, space, tabular, type, usePalette, useThemedStyles } from '@/src/ui/theme';
 import { useLayout } from '@/src/ui/layout';
+import { t } from '@/src/i18n';
 
 type Mode = 'expense' | 'income' | 'transfer';
 type Errors = { amount?: string; title?: string; accounts?: string; save?: string };
@@ -88,10 +89,10 @@ export default function QuickEntryModal() {
     initialParsed?.amount
       ? initialParsed.category
       : initialMode === 'income'
-      ? 'Salary'
+      ? t('Salary')
       : initialMode === 'transfer'
-      ? 'Transfer'
-      : 'Groceries'
+      ? t('Transfer')
+      : t('Groceries')
   );
   const [notes, setNotes] = useState(initialParsed?.amount ? initialParsed.raw.slice(0, 140) : '');
   const [txDate, setTxDate] = useState(initialParsed?.amount && initialParsed.date ? initialParsed.date : todayYMD());
@@ -100,12 +101,12 @@ export default function QuickEntryModal() {
   const [smsStatus, setSmsStatus] = useState<string | null>(() => {
     if (!incomingSms) return null;
     if (!initialParsed?.amount) {
-      return 'Received SMS, but could not detect an amount. Please enter it below.';
+      return t('Received SMS, but could not detect an amount. Please enter it below.');
     }
     if (shouldAutoSave && !autoSaveAccount) {
       return initialParsed.type === 'transfer'
-        ? 'Not saved yet: check which accounts the transfer is between, then tap Save.'
-        : 'Not saved yet: we couldn’t tell which account this was. Pick it below, then tap Save.';
+        ? t('Not saved yet: check which accounts the transfer is between, then tap Save.')
+        : t('Not saved yet: we couldn’t tell which account this was. Pick it below, then tap Save.');
     }
     const parts = [
       initialParsed.type.charAt(0).toUpperCase() + initialParsed.type.slice(1),
@@ -113,11 +114,11 @@ export default function QuickEntryModal() {
       initialParsed.title,
     ];
     if (initialParsed.matched_account_label) {
-      parts.push(`matched ${initialParsed.matched_account_label}`);
+      parts.push(t('matched {a}', { a: initialParsed.matched_account_label }));
     } else if (initialParsed.last_four) {
-      parts.push(`card •••• ${initialParsed.last_four}`);
+      parts.push(t('card •••• {a}', { a: initialParsed.last_four }));
     }
-    return `Auto-parsed: ${parts.join(' · ')}`;
+    return t('Auto-parsed: {a}', { a: parts.join(' · ') });
   });
   const [errors, setErrors] = useState<Errors>({});
   const [saving, setSaving] = useState(false);
@@ -189,11 +190,11 @@ export default function QuickEntryModal() {
             : { from_account_type: acct.type, from_account_id: acct.id }),
         });
         await refreshAll();
-        toast(`Saved from SMS: ${formatCurrency(initialParsed.amount!, cur)} · ${initialParsed.title}`);
+        toast(t('Saved from SMS: {a} · {b}', { a: formatCurrency(initialParsed.amount!, cur), b: initialParsed.title }));
         router.replace('/');
       } catch (e: any) {
         // Leave the form filled so the person can review and tap Save.
-        setSmsStatus(`Couldn’t save automatically (${e?.message || 'unknown error'}). Check the details and tap Save.`);
+        setSmsStatus(t('Couldn’t save automatically ({a}). Check the details and tap Save.', { a: e?.message || t('unknown error') }));
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -231,7 +232,7 @@ export default function QuickEntryModal() {
 
   const handleParseSms = () => {
     if (!smsText.trim()) {
-      setSmsStatus('Paste a bank SMS message first.');
+      setSmsStatus(t('Paste a bank SMS message first.'));
       return;
     }
     const parsed = parseBankSms(smsText, {
@@ -240,7 +241,7 @@ export default function QuickEntryModal() {
       baseCurrency: settings.base_currency,
     });
     if (!parsed.amount) {
-      setSmsStatus('Could not find an amount in that message. Check the text and try again.');
+      setSmsStatus(t('Could not find an amount in that message. Check the text and try again.'));
       return;
     }
     setMode(parsed.type);
@@ -266,11 +267,11 @@ export default function QuickEntryModal() {
       parsed.title,
     ];
     if (parsed.matched_account_label) {
-      parts.push(`matched ${parsed.matched_account_label}`);
+      parts.push(t('matched {a}', { a: parsed.matched_account_label }));
     } else if (parsed.last_four) {
-      parts.push(`card •••• ${parsed.last_four}`);
+      parts.push(t('card •••• {a}', { a: parsed.last_four }));
     }
-    setSmsStatus(`Parsed: ${parts.join(' · ')}`);
+    setSmsStatus(t('Parsed: {a}', { a: parts.join(' · ') }));
     setShowSmsBox(false);
   };
 
@@ -315,7 +316,7 @@ export default function QuickEntryModal() {
   const handleSave = async () => {
     const numAmount = evaluateAmountExpression(amount) ?? 0;
     const next: Errors = {};
-    if (!numAmount || numAmount <= 0) next.amount = 'Enter an amount above zero.';
+    if (!numAmount || numAmount <= 0) next.amount = t('Enter an amount above zero.');
     if (mode !== 'transfer' && !title.trim()) next.title = 'Add a description, like the shop or the payer.';
     if (mode === 'transfer') {
       const from = fromId || debitAccounts[0]?.id;
@@ -354,7 +355,7 @@ export default function QuickEntryModal() {
         });
       } else {
         await recordTransaction({
-          title: title.trim() || 'Account Transfer',
+          title: title.trim() || t('Account Transfer'),
           type: 'transfer',
           amount: numAmount,
           currency_code: base,
@@ -372,7 +373,7 @@ export default function QuickEntryModal() {
       toast(mode === 'expense' ? 'Expense saved' : mode === 'income' ? 'Income saved' : 'Transfer saved');
       router.back();
     } catch (e: any) {
-      setErrors({ save: e?.message || 'Could not save this entry. Please try again.' });
+      setErrors({ save: e?.message || t('Could not save this entry. Please try again.') });
     } finally {
       setSaving(false);
     }
@@ -393,17 +394,17 @@ export default function QuickEntryModal() {
     ...creditCards.map((card) => ({
       value: `credit_card:${card.id}`,
       label: card.name,
-      sub: `Card · ${formatCurrency(card.available_limit, card.currency_code, true)} left`,
+      sub: t('Card · {a} left', { a: formatCurrency(card.available_limit, card.currency_code, true) }),
     })),
   ];
   const paidWithValue = fromId ? `${fromType}:${fromId}` : null;
 
   const placeholder =
     mode === 'expense'
-      ? 'Supermarket or electricity bill'
+      ? t('Supermarket or electricity bill')
       : mode === 'income'
-      ? 'Monthly bonus or retainer'
-      : 'Transfer to savings';
+      ? t('Monthly bonus or retainer')
+      : t('Transfer to savings');
 
   return (
     <KeyboardAvoidingView
@@ -421,9 +422,9 @@ export default function QuickEntryModal() {
             value={mode}
             onChange={changeMode}
             options={[
-              { value: 'expense', label: 'Expense' },
-              { value: 'income', label: 'Income' },
-              { value: 'transfer', label: 'Transfer' },
+              { value: 'expense', label: t('Expense') },
+              { value: 'income', label: t('Income') },
+              { value: 'transfer', label: t('Transfer') },
             ]}
           />
 
@@ -437,7 +438,7 @@ export default function QuickEntryModal() {
           <View style={{ gap: 6 }}>
             <View style={[s.amountBox, errors.amount ? { borderColor: c.due } : null]}>
               <View style={s.amountHead}>
-                <Text style={s.label}>Amount</Text>
+                <Text style={s.label}>{t('Amount')}</Text>
                 <Pressable
                   onPress={() => {
                     if (!showCalcPad) Keyboard.dismiss();
@@ -445,7 +446,7 @@ export default function QuickEntryModal() {
                   }}
                   hitSlop={8}
                   accessibilityRole="button"
-                  accessibilityLabel={showCalcPad ? 'Hide calculator keypad' : 'Open calculator keypad'}
+                  accessibilityLabel={showCalcPad ? t('Hide calculator keypad') : t('Open calculator keypad')}
                   style={({ pressed }) => [
                     s.calcToggle,
                     showCalcPad && { backgroundColor: c.tintSoft },
@@ -454,7 +455,7 @@ export default function QuickEntryModal() {
                 >
                   <Ionicons name="calculator-outline" size={16} color={showCalcPad ? c.tint : c.ink2} />
                   <Text style={[s.calcToggleText, showCalcPad && { color: c.tint }]}>
-                    {showCalcPad ? 'Done' : 'Calc'}
+                    {showCalcPad ? t('Done') : t('Calc')}
                   </Text>
                 </Pressable>
               </View>
@@ -474,7 +475,7 @@ export default function QuickEntryModal() {
                   placeholderTextColor={c.ink3}
                   selectionColor={c.tint}
                   autoFocus={!incomingSms}
-                  accessibilityLabel={`Amount in ${base}`}
+                  accessibilityLabel={t('Amount in {a}', { a: base })}
                 />
                 <Text style={s.amountSuffix}>{base}</Text>
               </View>
@@ -485,7 +486,7 @@ export default function QuickEntryModal() {
                   style={({ pressed }) => [s.calcPreview, pressed && { opacity: 0.75 }]}
                 >
                   <Text style={s.calcPreviewText}>= {formatCurrency(evaluatedAmount, base)}</Text>
-                  <Text style={s.calcPreviewHint}>Tap to apply</Text>
+                  <Text style={s.calcPreviewHint}>{t('Tap to apply')}</Text>
                 </Pressable>
               ) : null}
 
@@ -497,7 +498,7 @@ export default function QuickEntryModal() {
                       key={op}
                       onPress={() => appendCalcToken(op)}
                       accessibilityRole="button"
-                      accessibilityLabel={`Calculator ${op}`}
+                      accessibilityLabel={t('Calculator {a}', { a: op })}
                       style={({ pressed }) => [
                         s.opBtn,
                         isEq && { backgroundColor: c.tint },
@@ -527,7 +528,7 @@ export default function QuickEntryModal() {
                             key={key}
                             onPress={() => appendCalcToken(key)}
                             accessibilityRole="button"
-                            accessibilityLabel={`Key ${key}`}
+                            accessibilityLabel={t('Key {a}', { a: key })}
                             style={({ pressed }) => [
                               s.calcKey,
                               isEq && { flex: 2, backgroundColor: c.tint },
@@ -560,20 +561,20 @@ export default function QuickEntryModal() {
               variant="plain"
               size="sm"
               icon="chatbubble-ellipses-outline"
-              label={showSmsBox ? 'Hide bank SMS' : 'Fill from a bank SMS'}
+              label={showSmsBox ? t('Hide bank SMS') : t('Fill from a bank SMS')}
               onPress={() => setShowSmsBox((v) => !v)}
             />
             {showSmsBox ? (
               <View style={[s.smsBox, { alignSelf: 'stretch' }]}>
                 <Field
-                  label="Bank SMS message (English or Arabic)"
+                  label={t('Bank SMS message (English or Arabic)')}
                   multiline
                   value={smsText}
                   onChangeText={setSmsText}
-                  placeholder="e.g. Your CIB card ending 4821 was charged EGP 1,250.50 at Carrefour on 16/12/2026. Avail Bal: 45,000 EGP"
+                  placeholder={t('e.g. Your CIB card ending 4821 was charged EGP 1,250.50 at Carrefour on 16/12/2026. Avail Bal: 45,000 EGP')}
                   inputStyle={s.smsInput}
                 />
-                <Button icon="sparkles-outline" label="Parse & fill" onPress={handleParseSms} full />
+                <Button icon="sparkles-outline" label={t('Parse & fill')} onPress={handleParseSms} full />
               </View>
             ) : null}
           </View>
@@ -582,8 +583,8 @@ export default function QuickEntryModal() {
             <Field
               label={
                 mode === 'transfer'
-                  ? 'Description (optional)'
-                  : 'Description'
+                  ? t('Description (optional)')
+                  : t('Description')
               }
               value={title}
               onChangeText={(t) => {
@@ -598,13 +599,13 @@ export default function QuickEntryModal() {
           </View>
 
           {mode === 'expense' || mode === 'income' ? (
-            <Group label="Category">
+            <Group label={t('Category')}>
               <ChoiceChips
                 value={category}
                 onChange={setCategory}
                 options={(mode === 'expense' ? expenseCategories : incomeCategories).map((cat) => ({
                   value: cat,
-                  label: cat,
+                  label: t(cat),
                 }))}
               />
               {mode === 'expense' && settings.category_budgets[category] ? (
@@ -627,11 +628,11 @@ export default function QuickEntryModal() {
                     returnKeyType="done"
                     onSubmitEditing={handleAddCategory}
                   />
-                  <Button size="sm" label="Add" onPress={handleAddCategory} />
+                  <Button size="sm" label={t('Add')} onPress={handleAddCategory} />
                   <Button
                     size="sm"
                     variant="plain"
-                    label="Cancel"
+                    label={t('Cancel')}
                     onPress={() => {
                       setShowAddCategory(false);
                       setNewCategoryName('');
@@ -644,7 +645,7 @@ export default function QuickEntryModal() {
                     size="sm"
                     variant="plain"
                     icon="add"
-                    label="New category"
+                    label={t('New category')}
                     onPress={() => setShowAddCategory(true)}
                   />
                 </View>
@@ -653,7 +654,7 @@ export default function QuickEntryModal() {
           ) : null}
 
           {mode === 'expense' ? (
-            <Group label="Paid with">
+            <Group label={t('Paid with')}>
               {paidWithOptions.length ? (
                 <ChoiceChips
                   value={paidWithValue}
@@ -665,31 +666,31 @@ export default function QuickEntryModal() {
                   options={paidWithOptions}
                 />
               ) : (
-                <Text style={s.hint}>Add a bank account or card to choose where it was paid from.</Text>
+                <Text style={s.hint}>{t('Add a bank account or card to choose where it was paid from.')}</Text>
               )}
             </Group>
           ) : null}
 
           {mode === 'transfer' ? (
-            <Group label="From">
+            <Group label={t('From')}>
               <ChoiceChips value={fromId} onChange={setFromId} options={debitOptions} />
             </Group>
           ) : null}
 
           {mode === 'income' || mode === 'transfer' ? (
-            <Group label={mode === 'income' ? 'Paid into' : 'To'}>
+            <Group label={mode === 'income' ? t('Paid into') : t('To')}>
               <ChoiceChips value={toDebitId} onChange={setToDebitId} options={debitOptions} />
               {errors.accounts ? <Text style={s.error}>{errors.accounts}</Text> : null}
             </Group>
           ) : null}
 
           {(mode === 'income' || mode === 'transfer') && debitOptions.length === 0 ? (
-            <Text style={s.hint}>Add a bank or cash account first.</Text>
+            <Text style={s.hint}>{t('Add a bank or cash account first.')}</Text>
           ) : null}
 
           <DateStepper value={txDate} onChange={setTxDate} />
 
-          <Field label="Note (optional)" value={notes} onChangeText={setNotes} placeholder="Add a note" />
+          <Field label={t('Note (optional)')} value={notes} onChangeText={setNotes} placeholder={t('Add a note')} />
 
           {mode === 'expense' ? (
             <View style={{ alignItems: 'flex-start' }}>
@@ -697,7 +698,7 @@ export default function QuickEntryModal() {
                 variant="plain"
                 size="sm"
                 icon="calendar-outline"
-                label="Paying monthly? Add it as a plan"
+                label={t('Paying monthly? Add it as a plan')}
                 onPress={() => router.replace({ pathname: '/installments', params: { add: 'plan' } })}
               />
             </View>
@@ -714,10 +715,10 @@ export default function QuickEntryModal() {
             icon="checkmark"
             label={
               mode === 'expense'
-                ? 'Save expense'
+                ? t('Save expense')
                 : mode === 'income'
-                ? 'Save income'
-                : 'Save transfer'
+                ? t('Save income')
+                : t('Save transfer')
             }
             loading={saving}
             onPress={handleSave}
@@ -759,9 +760,15 @@ function BudgetHint({
   const color = after < 0 ? c.due : after < limit * 0.2 ? c.warn : c.ink3;
   return (
     <Text style={{ ...type.caption, ...tabular, color }}>
-      {category}: {left >= 0 ? `${formatCurrency(left, base, true)} left` : `${formatCurrency(-left, base, true)} over`} of{' '}
-      {formatCurrency(limit, base, true)} this month
-      {adding > 0 ? ` · ${after >= 0 ? `${formatCurrency(after, base, true)} left` : `${formatCurrency(-after, base, true)} over`} after this` : ''}
+      {left >= 0
+        ? t('{a}: {b} left of {c} this month', { a: t(category), b: formatCurrency(left, base, true), c: formatCurrency(limit, base, true) })
+        : t('{a}: {b} over {c} this month', { a: t(category), b: formatCurrency(-left, base, true), c: formatCurrency(limit, base, true) })}
+      {adding > 0
+        ? ' · ' +
+          (after >= 0
+            ? t('{a} left after this', { a: formatCurrency(after, base, true) })
+            : t('{a} over after this', { a: formatCurrency(-after, base, true) }))
+        : ''}
     </Text>
   );
 }

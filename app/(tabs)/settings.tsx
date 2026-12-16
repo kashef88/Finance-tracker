@@ -21,29 +21,30 @@ import { Button, Card, Field, IconButton, KindTile, Row, Screen, Section, Segmen
 import { noteArt, Palette, radius, space, tabular, type, usePalette, useThemedStyles } from '@/src/ui/theme';
 import { confirmAction, notify } from '@/src/ui/dialog';
 import { useAppearance } from '@/src/ui/appearance';
+import { getLangPref, LangPref, setLanguagePref, t } from '@/src/i18n';
 
 /* Honest platform copy: the backup service writes a file and opens the share
    sheet on iOS/Android (where iCloud Drive is one destination on iOS); on web
    it only returns the backup text for the person to copy. */
 const BACKUP_COPY = Platform.select({
   ios: {
-    action: 'Back up to iCloud Drive',
-    detail: 'Saves a backup file you can keep in iCloud Drive or Files.',
+    action: t('Back up to iCloud Drive'),
+    detail: t('Saves a backup file you can keep in iCloud Drive or Files.'),
   },
   android: {
-    action: 'Back up to a file',
-    detail: 'Saves a backup file you can keep in Drive or on your phone.',
+    action: t('Back up to a file'),
+    detail: t('Saves a backup file you can keep in Drive or on your phone.'),
   },
   default: {
-    action: 'Create a backup copy',
-    detail: 'Shows your backup as text. Copy it and keep it somewhere safe.',
+    action: t('Create a backup copy'),
+    detail: t('Shows your backup as text. Copy it and keep it somewhere safe.'),
   },
 });
 
 const LOCK_COPY = Platform.select({
-  ios: { title: 'Lock with Face ID', sub: 'Ask for Face ID or your passcode when the app opens' },
-  android: { title: 'Lock with fingerprint or face', sub: 'Ask for your fingerprint, face or PIN when the app opens' },
-  default: { title: 'App lock', sub: 'Works in the iPhone and Android app' },
+  ios: { title: t('Lock with Face ID'), sub: t('Ask for Face ID or your passcode when the app opens') },
+  android: { title: t('Lock with fingerprint or face'), sub: t('Ask for your fingerprint, face or PIN when the app opens') },
+  default: { title: t('App lock'), sub: t('Works in the iPhone and Android app') },
 });
 
 const REMINDER_DAYS = [1, 2, 3, 5, 7];
@@ -66,6 +67,14 @@ export default function SettingsScreen() {
   const [ratesBusy, setRatesBusy] = useState(false);
   const appearance = useAppearance();
 
+  const changeLanguage = async (pref: LangPref) => {
+    if (pref === getLangPref()) return;
+    const reloaded = await setLanguagePref(pref);
+    if (!reloaded) {
+      notify(t('Reopen the app'), t('Close and reopen the app to finish switching language.'));
+    }
+  };
+
   const handleToggleAutoRates = async (on: boolean) => {
     await updateAppSetting('auto_rates_enabled', on ? 'true' : 'false');
     await refreshAll();
@@ -77,7 +86,7 @@ export default function SettingsScreen() {
     const result = await refreshRates(true);
     setRatesBusy(false);
     if (result.status === 'failed') {
-      notify('Couldn’t update prices', 'Check your internet connection and try again. Your last prices are kept.');
+      notify(t('Couldn’t update prices'), t('Check your internet connection and try again. Your last prices are kept.'));
     }
   };
 
@@ -112,7 +121,7 @@ export default function SettingsScreen() {
   const handleAddCustomCategory = async () => {
     const clean = catInput.trim();
     if (!clean) {
-      notify('Enter a name', 'Type a category name to add.');
+      notify(t('Enter a name'), t('Type a category name to add.'));
       return;
     }
     const key = catType === 'income' ? 'custom_income_categories_json' : 'custom_expense_categories_json';
@@ -134,7 +143,7 @@ export default function SettingsScreen() {
   const handleAddHoliday = async () => {
     const trimmed = holidayInput.trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-      notify('Use YYYY-MM-DD', 'Enter a vacation or holiday date like 2027-03-20.');
+      notify(t('Use YYYY-MM-DD'), t('Enter a vacation or holiday date like 2027-03-20.'));
       return;
     }
     const next = Array.from(new Set([...settings.custom_holidays, trimmed])).sort();
@@ -165,7 +174,7 @@ export default function SettingsScreen() {
 
   const handleConfirmCreateVault = async () => {
     if (!newVaultName.trim()) {
-      setVaultError('Enter a name for the new space.');
+      setVaultError(t('Enter a name for the new space.'));
       return;
     }
     setCreatingVault(true);
@@ -177,7 +186,7 @@ export default function SettingsScreen() {
       setNewVaultName('');
       closeCreateVault();
     } catch (e: any) {
-      setVaultError(e?.message || 'Could not create the space. Please try again.');
+      setVaultError(e?.message || t('Could not create the space. Please try again.'));
     } finally {
       setCreatingVault(false);
     }
@@ -185,8 +194,8 @@ export default function SettingsScreen() {
 
   const handleSwitchVault = async (id: string, name: string) => {
     const ok = await confirmAction(
-      `Switch to ${name}?`,
-      'You will see the accounts, cards and plans in that space. Nothing is deleted.',
+      t('Switch to {a}?', { a: name }),
+      t('You will see the accounts, cards and plans in that space. Nothing is deleted.'),
       'Switch'
     );
     if (ok) await switchVault(id);
@@ -196,7 +205,7 @@ export default function SettingsScreen() {
     if (enabled) {
       const res = await authenticateWithBiometrics();
       if (!res.success) {
-        notify('Could not verify', res.error || 'Face ID could not be verified.');
+        notify(t('Could not verify'), res.error || t('Face ID could not be verified.'));
         return;
       }
     }
@@ -210,13 +219,13 @@ export default function SettingsScreen() {
     const count = await syncDueNotifications();
     if (enabled) {
       if (Platform.OS === 'web') {
-        notify('Reminders on', 'Reminders are sent by the iPhone and Android app, not in the browser.');
+        notify(t('Reminders on'), t('Reminders are sent by the iPhone and Android app, not in the browser.'));
       } else {
         notify(
-          'Reminders on',
+          t('Reminders on'),
           count > 0
             ? `You will get a reminder before ${count} upcoming ${count === 1 ? 'bill' : 'bills and plan payments'}.`
-            : 'Nothing is due in the next 30 days. New bills will get a reminder.'
+            : t('Nothing is due in the next 30 days. New bills will get a reminder.')
         );
       }
     }
@@ -234,16 +243,16 @@ export default function SettingsScreen() {
     }
     const val = Number(editingRates[code] ?? fallback);
     if (!val || val <= 0) {
-      notify('Enter a rate', 'Enter an exchange rate above zero.');
+      notify(t('Enter a rate'), t('Enter an exchange rate above zero.'));
       return;
     }
     setSavingRate(code);
     try {
       await updateCurrencyRate(code, val);
       await refreshAll();
-      notify('Rate updated', `1 ${code} = ${val} ${settings.base_currency}`);
+      notify(t('Rate updated'), `1 ${code} = ${val} ${settings.base_currency}`);
     } catch (e: any) {
-      notify('Could not update the rate', e?.message || 'Please try again.');
+      notify(t('Could not update the rate'), e?.message || t('Please try again.'));
     } finally {
       setSavingRate(null);
     }
@@ -261,7 +270,7 @@ export default function SettingsScreen() {
         setBackupPreviewJson(res.jsonPreview);
       }
     } catch (e: any) {
-      notify('Backup failed', e?.message || 'Could not save the backup.');
+      notify(t('Backup failed'), e?.message || t('Could not save the backup.'));
     } finally {
       setExporting(false);
     }
@@ -279,12 +288,12 @@ export default function SettingsScreen() {
 
   const handleRestoreBackup = async () => {
     if (!restoreInput.trim()) {
-      setRestoreError('Paste your backup text first.');
+      setRestoreError(t('Paste your backup text first.'));
       return;
     }
     const ok = await confirmAction(
-      `Replace data in ${friendlyActiveSpaceName}?`,
-      'Your accounts, cards, plans, savings and transactions in this space are deleted and replaced with the backup. This cannot be undone.',
+      t('Replace data in {a}?', { a: friendlyActiveSpaceName }),
+      t('Your accounts, cards, plans, savings and transactions in this space are deleted and replaced with the backup. This cannot be undone.'),
       'Replace',
       true
     );
@@ -297,9 +306,9 @@ export default function SettingsScreen() {
       setRestoreInput('');
       setRestorePassphrase('');
       await refreshAll();
-      notify('Backup restored', 'Your data has been restored.');
+      notify(t('Backup restored'), t('Your data has been restored.'));
     } catch (e: any) {
-      setRestoreError(e?.message || 'Check the backup text and password.');
+      setRestoreError(e?.message || t('Check the backup text and password.'));
     } finally {
       setRestoring(false);
     }
@@ -307,18 +316,18 @@ export default function SettingsScreen() {
 
   const handleClearAllData = async () => {
     const ok = await confirmAction(
-      `Clear all data in ${friendlyActiveSpaceName}?`,
-      'All accounts, cards, plans, investments, incomes, and transactions in this space will be permanently deleted. This cannot be undone.',
-      'Clear all',
+      t('Clear all data in {a}?', { a: friendlyActiveSpaceName }),
+      t('All accounts, cards, plans, investments, incomes, and transactions in this space will be permanently deleted. This cannot be undone.'),
+      t('Clear all'),
       true
     );
     if (!ok) return;
     try {
       await clearAllVaultData();
       await refreshAll();
-      notify('Data cleared', `${friendlyActiveSpaceName} is now empty.`);
+      notify(t('Data cleared'), t('{a} is now empty.', { a: friendlyActiveSpaceName }));
     } catch (e: any) {
-      notify('Could not clear data', e?.message || 'Please try again.');
+      notify(t('Could not clear data'), e?.message || t('Please try again.'));
     }
   };
 
@@ -335,7 +344,7 @@ export default function SettingsScreen() {
     await purchaseProTier(tier);
     await refreshAll();
     setShowPaywallModal(false);
-    notify('Pro is active', 'All Pro features are now unlocked on this device.');
+    notify(t('Pro is active'), t('All Pro features are now unlocked on this device.'));
   };
 
   const handleRedeemCode = async () => {
@@ -345,21 +354,21 @@ export default function SettingsScreen() {
     }
     const res = await redeemVipUnlockCode(vipCodeInput);
     if (!res.success) {
-      setCodeError('That code was not recognized. Try PRO-VIP-2026, FOUNDER-FREE or FINANCE-PRO.');
+      setCodeError(t('That code was not recognized. Try PRO-VIP-2026, FOUNDER-FREE or FINANCE-PRO.'));
       return;
     }
     setVipCodeInput('');
     setCodeError(null);
     await refreshAll();
     setShowPaywallModal(false);
-    notify('Pro unlocked', `Activated: ${res.label}`);
+    notify(t('Pro unlocked'), t('Activated: {a}', { a: res.label }));
   };
 
   const planLabel = entitlements.all_features_free_mode
-    ? 'All features free'
+    ? t('All features free')
     : entitlements.current_tier === 'free'
-    ? 'Free plan'
-    : 'Pro';
+    ? t('Free plan')
+    : t('Pro');
 
   const friendlyActiveSpaceName = (activeVault?.name || 'Personal').replace(/\s*Vault$/i, '');
   const locked = !!backupPassphrase.trim();
@@ -368,27 +377,48 @@ export default function SettingsScreen() {
   return (
     <Screen onRefresh={refreshAll} contentStyle={s.content}>
       {/* Spaces */}
-      <Section title="Appearance">
+      <Section title={t('Appearance')}>
         <Card>
           <Segmented
             value={appearance.pref}
             onChange={appearance.setPref}
             options={[
-              { value: 'system', label: 'Automatic' },
-              { value: 'light', label: 'Light' },
-              { value: 'dark', label: 'Dark' },
+              { value: 'system', label: t('Automatic') },
+              { value: 'light', label: t('Light') },
+              { value: 'dark', label: t('Dark') },
             ]}
           />
           <Text style={[s.hint, { marginTop: space.xs }]}>
-            {appearance.pref === 'system' ? 'Follows your phone’s light or dark setting' : `Always ${appearance.pref}`}
+            {appearance.pref === 'system'
+              ? t('Follows your phone’s light or dark setting')
+              : appearance.pref === 'light'
+              ? t('Always light')
+              : t('Always dark')}
+          </Text>
+        </Card>
+      </Section>
+
+      <Section title={t('Language')}>
+        <Card>
+          <Segmented
+            value={getLangPref()}
+            onChange={changeLanguage}
+            options={[
+              { value: 'system', label: t('Phone setting') },
+              { value: 'en', label: t('English') },
+              { value: 'ar', label: 'العربية' },
+            ]}
+          />
+          <Text style={[s.hint, { marginTop: space.xs }]}>
+            {t('The app restarts to switch language.')}
           </Text>
         </Card>
       </Section>
 
       <Section
-        title="Spaces"
-        detail="Keep personal, family or business money apart on this device."
-        action={<Button size="sm" variant="secondary" icon="add" label="New space" onPress={handleOpenCreateVault} />}
+        title={t('Spaces')}
+        detail={t('Keep personal, family or business money apart on this device.')}
+        action={<Button size="sm" variant="secondary" icon="add" label={t('New space')} onPress={handleOpenCreateVault} />}
       >
         <Card padded={false}>
           {vaultProfiles.length === 0 ? (
@@ -396,7 +426,7 @@ export default function SettingsScreen() {
               first
               leading={<KindTile kind="income" icon="folder-open" size={36} />}
               title={friendlyActiveSpaceName}
-              subtitle="Current space"
+              subtitle={t('Current space')}
               action={<Ionicons name="checkmark-circle" size={22} color={c.tint} />}
             />
           ) : null}
@@ -409,12 +439,12 @@ export default function SettingsScreen() {
                 first={i === 0}
                 leading={<KindTile kind={isActive ? 'income' : 'neutral'} icon={isActive ? 'folder-open' : 'folder-outline'} size={36} />}
                 title={cleanName}
-                subtitle={isActive ? 'Current space' : 'Stored on this device'}
-                trailing={isActive ? undefined : 'Switch'}
+                subtitle={isActive ? t('Current space') : t('Stored on this device')}
+                trailing={isActive ? undefined : t('Switch')}
                 trailingColor={c.tint}
                 action={isActive ? <Ionicons name="checkmark-circle" size={22} color={c.tint} /> : undefined}
                 onPress={isActive ? undefined : () => handleSwitchVault(vault.id, cleanName)}
-                accessibilityLabel={`Switch to ${cleanName}`}
+                accessibilityLabel={t('Switch to {a}', { a: cleanName })}
               />
             );
           })}
@@ -422,38 +452,38 @@ export default function SettingsScreen() {
       </Section>
 
       {/* Pro membership and backup: one tap each, details live in their sheets */}
-      <Section title="Membership and backup">
+      <Section title={t('Membership and backup')}>
         <Card padded={false}>
           <Row
             first
             leading={<KindTile kind="gold" icon="star" size={36} />}
-            title="Pro membership"
+            title={t('Pro membership')}
             subtitle={planLabel}
             onPress={() => setShowPaywallModal(true)}
           />
           <Row
             leading={<KindTile kind="savings" icon={locked ? 'lock-closed' : 'cloud-upload-outline'} size={36} />}
             title={BACKUP_COPY.action}
-            subtitle={`Saves ${friendlyActiveSpaceName}`}
+            subtitle={t('Saves {a}', { a: friendlyActiveSpaceName })}
             onPress={() => setShowBackupSheet(true)}
           />
           <Row
             leading={<KindTile kind="neutral" icon="refresh" size={36} />}
-            title="Restore from a backup"
-            subtitle={`Replaces the data in ${friendlyActiveSpaceName}`}
+            title={t('Restore from a backup')}
+            subtitle={t('Replaces the data in {a}', { a: friendlyActiveSpaceName })}
             onPress={openRestore}
           />
           <Row
             leading={<KindTile kind="due" icon="trash-outline" size={36} />}
-            title="Clear all data"
-            subtitle={`Remove all entries in ${friendlyActiveSpaceName} and start fresh`}
+            title={t('Clear all data')}
+            subtitle={t('Remove all entries in {a} and start fresh', { a: friendlyActiveSpaceName })}
             onPress={handleClearAllData}
           />
         </Card>
       </Section>
 
       {/* Security & reminders */}
-      <Section title="Lock and reminders">
+      <Section title={t('Lock and reminders')}>
         <Card padded={false}>
           <ToggleRow
             first
@@ -463,27 +493,27 @@ export default function SettingsScreen() {
             onChange={handleToggleBiometrics}
           />
           <ToggleRow
-            title="Bill reminders"
-            sub="Remind me before card bills and plan payments are due"
+            title={t('Bill reminders')}
+            sub={t('Remind me before card bills and plan payments are due')}
             value={settings.notifications_enabled}
             onChange={handleToggleNotifications}
           />
           <View style={[s.pad, s.rule]}>
-            <Text style={s.label}>Remind me</Text>
+            <Text style={s.label}>{t('Remind me')}</Text>
             <Segmented
               value={settings.reminder_days_before}
               onChange={handleSelectLeadDays}
-              options={REMINDER_DAYS.map((d) => ({ value: d, label: `${d} ${d === 1 ? 'day' : 'days'}` }))}
+              options={REMINDER_DAYS.map((d) => ({ value: d, label: d === 1 ? t('1 day') : t('{a} days', { a: d }) }))}
             />
-            <Text style={s.hint}>before the due date</Text>
+            <Text style={s.hint}>{t('before the due date')}</Text>
           </View>
         </Card>
       </Section>
 
       {/* Custom categories */}
       <Section
-        title="Custom categories"
-        detail="Add your own expense or income categories; they appear in Add entry right away."
+        title={t('Custom categories')}
+        detail={t('Add your own expense or income categories; they appear in Add entry right away.')}
       >
         <Card padded={false}>
           <View style={[s.pad, { gap: space.sm }]}>
@@ -491,19 +521,19 @@ export default function SettingsScreen() {
               value={catType}
               onChange={setCatType}
               options={[
-                { value: 'expense', label: 'Expense' },
-                { value: 'income', label: 'Income' },
+                { value: 'expense', label: t('Expense') },
+                { value: 'income', label: t('Income') },
               ]}
             />
             <View style={s.codeRow}>
               <Field
                 style={{ flex: 1 }}
-                label={catType === 'income' ? 'New income category' : 'New expense category'}
+                label={catType === 'income' ? t('New income category') : t('New expense category')}
                 value={catInput}
                 onChangeText={setCatInput}
                 placeholder={catType === 'income' ? 'e.g. Consulting, Dividends' : 'e.g. Gym, Pets, Kids'}
               />
-              <Button label="Add" variant="secondary" onPress={handleAddCustomCategory} style={{ minHeight: 48 }} />
+              <Button label={t('Add')} variant="secondary" onPress={handleAddCustomCategory} style={{ minHeight: 48 }} />
             </View>
           </View>
           {(catType === 'income' ? settings.custom_income_categories : settings.custom_expense_categories).map(
@@ -518,13 +548,13 @@ export default function SettingsScreen() {
                   />
                 }
                 title={name}
-                subtitle={catType === 'income' ? 'Income category' : 'Expense category'}
+                subtitle={catType === 'income' ? t('Income category') : t('Expense category')}
                 action={
                   <Button
                     size="sm"
                     variant="plain"
                     icon="trash-outline"
-                    label="Remove"
+                    label={t('Remove')}
                     onPress={() => handleRemoveCustomCategory(catType, name)}
                   />
                 }
@@ -536,21 +566,21 @@ export default function SettingsScreen() {
 
       {/* Payday calendar rule */}
       <Section
-        title="Salary & holiday dates"
-        detail="Fri–Sat weekends and fixed public holidays automatically move salary to the previous working day."
+        title={t('Salary & holiday dates')}
+        detail={t('Fri–Sat weekends and fixed public holidays automatically move salary to the previous working day.')}
       >
         <Card padded={false}>
           <View style={s.pad}>
             <View style={s.codeRow}>
               <Field
                 style={{ flex: 1 }}
-                label="Add extra vacation / holiday (YYYY-MM-DD)"
+                label={t('Add extra vacation / holiday (YYYY-MM-DD)')}
                 value={holidayInput}
                 onChangeText={setHolidayInput}
                 placeholder="2027-03-20"
                 inputStyle={tabular}
               />
-              <Button label="Add" variant="secondary" onPress={handleAddHoliday} style={{ minHeight: 48 }} />
+              <Button label={t('Add')} variant="secondary" onPress={handleAddHoliday} style={{ minHeight: 48 }} />
             </View>
           </View>
           {settings.custom_holidays.map((date) => (
@@ -558,13 +588,13 @@ export default function SettingsScreen() {
               key={date}
               leading={<KindTile kind="gold" icon="calendar-outline" size={34} />}
               title={date}
-              subtitle="Custom vacation / holiday"
+              subtitle={t('Custom vacation / holiday')}
               action={
                 <Button
                   size="sm"
                   variant="plain"
                   icon="trash-outline"
-                  label="Remove"
+                  label={t('Remove')}
                   onPress={() => handleRemoveHoliday(date)}
                 />
               }
@@ -574,15 +604,15 @@ export default function SettingsScreen() {
       </Section>
 
       {/* Currencies */}
-      <Section title="Currencies and gold" detail={`Prices shown in ${settings.base_currency}.`}>
+      <Section title={t('Currencies and gold')} detail={t('Prices shown in {a}.', { a: settings.base_currency })}>
         <Card padded={false}>
           <ToggleRow
             first
-            title="Update prices automatically"
+            title={t('Update prices automatically')}
             sub={
               settings.rates_updated_at
-                ? `Last updated ${formatUpdatedAt(settings.rates_updated_at)} · gold uses the world price`
-                : 'Currencies and gold refresh a few times a day'
+                ? t('Last updated {a} · gold uses the world price', { a: formatUpdatedAt(settings.rates_updated_at) })
+                : t('Currencies and gold refresh a few times a day')
             }
             value={settings.auto_rates_enabled}
             onChange={handleToggleAutoRates}
@@ -598,22 +628,22 @@ export default function SettingsScreen() {
                 />
               ))}
               <Row
-                title="Gold, 24K / 21K"
-                subtitle="Per gram"
+                title={t('Gold, 24K / 21K')}
+                subtitle={t('Per gram')}
                 trailing={`${settings.gold_24k_price_base.toLocaleString('en-US')} / ${settings.gold_21k_price_base.toLocaleString('en-US')}`}
               />
               <View style={[s.pad, s.rule]}>
                 <Button
                   variant="secondary"
                   icon="refresh"
-                  label="Update now"
+                  label={t('Update now')}
                   loading={ratesBusy}
                   onPress={handleUpdateRatesNow}
                 />
               </View>
             </>
           ) : otherCurrencies.length === 0 ? (
-            <Row title="No other currencies" subtitle="Accounts all use your main currency" />
+            <Row title={t('No other currencies')} subtitle={t('Accounts all use your main currency')} />
           ) : (
             otherCurrencies.map((curr, i) => {
               const currentVal = editingRates[curr.code] ?? String(curr.exchange_rate_to_base);
@@ -633,16 +663,16 @@ export default function SettingsScreen() {
                     keyboardType="decimal-pad"
                     value={currentVal}
                     onChangeText={(txt) => setEditingRates((prev) => ({ ...prev, [curr.code]: txt }))}
-                    accessibilityLabel={`${curr.code} rate in ${settings.base_currency}`}
+                    accessibilityLabel={t('{a} rate in {b}', { a: curr.code, b: settings.base_currency })}
                     selectTextOnFocus
                   />
                   <Button
                     size="sm"
                     variant="secondary"
-                    label="Update"
+                    label={t('Update')}
                     loading={savingRate === curr.code}
                     onPress={() => handleSaveRate(curr.code, curr.exchange_rate_to_base)}
-                    accessibilityLabel={`Update ${curr.code} rate`}
+                    accessibilityLabel={t('Update {a} rate', { a: curr.code })}
                     style={s.fxBtn}
                   />
                 </View>
@@ -653,35 +683,35 @@ export default function SettingsScreen() {
       </Section>
 
       {/* New space */}
-      <Sheet visible={showCreateVaultModal} title="New space" onClose={closeCreateVault}>
-        <Text style={s.sheetBody}>Keep a separate space for business, family or a side project.</Text>
+      <Sheet visible={showCreateVaultModal} title={t('New space')} onClose={closeCreateVault}>
+        <Text style={s.sheetBody}>{t('Keep a separate space for business, family or a side project.')}</Text>
         <Field
-          label="Space name"
+          label={t('Space name')}
           value={newVaultName}
           onChangeText={(t) => {
             setNewVaultName(t);
             if (vaultError) setVaultError(null);
           }}
-          placeholder="Family or Business"
+          placeholder={t('Family or Business')}
           autoFocus
         />
         {vaultError ? <Text style={s.error}>{vaultError}</Text> : null}
         <View style={s.sheetActions}>
-          <Button variant="plain" label="Cancel" onPress={closeCreateVault} />
-          <Button label="Create space" loading={creatingVault} onPress={handleConfirmCreateVault} />
+          <Button variant="plain" label={t('Cancel')} onPress={closeCreateVault} />
+          <Button label={t('Create space')} loading={creatingVault} onPress={handleConfirmCreateVault} />
         </View>
       </Sheet>
 
       {/* Backup */}
       <Sheet visible={showBackupSheet} title={BACKUP_COPY.action} onClose={() => setShowBackupSheet(false)}>
-        <Text style={s.sheetBody}>{`${BACKUP_COPY.detail} Saves ${friendlyActiveSpaceName}.`}</Text>
+        <Text style={s.sheetBody}>{t('{a} Saves {b}.', { a: BACKUP_COPY.detail, b: friendlyActiveSpaceName })}</Text>
         <Field
-          label="Password (optional)"
-          hint="You will need it to restore a locked backup."
+          label={t('Password (optional)')}
+          hint={t('You will need it to restore a locked backup.')}
           secureTextEntry
           value={backupPassphrase}
           onChangeText={setBackupPassphrase}
-          placeholder="Lock the backup with a password"
+          placeholder={t('Lock the backup with a password')}
           autoCapitalize="none"
           autoCorrect={false}
         />
@@ -689,7 +719,7 @@ export default function SettingsScreen() {
           full
           size="lg"
           icon={locked ? 'lock-closed' : 'cloud-upload-outline'}
-          label={locked ? 'Create locked backup' : 'Create backup'}
+          label={locked ? t('Create locked backup') : t('Create backup')}
           loading={exporting}
           onPress={async () => {
             await handleExportBackup();
@@ -701,7 +731,7 @@ export default function SettingsScreen() {
       {/* Pro plans & gift code */}
       <Sheet
         visible={showPaywallModal}
-        title="Pro membership"
+        title={t('Pro membership')}
         onClose={() => {
           setShowPaywallModal(false);
           setCodeError(null);
@@ -723,8 +753,8 @@ export default function SettingsScreen() {
         <Card padded={false}>
           <ToggleRow
             first
-            title="All features free"
-            sub="Turn off to preview how Pro and gift codes unlock features."
+            title={t('All features free')}
+            sub={t('Turn off to preview how Pro and gift codes unlock features.')}
             value={entitlements.all_features_free_mode}
             onChange={handleToggleLaunchFreeMode}
           />
@@ -732,21 +762,21 @@ export default function SettingsScreen() {
         <View style={s.planList}>
           <Row
             first
-            title="Monthly"
-            subtitle="Cancel anytime"
+            title={t('Monthly')}
+            subtitle={t('Cancel anytime')}
             trailing="$2.99 / mo"
             onPress={() => handlePurchaseTier('pro_monthly')}
           />
           <Row
-            title="Yearly"
-            subtitle="Save 45% · 7-day free trial"
+            title={t('Yearly')}
+            subtitle={t('Save 45% · 7-day free trial')}
             trailing="$19.99 / yr"
             trailingColor={c.tint}
             onPress={() => handlePurchaseTier('pro_annual')}
           />
           <Row
-            title="Lifetime"
-            subtitle="Pay once, keep Pro"
+            title={t('Lifetime')}
+            subtitle={t('Pay once, keep Pro')}
             trailing="$49.99"
             onPress={() => handlePurchaseTier('pro_lifetime')}
           />
@@ -754,7 +784,7 @@ export default function SettingsScreen() {
         <View style={s.codeRow}>
           <Field
             style={{ flex: 1 }}
-            label="Gift or promo code"
+            label={t('Gift or promo code')}
             value={vipCodeInput}
             onChangeText={(t) => {
               setVipCodeInput(t);
@@ -762,31 +792,31 @@ export default function SettingsScreen() {
             }}
             autoCapitalize="characters"
             autoCorrect={false}
-            placeholder="PRO-VIP-2026"
+            placeholder={t('PRO-VIP-2026')}
           />
-          <Button label="Redeem" variant="secondary" onPress={handleRedeemCode} style={{ minHeight: 48 }} />
+          <Button label={t('Redeem')} variant="secondary" onPress={handleRedeemCode} style={{ minHeight: 48 }} />
         </View>
         {codeError ? <Text style={s.error}>{codeError}</Text> : null}
       </Sheet>
 
       {/* Backup preview (web, or when sharing is unavailable) */}
-      <Sheet visible={!!backupPreviewJson} title="Your backup" onClose={() => setBackupPreviewJson(null)}>
-        <Text style={s.sheetBody}>Select all of this text, copy it and keep it somewhere safe. Paste it into Restore to bring it back.</Text>
+      <Sheet visible={!!backupPreviewJson} title={t('Your backup')} onClose={() => setBackupPreviewJson(null)}>
+        <Text style={s.sheetBody}>{t('Select all of this text, copy it and keep it somewhere safe. Paste it into Restore to bring it back.')}</Text>
         <ScrollView style={s.codeBox}>
           <Text style={s.codeText} selectable>
             {backupPreviewJson}
           </Text>
         </ScrollView>
         <View style={s.sheetActions}>
-          <Button label="Done" onPress={() => setBackupPreviewJson(null)} />
+          <Button label={t('Done')} onPress={() => setBackupPreviewJson(null)} />
         </View>
       </Sheet>
 
       {/* Restore */}
-      <Sheet visible={showRestoreModal} title={`Restore into ${friendlyActiveSpaceName}`} onClose={closeRestore}>
-        <Text style={s.sheetBody}>Paste your backup below. If you locked it, enter its password too.</Text>
+      <Sheet visible={showRestoreModal} title={t('Restore into {a}', { a: friendlyActiveSpaceName })} onClose={closeRestore}>
+        <Text style={s.sheetBody}>{t('Paste your backup below. If you locked it, enter its password too.')}</Text>
         <Field
-          label="Backup password (if locked)"
+          label={t('Backup password (if locked)')}
           secureTextEntry
           value={restorePassphrase}
           onChangeText={setRestorePassphrase}
@@ -794,22 +824,22 @@ export default function SettingsScreen() {
           autoCorrect={false}
         />
         <Field
-          label="Backup text"
+          label={t('Backup text')}
           multiline
           value={restoreInput}
           onChangeText={(t) => {
             setRestoreInput(t);
             if (restoreError) setRestoreError(null);
           }}
-          placeholder="Paste your backup here"
+          placeholder={t('Paste your backup here')}
           inputStyle={s.multiline}
           autoCapitalize="none"
           autoCorrect={false}
         />
         {restoreError ? <Text style={s.error}>{restoreError}</Text> : null}
         <View style={s.sheetActions}>
-          <Button variant="plain" label="Cancel" onPress={closeRestore} />
-          <Button variant="danger" label="Restore" loading={restoring} onPress={handleRestoreBackup} />
+          <Button variant="plain" label={t('Cancel')} onPress={closeRestore} />
+          <Button variant="danger" label={t('Restore')} loading={restoring} onPress={handleRestoreBackup} />
         </View>
       </Sheet>
     </Screen>
@@ -872,14 +902,14 @@ function Sheet({
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={s.backdrop}>
-        <Pressable style={StyleFill} onPress={onClose} accessibilityLabel="Close" />
+        <Pressable style={StyleFill} onPress={onClose} accessibilityLabel={t('Close')} />
         <View style={s.sheet}>
           <ScrollView contentContainerStyle={s.sheetInner} keyboardShouldPersistTaps="handled">
             <View style={s.sheetHead}>
               <Text style={s.sheetTitle} accessibilityRole="header" numberOfLines={2}>
                 {title}
               </Text>
-              <IconButton icon="close" variant="plain" label="Close" onPress={onClose} />
+              <IconButton icon="close" variant="plain" label={t('Close')} onPress={onClose} />
             </View>
             {children}
           </ScrollView>
@@ -988,5 +1018,5 @@ function formatUpdatedAt(iso: string) {
   const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
   const today = new Date();
   const sameDay = d.toDateString() === today.toDateString();
-  return sameDay ? `today ${time}` : `${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} ${time}`;
+  return sameDay ? t('today {a}', { a: time }) : `${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} ${time}`;
 }

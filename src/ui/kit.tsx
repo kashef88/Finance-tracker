@@ -27,6 +27,7 @@ import {
   useThemedStyles,
 } from './theme';
 import { columnsFor, useLayout } from './layout';
+import { dirIcon } from '@/src/i18n';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -598,7 +599,7 @@ export function Row({
           {action}
         </View>
       ) : null}
-      {onPress && !action ? <Ionicons name="chevron-forward" size={18} color={c.ink3} /> : null}
+      {onPress && !action ? <Ionicons name={dirIcon('chevron-forward')} size={18} color={c.ink3} /> : null}
     </View>
   );
   if (!onPress) return body;

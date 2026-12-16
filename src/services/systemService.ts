@@ -7,6 +7,7 @@ import { getDatabase } from '@/src/db/database';
 import { decryptBackup, encryptBackup } from '@/src/services/backupCrypto';
 import { getAppSettings, getUpcomingObligations } from '@/src/services/financeService';
 import { formatCurrency, formatDateShort, nowISO, todayYMD } from '@/src/utils/format';
+import { t } from '@/src/i18n';
 
 if (Platform.OS !== 'web') {
   Notifications.setNotificationHandler({
@@ -39,14 +40,14 @@ export async function authenticateWithBiometrics(): Promise<{
     }
 
     const result = await LocalAuthentication.authenticateAsync({
-      promptMessage: 'Unlock Personal Finance & Installments',
-      fallbackLabel: 'Use Passcode',
+      promptMessage: t('Unlock Finance Tracker'),
+      fallbackLabel: t('Use passcode'),
       disableDeviceFallback: false,
     });
 
     return { success: result.success };
   } catch (err: any) {
-    return { success: false, error: err?.message || 'Authentication failed' };
+    return { success: false, error: err?.message || t('Could not unlock') };
   }
 }
 
@@ -107,8 +108,8 @@ export async function syncDueNotifications(): Promise<number> {
       if (reminderDate.getTime() > Date.now()) {
         await Notifications.scheduleNotificationAsync({
           content: {
-            title: `${item.title} is due ${formatDateShort(item.due_date)}`,
-            body: `${formatCurrency(item.amount, item.currency_code)} · ${item.subtitle}. Tap to mark it paid.`,
+            title: t('{a} is due {b}', { a: item.title, b: formatDateShort(item.due_date) }),
+            body: t('{a} · {b}. Tap to mark it paid.', { a: formatCurrency(item.amount, item.currency_code), b: item.subtitle }),
             // Opening this link shows the bill's "Mark paid" sheet on Home.
             data: { obligationId: item.id, url: `/?pay=${encodeURIComponent(item.id)}` },
           },
@@ -204,8 +205,8 @@ export async function exportBackupFile(passphrase?: string): Promise<{
         await Sharing.shareAsync(fileUri, {
           mimeType: 'application/json',
           dialogTitle: isEncrypted
-            ? 'Save Encrypted Vault to iCloud Drive'
-            : 'Export Personal Finance Backup',
+            ? t('Save locked backup to iCloud Drive')
+            : t('Save Finance Tracker backup'),
         });
         return { shared: true, jsonPreview: finalPayload, isEncrypted };
       }
@@ -244,7 +245,7 @@ export async function restoreFromBackupJSON(
   try {
     firstParse = JSON.parse(rawJson);
   } catch {
-    throw new Error('This doesn’t look like a backup file. Paste the whole file contents.');
+    throw new Error(t('This doesn’t look like a backup file. Paste the whole file contents.'));
   }
   const decryptedJson = firstParse?.vault_encrypted
     ? await decryptBackup(rawJson, (passphrase || '').trim())
@@ -252,7 +253,7 @@ export async function restoreFromBackupJSON(
 
   const parsed = JSON.parse(decryptedJson);
   if (!parsed || !parsed.data) {
-    throw new Error('Invalid backup JSON format.');
+    throw new Error(t('This doesn’t look like a backup file. Paste the whole file contents.'));
   }
 
   const db = await getDatabase();

@@ -7,6 +7,7 @@ import { Palette, radius, space, type, usePalette, useThemedStyles } from '@/src
 import { SIDEBAR_WIDTH, useLayout } from '@/src/ui/layout';
 import { Button, IconButton } from '@/src/ui/kit';
 import { Sheet } from '@/src/ui/controls';
+import { t } from '@/src/i18n';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -19,11 +20,11 @@ const NAV: {
   icon: IconName;
   iconOn: IconName;
 }[] = [
-  { name: 'index', href: '/', match: '/', tab: 'Home', title: 'Home', icon: 'home-outline', iconOn: 'home' },
-  { name: 'accounts', href: '/accounts', match: '/accounts', tab: 'Cards', title: 'Cards & Cash', icon: 'card-outline', iconOn: 'card' },
-  { name: 'installments', href: '/installments', match: '/installments', tab: 'Plans', title: 'Monthly Plans', icon: 'calendar-outline', iconOn: 'calendar' },
-  { name: 'investments', href: '/investments', match: '/investments', tab: 'Savings', title: 'Savings & Gold', icon: 'trending-up-outline', iconOn: 'trending-up' },
-  { name: 'settings', href: '/settings', match: '/settings', tab: 'Settings', title: 'Settings', icon: 'settings-outline', iconOn: 'settings' },
+  { name: 'index', href: '/', match: '/', tab: t('Home'), title: t('Home'), icon: 'home-outline', iconOn: 'home' },
+  { name: 'accounts', href: '/accounts', match: '/accounts', tab: t('Cards'), title: t('Cards & Cash'), icon: 'card-outline', iconOn: 'card' },
+  { name: 'installments', href: '/installments', match: '/installments', tab: t('Plans'), title: t('Monthly Plans'), icon: 'calendar-outline', iconOn: 'calendar' },
+  { name: 'investments', href: '/investments', match: '/investments', tab: t('Savings'), title: t('Savings & Gold'), icon: 'trending-up-outline', iconOn: 'trending-up' },
+  { name: 'settings', href: '/settings', match: '/settings', tab: t('Settings'), title: t('Settings'), icon: 'settings-outline', iconOn: 'settings' },
 ];
 
 function cleanSpaceName(name?: string) {
@@ -47,7 +48,7 @@ export default function TabLayout() {
     <Pressable
       onPress={() => setShowSpaces(true)}
       accessibilityRole="button"
-      accessibilityLabel={`Space: ${spaceName}. Switch space`}
+      accessibilityLabel={t('Space: {a}. Switch space', { a: spaceName })}
       hitSlop={6}
       style={({ pressed }) => [s.spacePill, pressed && { opacity: 0.7 }]}
     >
@@ -67,10 +68,10 @@ export default function TabLayout() {
               <View style={s.brandMark}>
                 <Ionicons name="wallet" size={18} color="#FFFFFF" />
               </View>
-              <Text style={s.brandName}>Finance Tracker</Text>
+              <Text style={s.brandName}>{t('Finance Tracker')}</Text>
             </View>
 
-            <Button label="Add entry" icon="add" onPress={() => router.push('/modal')} full />
+            <Button label={t('Add entry')} icon="add" onPress={() => router.push('/modal')} full />
 
             <View style={{ gap: 2 }} accessibilityRole="tablist">
               {NAV.map((item) => {
@@ -97,7 +98,7 @@ export default function TabLayout() {
             <View style={{ flex: 1 }} />
 
             <View style={{ gap: 2 }}>
-              <Text style={s.sideHeading}>Spaces</Text>
+              <Text style={s.sideHeading}>{t('Spaces')}</Text>
               {vaultProfiles.map((space_) => {
                 const on = activeVault?.id === space_.id;
                 return (
@@ -149,7 +150,7 @@ export default function TabLayout() {
               <View style={s.headerActions}>
                 {hasSidebar ? null : SpaceButton}
                 {hasSidebar ? null : (
-                  <IconButton icon="add" label="Add entry" onPress={() => router.push('/modal')} />
+                  <IconButton icon="add" label={t('Add entry')} onPress={() => router.push('/modal')} />
                 )}
               </View>
             ),
@@ -172,7 +173,7 @@ export default function TabLayout() {
         </Tabs>
       </View>
 
-      <Sheet visible={showSpaces} title="Switch space" onClose={() => setShowSpaces(false)}>
+      <Sheet visible={showSpaces} title={t('Switch space')} onClose={() => setShowSpaces(false)}>
         <View style={{ gap: 2, marginHorizontal: -space.sm }}>
           {vaultProfiles.map((space_) => {
             const on = activeVault?.id === space_.id;
@@ -199,7 +200,7 @@ export default function TabLayout() {
         <Button
           variant="secondary"
           icon="settings-outline"
-          label="Manage spaces"
+          label={t('Manage spaces')}
           onPress={() => {
             setShowSpaces(false);
             router.push('/settings');

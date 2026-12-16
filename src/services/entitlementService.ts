@@ -6,57 +6,58 @@ import {
   PlanTier,
   PremiumFeatureKey,
 } from '@/src/types/finance';
+import { t } from '@/src/i18n';
 
 const ENTITLEMENT_STORAGE_KEY = 'finance_entitlement_state_v1';
 
 export const FEATURE_PRIVILEGE_CATALOG: FeaturePrivilegeRule[] = [
   {
     key: 'multi_profile_vaults',
-    title: 'Multiple Personal & Family Spaces',
+    title: t('Multiple Personal & Family Spaces'),
     description:
-      'Keep separate spaces for your Personal, Business, or Family finances on one device.',
+      t('Keep separate spaces for your Personal, Business, or Family finances on one device.'),
     requires_pro_when_monetized: true,
   },
   {
     key: 'encrypted_icloud_backup',
-    title: 'Password-Protected iCloud Backups',
+    title: t('Password-Protected iCloud Backups'),
     description:
-      'Lock your backups with a private password and save them directly to your personal iCloud Drive.',
+      t('Lock your backups with a private password and save them directly to your personal iCloud Drive.'),
     requires_pro_when_monetized: true,
   },
   {
     key: 'early_settlement_simulator',
-    title: 'Early Payoff Savings Calculator',
+    title: t('Early Payoff Savings Calculator'),
     description:
-      'See how much you save by paying off ValU, Sympl, or loan plans early and settle in one tap.',
+      t('See how much you save by paying off ValU, Sympl, or loan plans early and settle in one tap.'),
     requires_pro_when_monetized: true,
   },
   {
     key: 'investments_portfolio',
-    title: 'Savings Certificates, Gold & Property Tracker',
+    title: t('Savings Certificates, Gold & Property Tracker'),
     description:
-      'Track bank savings certificates, monthly payouts, live 24K/21K gold value, funds, and property.',
+      t('Track bank savings certificates, monthly payouts, live 24K/21K gold value, funds, and property.'),
     requires_pro_when_monetized: true,
   },
   {
     key: 'cashflow_12m_projection',
-    title: '12-Month Payment Drop-Off Forecast',
+    title: t('12-Month Payment Drop-Off Forecast'),
     description:
-      'See exactly how your monthly bills shrink over the next year as existing payment plans finish.',
+      t('See exactly how your monthly bills shrink over the next year as existing payment plans finish.'),
     requires_pro_when_monetized: true,
   },
   {
     key: 'multi_currency_fx',
-    title: 'Multi-Currency Accounts',
+    title: t('Multi-Currency Accounts'),
     description:
-      'Track USD, EUR, SAR, and AED accounts alongside your main currency automatically.',
+      t('Track USD, EUR, SAR, and AED accounts alongside your main currency automatically.'),
     requires_pro_when_monetized: true,
   },
   {
     key: 'unlimited_cards_and_plans',
-    title: 'Unlimited Cards & Payment Plans',
+    title: t('Unlimited Cards & Payment Plans'),
     description:
-      'Add as many bank accounts, credit cards, shopping limits, and monthly payment plans as you need.',
+      t('Add as many bank accounts, credit cards, shopping limits, and monthly payment plans as you need.'),
     requires_pro_when_monetized: true,
   },
 ];

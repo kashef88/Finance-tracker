@@ -15,8 +15,9 @@ import { Sheet } from '@/src/ui/controls';
 import { confirmAction, notify } from '@/src/ui/dialog';
 import { useToast } from '@/src/ui/toast';
 import { space, tabular, type, usePalette } from '@/src/ui/theme';
+import { t } from '@/src/i18n';
 
-const BILL_IDEAS = ['Rent', 'Electricity', 'Internet', 'Mobile', 'School fees', 'Gym', 'Netflix'];
+const BILL_IDEAS = [t('Rent'), t('Electricity'), t('Internet'), t('Mobile'), t('School fees'), t('Gym'), t('Netflix')];
 
 /** Rent, utilities, school fees: bills that come every month. Lives on the Plans tab. */
 export function RegularBillsSection({ openAdd, onOpenedAdd }: { openAdd?: boolean; onOpenedAdd?: () => void }) {
@@ -47,21 +48,21 @@ export function RegularBillsSection({ openAdd, onOpenedAdd }: { openAdd?: boolea
 
   return (
     <Section
-      title="Regular bills"
+      title={t('Regular bills')}
       detail={
         recurringBills.length
-          ? `About ${formatCurrency(monthlyTotal, base, true)} every month`
-          : 'Rent, electricity, internet, school fees'
+          ? t('About {a} every month', { a: formatCurrency(monthlyTotal, base, true) })
+          : t('Rent, electricity, internet, school fees')
       }
-      action={<Button variant="secondary" icon="add" label="Add bill" onPress={() => setEditing('new')} />}
+      action={<Button variant="secondary" icon="add" label={t('Add bill')} onPress={() => setEditing('new')} />}
     >
       <Card padded={false}>
         {recurringBills.length === 0 ? (
           <EmptyState
             icon="receipt-outline"
-            title="No regular bills yet"
-            body="Add the bills you pay every month. They show up in “Next bills due” and come out of “Left to spend”."
-            action={<Button icon="add" label="Add a bill" onPress={() => setEditing('new')} />}
+            title={t('No regular bills yet')}
+            body={t('Add the bills you pay every month. They show up in “Next bills due” and come out of “Left to spend”.')}
+            action={<Button icon="add" label={t('Add a bill')} onPress={() => setEditing('new')} />}
           />
         ) : (
           recurringBills.map((bill, i) => {
@@ -73,12 +74,12 @@ export function RegularBillsSection({ openAdd, onOpenedAdd }: { openAdd?: boolea
                 first={i === 0}
                 leading={<KindTile kind="neutral" icon="receipt-outline" />}
                 title={bill.title}
-                subtitle={`${late ? 'Late since' : 'Next'} ${formatDateShort(bill.next_due_date)}${from ? ` · from ${from}` : ''}`}
+                subtitle={`${late ? t('Late since') : t('Next')} ${formatDateShort(bill.next_due_date)}${from ? ` · ${t('from {a}', { a: from })}` : ''}`}
                 subtitleColor={late ? c.due : undefined}
                 trailing={formatCurrency(bill.amount, bill.currency_code)}
                 trailingSub={bill.category}
                 onPress={() => setEditing(bill)}
-                accessibilityLabel={`Edit ${bill.title}`}
+                accessibilityLabel={t('Edit {a}', { a: bill.title })}
               />
             );
           })
@@ -87,7 +88,7 @@ export function RegularBillsSection({ openAdd, onOpenedAdd }: { openAdd?: boolea
 
       <Sheet
         visible={!!editing}
-        title={editing === 'new' ? 'Add a regular bill' : 'Edit bill'}
+        title={editing === 'new' ? t('Add a regular bill') : t('Edit bill')}
         onClose={() => setEditing(null)}
       >
         {editing ? (
@@ -129,7 +130,7 @@ function BillForm({ bill, onDone }: { bill: RecurringBill | null; onDone: () => 
     ...creditCards.map((cc) => ({
       value: `credit_card:${cc.id}`,
       label: cc.name,
-      sub: `Card · ${formatCurrency(cc.available_limit, cc.currency_code, true)} left`,
+      sub: t('Card · {a} left', { a: formatCurrency(cc.available_limit, cc.currency_code, true) }),
     })),
   ];
   const dayNum = Number(day);
@@ -138,7 +139,7 @@ function BillForm({ bill, onDone }: { bill: RecurringBill | null; onDone: () => 
   const save = async () => {
     const amt = Number(amount.replace(/,/g, ''));
     if (!title.trim() || !(amt > 0) || !dayValid) {
-      notify('A couple of details missing', 'Enter a name, the usual amount, and a payment day from 1 to 31.');
+      notify(t('A couple of details missing'), t('Enter a name, the usual amount, and a payment day from 1 to 31.'));
       return;
     }
     const [type, ...rest] = source.split(':');
@@ -172,9 +173,9 @@ function BillForm({ bill, onDone }: { bill: RecurringBill | null; onDone: () => 
       }
       onDone();
       await refreshAll();
-      toast(bill ? 'Bill updated' : `${title.trim()} added`);
+      toast(bill ? t('Bill updated') : t('{a} added', { a: title.trim() }));
     } catch (e: any) {
-      notify('Could not save that', e?.message || 'Please try again.');
+      notify(t('Could not save that'), e?.message || t('Please try again.'));
     } finally {
       setSaving(false);
     }
@@ -183,8 +184,8 @@ function BillForm({ bill, onDone }: { bill: RecurringBill | null; onDone: () => 
   const remove = async () => {
     if (!bill) return;
     const ok = await confirmAction(
-      `Delete ${bill.title}?`,
-      'It stops showing in your upcoming bills. Payments you already recorded stay in History.',
+      t('Delete {a}?', { a: bill.title }),
+      t('It stops showing in your upcoming bills. Payments you already recorded stay in History.'),
       'Delete',
       true
     );
@@ -196,7 +197,7 @@ function BillForm({ bill, onDone }: { bill: RecurringBill | null; onDone: () => 
       await refreshAll();
       toast('Bill deleted');
     } catch (e: any) {
-      notify('Could not delete that', e?.message || 'Please try again.');
+      notify(t('Could not delete that'), e?.message || t('Please try again.'));
     } finally {
       setSaving(false);
     }
@@ -206,14 +207,14 @@ function BillForm({ bill, onDone }: { bill: RecurringBill | null; onDone: () => 
 
   return (
     <>
-      <Field label="What is it?" value={title} onChangeText={setTitle} placeholder="e.g. Rent or Internet" />
+      <Field label={t('What is it?')} value={title} onChangeText={setTitle} placeholder={t('e.g. Rent or Internet')} />
       {!bill && !title ? (
         <ChoiceChips value={null} onChange={setTitle} options={BILL_IDEAS.map((x) => ({ value: x, label: x }))} />
       ) : null}
       <View style={{ flexDirection: 'row', gap: space.sm }}>
         <View style={{ flex: 1 }}>
           <Field
-            label="Usual amount"
+            label={t('Usual amount')}
             keyboardType="decimal-pad"
             value={amount}
             onChangeText={setAmount}
@@ -223,7 +224,7 @@ function BillForm({ bill, onDone }: { bill: RecurringBill | null; onDone: () => 
         </View>
         <View style={{ flex: 1 }}>
           <Field
-            label="Due on day (1–31)"
+            label={t('Due on day (1–31)')}
             keyboardType="numeric"
             value={day}
             onChangeText={setDay}
@@ -238,12 +239,12 @@ function BillForm({ bill, onDone }: { bill: RecurringBill | null; onDone: () => 
         </Text>
       ) : null}
       <View style={{ gap: 6 }}>
-        <Text style={label}>Category</Text>
-        <ChoiceChips value={category} onChange={setCategory} options={categories.map((x) => ({ value: x, label: x }))} />
+        <Text style={label}>{t('Category')}</Text>
+        <ChoiceChips value={category} onChange={setCategory} options={categories.map((x) => ({ value: x, label: t(x) }))} />
       </View>
       {sourceOptions.length ? (
         <View style={{ gap: 6 }}>
-          <Text style={label}>Usually paid from</Text>
+          <Text style={label}>{t('Usually paid from')}</Text>
           <ChoiceChips value={source} onChange={setSource} options={sourceOptions} />
         </View>
       ) : null}
@@ -252,14 +253,14 @@ function BillForm({ bill, onDone }: { bill: RecurringBill | null; onDone: () => 
           <Button
             variant="danger"
             icon="trash-outline"
-            label="Delete"
+            label={t('Delete')}
             onPress={remove}
             loading={saving}
             style={{ marginRight: 'auto' }}
           />
         ) : null}
-        <Button variant="plain" label="Cancel" onPress={onDone} />
-        <Button label={bill ? 'Save changes' : 'Add bill'} onPress={save} loading={saving} />
+        <Button variant="plain" label={t('Cancel')} onPress={onDone} />
+        <Button label={bill ? t('Save changes') : t('Add bill')} onPress={save} loading={saving} />
       </View>
     </>
   );

@@ -9,6 +9,7 @@ import { Sheet } from '@/src/ui/controls';
 import { notify } from '@/src/ui/dialog';
 import { useToast } from '@/src/ui/toast';
 import { Palette, space, tabular, type, usePalette, useThemedStyles } from '@/src/ui/theme';
+import { t } from '@/src/i18n';
 
 /** Plain-language status for one category's budget. */
 export function budgetStatus(spent: number, limit: number, currency: string) {
@@ -20,8 +21,8 @@ export function budgetStatus(spent: number, limit: number, currency: string) {
     warn: left >= 0 && pct >= 0.8,
     label:
       left < 0
-        ? `${formatCurrency(-left, currency, true)} over`
-        : `${formatCurrency(left, currency, true)} left`,
+        ? t('{a} over', { a: formatCurrency(-left, currency, true) })
+        : t('{a} left', { a: formatCurrency(left, currency, true) }),
   };
 }
 
@@ -53,11 +54,11 @@ export function BudgetRow({
     <>
       <View style={s.head}>
         <Text style={[s.name, selected && { color: c.tint }]} numberOfLines={1}>
-          {name}
+          {t(name)}
         </Text>
         <Text style={s.value}>
           {formatCurrency(spent, currency, true)}
-          {limit ? ` of ${formatCurrency(limit, currency, true)}` : ''}
+          {limit ? ` ${t('of {a}', { a: formatCurrency(limit, currency, true) })}` : ''}
         </Text>
       </View>
       <View style={s.track}>
@@ -76,7 +77,7 @@ export function BudgetRow({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityState={{ selected }}
-      accessibilityLabel={`${name}, ${formatCurrency(spent, currency)} spent${status ? `, ${status.label}` : ''}`}
+      accessibilityLabel={t('{a}, {b} spent', { a: name, b: formatCurrency(spent, currency) }) + (status ? `, ${status.label}` : '')}
       style={({ pressed }) => [...rowStyle, pressed && !selected && { backgroundColor: c.well }]}
     >
       {body}
@@ -87,7 +88,7 @@ export function BudgetRow({
 /** Set a monthly limit per expense category. Blank means no budget. */
 export function BudgetsSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   return (
-    <Sheet visible={visible} title="Monthly budgets" onClose={onClose}>
+    <Sheet visible={visible} title={t('Monthly budgets')} onClose={onClose}>
       {visible ? <BudgetsForm onClose={onClose} /> : null}
     </Sheet>
   );
@@ -111,7 +112,7 @@ function BudgetsForm({ onClose }: { onClose: () => void }) {
     for (const [cat, raw] of Object.entries(values)) {
       const n = Number(raw.replace(/,/g, ''));
       if (raw.trim() && !(n >= 0)) {
-        notify('Check the amounts', `Use numbers only for ${cat}.`);
+        notify(t('Check the amounts'), t('Use numbers only for {a}.', { a: cat }));
         return;
       }
       if (n > 0) next[cat] = n;
@@ -121,9 +122,9 @@ function BudgetsForm({ onClose }: { onClose: () => void }) {
       await saveCategoryBudgets(next);
       onClose();
       await refreshAll();
-      toast(Object.keys(next).length ? 'Budgets saved' : 'Budgets cleared');
+      toast(Object.keys(next).length ? t('Budgets saved') : t('Budgets cleared'));
     } catch (e: any) {
-      notify('Could not save budgets', e?.message || 'Please try again.');
+      notify(t('Could not save budgets'), e?.message || t('Please try again.'));
     } finally {
       setSaving(false);
     }
@@ -138,7 +139,7 @@ function BudgetsForm({ onClose }: { onClose: () => void }) {
         <View key={cat} style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={{ ...type.bodyStrong, color: c.ink }} numberOfLines={1}>
-              {cat}
+              {t(cat)}
             </Text>
             <Text style={{ ...type.caption, ...tabular, color: c.ink3 }}>
               Spent {formatCurrency(monthCategorySpend[cat] || 0, base, true)} this month
@@ -149,16 +150,16 @@ function BudgetsForm({ onClose }: { onClose: () => void }) {
               value={values[cat]}
               onChangeText={(t) => setValues((v) => ({ ...v, [cat]: t }))}
               keyboardType="decimal-pad"
-              placeholder="No limit"
+              placeholder={t('No limit')}
               inputStyle={{ ...tabular, textAlign: 'right' }}
-              accessibilityLabel={`${cat} monthly budget`}
+              accessibilityLabel={t('{a} monthly budget', { a: cat })}
             />
           </View>
         </View>
       ))}
       <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: space.xs, marginTop: space.xs }}>
-        <Button variant="plain" label="Cancel" onPress={onClose} />
-        <Button label="Save budgets" onPress={save} loading={saving} />
+        <Button variant="plain" label={t('Cancel')} onPress={onClose} />
+        <Button label={t('Save budgets')} onPress={save} loading={saving} />
       </View>
     </>
   );
