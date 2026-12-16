@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useFinance } from '@/src/context/FinanceContext';
+import { parseBankSms } from '@/src/services/bankSmsParser';
 import { createInstallmentPlan, recordTransaction } from '@/src/services/financeService';
 import { AccountType, InstallmentSourceType, PaymentSourceType } from '@/src/types/finance';
 import { formatCurrency, todayYMD } from '@/src/utils/format';
@@ -52,6 +53,10 @@ export default function QuickEntryModal() {
     initialMode === 'income' ? 'Salary' : initialMode === 'transfer' ? 'Transfer' : 'Groceries'
   );
   const [notes, setNotes] = useState('');
+  const [txDate, setTxDate] = useState('');
+  const [showSmsBox, setShowSmsBox] = useState(false);
+  const [smsText, setSmsText] = useState('');
+  const [smsStatus, setSmsStatus] = useState<string | null>(null);
   const [errors, setErrors] = useState<Errors>({});
   const [saving, setSaving] = useState(false);
 
@@ -119,6 +124,51 @@ export default function QuickEntryModal() {
     }
   };
 
+  const handleParseSms = () => {
+    if (!smsText.trim()) {
+      setSmsStatus('Paste a bank SMS message first.');
+      return;
+    }
+    const parsed = parseBankSms(smsText, {
+      creditCards,
+      debitAccounts,
+      baseCurrency: settings.base_currency,
+    });
+    if (!parsed.amount) {
+      setSmsStatus('Could not find an amount in that message. Check the text and try again.');
+      return;
+    }
+    setMode(parsed.type);
+    setAmount(parsed.amount.toFixed(2));
+    setTitle(parsed.title);
+    setCategory(parsed.category);
+    setTxDate(parsed.date);
+    setNotes(parsed.raw.slice(0, 140));
+    setErrors({});
+
+    if (parsed.matched_account_id && parsed.matched_account_type) {
+      if (parsed.type === 'income' && parsed.matched_account_type === 'debit') {
+        setToDebitId(parsed.matched_account_id);
+      } else {
+        setFromType(parsed.matched_account_type);
+        setFromId(parsed.matched_account_id);
+      }
+    }
+
+    const parts = [
+      parsed.type.charAt(0).toUpperCase() + parsed.type.slice(1),
+      formatCurrency(parsed.amount, parsed.currency_code || settings.base_currency),
+      parsed.title,
+    ];
+    if (parsed.matched_account_label) {
+      parts.push(`matched ${parsed.matched_account_label}`);
+    } else if (parsed.last_four) {
+      parts.push(`card •••• ${parsed.last_four}`);
+    }
+    setSmsStatus(`Parsed: ${parts.join(' · ')}`);
+    setShowSmsBox(false);
+  };
+
   const handleSave = async () => {
     const numAmount = Number(amount.replace(/,/g, ''));
     const next: Errors = {};
@@ -166,6 +216,7 @@ export default function QuickEntryModal() {
           amount: numAmount,
           currency_code: base,
           category,
+          date: txDate || undefined,
           notes,
           from_account_type: fromType,
           from_account_id:
@@ -178,6 +229,7 @@ export default function QuickEntryModal() {
           amount: numAmount,
           currency_code: base,
           category,
+          date: txDate || undefined,
           notes,
           to_account_type: 'debit',
           to_account_id: toDebitId || debitAccounts[0]?.id || null,
@@ -189,6 +241,7 @@ export default function QuickEntryModal() {
           amount: numAmount,
           currency_code: base,
           category: 'Transfer',
+          date: txDate || undefined,
           notes,
           from_account_type: 'debit',
           from_account_id: fromId || debitAccounts[0]?.id || null,
@@ -263,6 +316,41 @@ export default function QuickEntryModal() {
               { value: 'installment', label: 'Installment' },
             ]}
           />
+
+          {mode !== 'installment' ? (
+            <View style={{ gap: space.xs }}>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="chatbubble-ellipses-outline"
+                label={showSmsBox ? 'Hide bank SMS parser' : 'Paste bank SMS to auto-fill'}
+                onPress={() => setShowSmsBox((v) => !v)}
+              />
+              {showSmsBox ? (
+                <View style={s.smsBox}>
+                  <Field
+                    label="Bank SMS message (English or Arabic)"
+                    multiline
+                    value={smsText}
+                    onChangeText={setSmsText}
+                    placeholder="e.g. Your CIB card ending 4821 was charged EGP 1,250.50 at Carrefour on 16/12/2026. Avail Bal: 45,000 EGP"
+                    inputStyle={s.smsInput}
+                  />
+                  <Button
+                    icon="sparkles-outline"
+                    label="Parse & fill"
+                    onPress={handleParseSms}
+                    full
+                  />
+                </View>
+              ) : null}
+              {smsStatus ? (
+                <View style={s.smsBanner}>
+                  <Text style={s.smsBannerText}>{smsStatus}</Text>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
 
           {/* Amount */}
           <View style={{ gap: 6 }}>
@@ -586,6 +674,22 @@ const styles = (c: Palette) => ({
     gap: 2,
   },
   previewVal: { ...type.title3, ...tabular, color: c.tint },
+  smsBox: {
+    backgroundColor: c.surface,
+    borderWidth: 1,
+    borderColor: c.separator,
+    borderRadius: radius.lg,
+    padding: space.md,
+    gap: space.sm,
+  },
+  smsInput: { minHeight: 88, textAlignVertical: 'top' as const },
+  smsBanner: {
+    backgroundColor: c.tintSoft,
+    borderRadius: radius.md,
+    paddingHorizontal: space.sm,
+    paddingVertical: space.xs,
+  },
+  smsBannerText: { ...type.footnote, fontWeight: '600' as const, color: c.tint },
   bar: {
     borderTopWidth: 1,
     borderTopColor: c.separator,
