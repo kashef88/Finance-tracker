@@ -318,9 +318,20 @@ async function getReceivedPaydays(): Promise<Record<string, string>> {
 }
 
 /** Remembers that this payday was recorded, so it leaves the upcoming list. */
-export async function markRecurringIncomeReceived(incomeId: string, paydayDate: string): Promise<void> {
+/** Records that a payday arrived. Returns what was recorded before, for undo. */
+export async function markRecurringIncomeReceived(incomeId: string, paydayDate: string): Promise<string | null> {
   const map = await getReceivedPaydays();
+  const previous = map[incomeId] ?? null;
   map[incomeId] = paydayDate;
+  await updateAppSetting('recurring_income_received_json', JSON.stringify(map));
+  return previous;
+}
+
+/** Undo for "received": puts the earlier payday record back (or clears it). */
+export async function setRecurringIncomeReceived(incomeId: string, paydayDate: string | null): Promise<void> {
+  const map = await getReceivedPaydays();
+  if (paydayDate) map[incomeId] = paydayDate;
+  else delete map[incomeId];
   await updateAppSetting('recurring_income_received_json', JSON.stringify(map));
 }
 
@@ -467,7 +478,7 @@ export async function payRecurringBill(input: {
   amount: number;
   source_type: PaymentSourceType;
   source_id: string | null;
-}): Promise<void> {
+}): Promise<{ transaction_id: string; previous_due_date: string }> {
   const db = await getDatabase();
   const bill = await db.getFirstAsync<RecurringBill>(
     'SELECT * FROM recurring_bills WHERE id = ? AND deleted_at IS NULL;',
@@ -476,7 +487,7 @@ export async function payRecurringBill(input: {
   if (!bill) throw new Error(t('This bill no longer exists.'));
   if (!(input.amount > 0)) throw new Error(t('Enter an amount above zero.'));
 
-  await recordTransaction({
+  const transactionId = await recordTransaction({
     title: bill.title,
     type: 'expense',
     amount: input.amount,
@@ -490,16 +501,46 @@ export async function payRecurringBill(input: {
     `UPDATE recurring_bills SET next_due_date = ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
     [addMonthsYMD(bill.next_due_date, 1, bill.day_of_month), nowISO(), bill.id]
   );
+  return { transaction_id: transactionId, previous_due_date: bill.next_due_date };
 }
 
-/** Skips this month's bill without paying (e.g. away for the month). */
-export async function skipRecurringBill(id: string): Promise<void> {
+/** Skips this month's bill without paying (e.g. away for the month). Returns the due date it had. */
+export async function skipRecurringBill(id: string): Promise<string | null> {
   const db = await getDatabase();
   const bill = await db.getFirstAsync<RecurringBill>('SELECT * FROM recurring_bills WHERE id = ?;', [id]);
-  if (!bill) return;
+  if (!bill) return null;
   await db.runAsync(
     `UPDATE recurring_bills SET next_due_date = ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
     [addMonthsYMD(bill.next_due_date, 1, bill.day_of_month), nowISO(), id]
+  );
+  return bill.next_due_date;
+}
+
+/** Undo for pay/skip: puts the bill's due date back. */
+export async function setRecurringBillDueDate(id: string, dueDate: string): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    `UPDATE recurring_bills SET next_due_date = ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+    [dueDate, nowISO(), id]
+  );
+}
+
+/** Undo for paying a regular bill: removes the payment and puts the due date back. */
+export async function undoRecurringBillPayment(input: {
+  bill_id: string;
+  transaction_id: string;
+  previous_due_date: string;
+}): Promise<void> {
+  await deleteTransaction(input.transaction_id);
+  await setRecurringBillDueDate(input.bill_id, input.previous_due_date);
+}
+
+/** Undo for deleting a regular bill. */
+export async function restoreRecurringBill(id: string): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    `UPDATE recurring_bills SET deleted_at = NULL, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+    [nowISO(), id]
   );
 }
 
@@ -1581,6 +1622,27 @@ export async function updateTransaction(
       id,
     ]
   );
+}
+
+/** Undo for deleteTransaction: brings the entry back with its balance change. */
+export async function restoreTransaction(id: string): Promise<void> {
+  const db = await getDatabase();
+  const tx = await db.getFirstAsync<Transaction>(
+    'SELECT * FROM transactions WHERE id = ? AND deleted_at IS NOT NULL;',
+    [id]
+  );
+  if (!tx) return;
+  const ts = nowISO();
+  await db.withTransactionAsync(async () => {
+    // deleteTransaction only reverses these kinds, so only these are re-applied.
+    if (['expense', 'income', 'investment_yield', 'transfer'].includes(tx.type)) {
+      await applyEntryBalance(db, tx, 1, ts);
+    }
+    await db.runAsync(
+      `UPDATE transactions SET deleted_at = NULL, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+      [ts, id]
+    );
+  });
 }
 
 export async function deleteTransaction(id: string): Promise<void> {

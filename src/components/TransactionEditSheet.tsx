@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
 import { useFinance } from '@/src/context/FinanceContext';
-import { deleteTransaction, updateTransaction } from '@/src/services/financeService';
+import { deleteTransaction, restoreTransaction, updateTransaction } from '@/src/services/financeService';
 import { PaymentSourceType, Transaction } from '@/src/types/finance';
 import { categoriesFor } from '@/src/utils/categories';
 import { formatCurrency } from '@/src/utils/format';
@@ -76,7 +76,7 @@ function EditForm({ tx, onClose }: { tx: Transaction; onClose: () => void }) {
       await updateTransaction(tx.id, { title, amount: amt, category, date, notes, ...accountChange() });
       onClose();
       await refreshAll();
-      toast('Changes saved');
+      toast(t('Changes saved'));
     } catch (e: any) {
       notify(t('Could not save that'), e?.message || t('Please try again.'));
     } finally {
@@ -88,16 +88,22 @@ function EditForm({ tx, onClose }: { tx: Transaction; onClose: () => void }) {
     const ok = await confirmAction(
       t('Delete {a}?', { a: tx.title }),
       t('This removes the entry and reverses its balance change.'),
-      'Delete',
+      t('Delete'),
       true
     );
     if (!ok) return;
     setSaving(true);
     try {
-      await deleteTransaction(tx.id);
+      const deletedId = tx.id;
+      await deleteTransaction(deletedId);
       onClose();
       await refreshAll();
-      toast('Entry deleted');
+      toast(t('Entry deleted'), {
+        undo: async () => {
+          await restoreTransaction(deletedId);
+          await refreshAll();
+        },
+      });
     } catch (e: any) {
       notify(t('Could not delete that'), e?.message || t('Please try again.'));
     } finally {

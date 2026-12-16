@@ -9,6 +9,10 @@ import {
   markRecurringIncomeReceived,
   payRecurringBill,
   skipRecurringBill,
+  setRecurringBillDueDate,
+  undoRecurringBillPayment,
+  setRecurringIncomeReceived,
+  deleteTransaction,
   recordTransaction,
   setBaseCurrency,
 } from '@/src/services/financeService';
@@ -165,6 +169,10 @@ export default function HomeScreen() {
     setPaying(null);
     setBusyId(item.id);
     try {
+      // Undo is offered for regular bills and incomes; card bills, plan payments
+      // and savings payouts change several records and are undone by deleting
+      // the entry in History.
+      let undo: (() => Promise<void>) | undefined;
       if (item.kind === 'cc_statement' && item.credit_card_id) {
         await payCreditCardStatement({
           credit_card_id: item.credit_card_id,
@@ -178,12 +186,14 @@ export default function HomeScreen() {
           payment_source_id: sourceId,
         });
       } else if (item.kind === 'recurring_bill' && item.recurring_bill_id) {
-        await payRecurringBill({
-          bill_id: item.recurring_bill_id,
+        const billId = item.recurring_bill_id;
+        const paid = await payRecurringBill({
+          bill_id: billId,
           amount: Number(payAmount.replace(/,/g, '')) || item.amount,
           source_type: sourceType as PaymentSourceType,
           source_id: sourceId,
         });
+        undo = () => undoRecurringBillPayment({ bill_id: billId, ...paid });
       } else if (item.kind === 'cd_yield' && item.investment_id) {
         await collectInvestmentYield({
           investment_id: item.investment_id,
@@ -191,7 +201,7 @@ export default function HomeScreen() {
           target_debit_account_id: sourceId,
         });
       } else if (item.kind === 'recurring_income') {
-        await recordTransaction({
+        const incomeTxId = await recordTransaction({
           title: item.title,
           type: 'income',
           amount: item.amount,
@@ -202,10 +212,29 @@ export default function HomeScreen() {
           to_account_type: 'debit',
           to_account_id: sourceId,
         });
-        if (item.recurring_income_id) await markRecurringIncomeReceived(item.recurring_income_id, item.due_date);
+        const incomeId = item.recurring_income_id;
+        const previous = incomeId ? await markRecurringIncomeReceived(incomeId, item.due_date) : null;
+        undo = async () => {
+          await deleteTransaction(incomeTxId);
+          if (incomeId) await setRecurringIncomeReceived(incomeId, previous);
+        };
       }
       await refreshAll();
-      toast(item.is_inflow ? t('{a} marked received', { a: item.title }) : t('{a} marked paid', { a: item.title }));
+      const message = item.is_inflow
+        ? t('{a} marked received', { a: item.title })
+        : t('{a} marked paid', { a: item.title });
+      const undoFn = undo;
+      toast(
+        message,
+        undoFn
+          ? {
+              undo: async () => {
+                await undoFn();
+                await refreshAll();
+              },
+            }
+          : undefined
+      );
     } catch (e: any) {
       notify(t('Could not save that'), e?.message || t('Please try again.'));
     } finally {
@@ -224,9 +253,17 @@ export default function HomeScreen() {
     if (!item?.recurring_bill_id) return;
     setPaying(null);
     try {
-      await skipRecurringBill(item.recurring_bill_id);
+      const billId = item.recurring_bill_id;
+      const previousDue = await skipRecurringBill(billId);
       await refreshAll();
-      toast(t('{a} skipped this month', { a: item.title }));
+      toast(t('{a} skipped this month', { a: item.title }), {
+        undo: previousDue
+          ? async () => {
+              await setRecurringBillDueDate(billId, previousDue);
+              await refreshAll();
+            }
+          : undefined,
+      });
     } catch (e: any) {
       notify(t('Could not skip that'), e?.message || t('Please try again.'));
     }

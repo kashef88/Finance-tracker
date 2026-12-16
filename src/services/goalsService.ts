@@ -130,7 +130,7 @@ export async function deleteSavingsGoal(id: string): Promise<void> {
 }
 
 /** Positive amount adds money to the goal, negative takes it out (never below zero saved). */
-export async function addGoalContribution(goalId: string, amount: number, note = ''): Promise<void> {
+export async function addGoalContribution(goalId: string, amount: number, note = ''): Promise<string> {
   if (!Number.isFinite(amount) || amount === 0) throw new Error('Enter an amount above zero.');
   const db = await getDatabase();
   if (amount < 0) {
@@ -142,11 +142,41 @@ export async function addGoalContribution(goalId: string, amount: number, note =
     if (-amount > saved + 0.005) throw new Error('more_than_saved');
   }
   const ts = nowISO();
+  const id = generateUUID();
   await db.runAsync(
     `INSERT INTO goal_contributions (id, goal_id, amount, date, note, created_at, updated_at, sync_status)
      VALUES (?, ?, ?, ?, ?, ?, ?, 'pending');`,
-    [generateUUID(), goalId, amount, todayYMD(), note.trim(), ts, ts]
+    [id, goalId, amount, todayYMD(), note.trim(), ts, ts]
   );
+  return id;
+}
+
+/** Undo for removing a contribution. */
+export async function restoreGoalContribution(id: string): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    `UPDATE goal_contributions SET deleted_at = NULL, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+    [nowISO(), id]
+  );
+}
+
+/** Undo for deleting a goal: brings back the goal and the history deleted with it. */
+export async function restoreSavingsGoal(id: string): Promise<void> {
+  const db = await getDatabase();
+  const goal = await db.getFirstAsync<SavingsGoal>('SELECT * FROM savings_goals WHERE id = ?;', [id]);
+  if (!goal?.deleted_at) return;
+  const ts = nowISO();
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      `UPDATE goal_contributions SET deleted_at = NULL, updated_at = ?, sync_status = 'pending'
+       WHERE goal_id = ? AND deleted_at = ?;`,
+      [ts, id, goal.deleted_at]
+    );
+    await db.runAsync(
+      `UPDATE savings_goals SET deleted_at = NULL, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+      [ts, id]
+    );
+  });
 }
 
 export async function deleteGoalContribution(id: string): Promise<void> {

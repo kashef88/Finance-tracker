@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useFinance } from '@/src/context/FinanceContext';
 import { parseBankSms } from '@/src/services/bankSmsParser';
-import { recordTransaction, updateAppSetting } from '@/src/services/financeService';
+import { deleteTransaction, recordTransaction, updateAppSetting } from '@/src/services/financeService';
 import { AccountType, PaymentSourceType } from '@/src/types/finance';
 import { evaluateAmountExpression, hasMathOperator } from '@/src/utils/calc';
 import { categoriesFor } from '@/src/utils/categories';
@@ -177,7 +177,7 @@ export default function QuickEntryModal() {
     (async () => {
       try {
         const cur = initialParsed.currency_code || settings.base_currency;
-        await recordTransaction({
+        const smsId = await recordTransaction({
           title: initialParsed.title,
           type: initialParsed.type === 'income' ? 'income' : 'expense',
           amount: initialParsed.amount!,
@@ -190,7 +190,12 @@ export default function QuickEntryModal() {
             : { from_account_type: acct.type, from_account_id: acct.id }),
         });
         await refreshAll();
-        toast(t('Saved from SMS: {a} · {b}', { a: formatCurrency(initialParsed.amount!, cur), b: initialParsed.title }));
+        toast(t('Saved from SMS: {a} · {b}', { a: formatCurrency(initialParsed.amount!, cur), b: initialParsed.title }), {
+          undo: async () => {
+            await deleteTransaction(smsId);
+            await refreshAll();
+          },
+        });
         router.replace('/');
       } catch (e: any) {
         // Leave the form filled so the person can review and tap Save.
@@ -328,8 +333,9 @@ export default function QuickEntryModal() {
 
     setSaving(true);
     try {
+      let newId: string;
       if (mode === 'expense') {
-        await recordTransaction({
+        newId = await recordTransaction({
           title,
           type: 'expense',
           amount: numAmount,
@@ -342,7 +348,7 @@ export default function QuickEntryModal() {
             fromId || (fromType === 'debit' ? debitAccounts[0]?.id : creditCards[0]?.id) || null,
         });
       } else if (mode === 'income') {
-        await recordTransaction({
+        newId = await recordTransaction({
           title,
           type: 'income',
           amount: numAmount,
@@ -354,7 +360,7 @@ export default function QuickEntryModal() {
           to_account_id: toDebitId || debitAccounts[0]?.id || null,
         });
       } else {
-        await recordTransaction({
+        newId = await recordTransaction({
           title: title.trim() || t('Account Transfer'),
           type: 'transfer',
           amount: numAmount,
@@ -370,7 +376,12 @@ export default function QuickEntryModal() {
       }
 
       await refreshAll();
-      toast(mode === 'expense' ? 'Expense saved' : mode === 'income' ? 'Income saved' : 'Transfer saved');
+      toast(mode === 'expense' ? t('Expense saved') : mode === 'income' ? t('Income saved') : t('Transfer saved'), {
+        undo: async () => {
+          await deleteTransaction(newId);
+          await refreshAll();
+        },
+      });
       router.back();
     } catch (e: any) {
       setErrors({ save: e?.message || t('Could not save this entry. Please try again.') });

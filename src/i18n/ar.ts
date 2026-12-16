@@ -824,4 +824,10 @@ export const AR: Record<string, string> = {
   '1 item': 'عنصر واحد',
   '{a} items': '{a} عناصر',
   'First one due {a}. Short months use their last day.': 'أول استحقاق {a}. الشهور القصيرة تستخدم آخر يوم فيها.',
+  // Undo
+  'Undo': 'تراجع',
+  'Undone': 'تم التراجع',
+  'Undo available': 'يمكنك التراجع',
+  'Could not undo that': 'تعذّر التراجع',
+  'Entry removed': 'تمت الإزالة',
 };

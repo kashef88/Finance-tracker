@@ -11,6 +11,8 @@ import {
   deleteDebitAccount,
   deleteRecurringIncome,
   markRecurringIncomeReceived,
+  setRecurringIncomeReceived,
+  deleteTransaction,
   payCreditCardStatement,
   recordTransaction,
   updateCreditCard,
@@ -40,6 +42,7 @@ import { MoneyKind, Palette, noteArt, radius, space, tabular, type, usePalette, 
 import { confirmAction, notify } from '@/src/ui/dialog';
 import { useLayout } from '@/src/ui/layout';
 import { t } from '@/src/i18n';
+import { useToast } from '@/src/ui/toast';
 
 type IconName = React.ComponentProps<typeof KindTile>['icon'];
 type Tab = 'cards' | 'wallets' | 'debit' | 'income';
@@ -69,6 +72,7 @@ export default function AccountsAndCardsScreen() {
   const c = usePalette();
   const s = useThemedStyles(styles);
   const { debitAccounts, creditCards, recurringIncomes, currencies, settings, metrics, refreshAll } = useFinance();
+  const toast = useToast();
 
   const wallets = debitAccounts.filter((a) => isWalletType(a.account_type));
   const bankAccounts = debitAccounts.filter((a) => !isWalletType(a.account_type));
@@ -473,7 +477,7 @@ export default function AccountsAndCardsScreen() {
     if (!ok) return;
     setBusyId(`inc-${id}`);
     try {
-      await recordTransaction({
+      const txId = await recordTransaction({
         title,
         type: 'income',
         amount,
@@ -484,10 +488,17 @@ export default function AccountsAndCardsScreen() {
       });
       // Take this payday off Home's upcoming list so it isn't recorded twice.
       const inc = recurringIncomes.find((r) => r.id === id);
-      if (inc) {
-        await markRecurringIncomeReceived(id, computeNextPayday(inc.day_of_month, settings.custom_holidays).adjustedDate);
-      }
+      const previous = inc
+        ? await markRecurringIncomeReceived(id, computeNextPayday(inc.day_of_month, settings.custom_holidays).adjustedDate)
+        : null;
       await refreshAll();
+      toast(t('{a} added to {b}', { a: formatCurrency(amount, currency), b: dest.name }), {
+        undo: async () => {
+          await deleteTransaction(txId);
+          if (inc) await setRecurringIncomeReceived(id, previous);
+          await refreshAll();
+        },
+      });
     } catch (e: any) {
       notify(t('Could not save that'), e?.message || t('Please try again.'));
     } finally {

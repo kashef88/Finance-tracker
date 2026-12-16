@@ -5,6 +5,7 @@ import {
   createRecurringBill,
   deleteRecurringBill,
   firstBillDueDate,
+  restoreRecurringBill,
   updateRecurringBill,
 } from '@/src/services/financeService';
 import { PaymentSourceType, RecurringBill } from '@/src/types/finance';
@@ -192,10 +193,16 @@ function BillForm({ bill, onDone }: { bill: RecurringBill | null; onDone: () => 
     if (!ok) return;
     setSaving(true);
     try {
-      await deleteRecurringBill(bill.id);
+      const billId = bill.id;
+      await deleteRecurringBill(billId);
       onDone();
       await refreshAll();
-      toast(t('Bill deleted'));
+      toast(t('Bill deleted'), {
+        undo: async () => {
+          await restoreRecurringBill(billId);
+          await refreshAll();
+        },
+      });
     } catch (e: any) {
       notify(t('Could not delete that'), e?.message || t('Please try again.'));
     } finally {

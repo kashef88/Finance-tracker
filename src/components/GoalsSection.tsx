@@ -8,6 +8,8 @@ import {
   deleteGoalContribution,
   deleteSavingsGoal,
   getGoalContributions,
+  restoreGoalContribution,
+  restoreSavingsGoal,
   updateSavingsGoal,
 } from '@/src/services/goalsService';
 import { GoalContribution, SavingsGoalComputed } from '@/src/types/finance';
@@ -202,7 +204,7 @@ function GoalDetail({ goal, onEdit }: { goal: SavingsGoalComputed; onEdit: () =>
     }
     setBusy(true);
     try {
-      await addGoalContribution(goal.id, direction * n);
+      const contributionId = await addGoalContribution(goal.id, direction * n);
       await refreshAll();
       setVersion((v) => v + 1);
       setAmount('');
@@ -212,7 +214,14 @@ function GoalDetail({ goal, onEdit }: { goal: SavingsGoalComputed; onEdit: () =>
           ? t('{a} reached!', { a: goal.name })
           : direction === 1
           ? t('{a} added to {b}', { a: formatCurrency(n, goal.currency_code), b: goal.name })
-          : t('{a} taken out of {b}', { a: formatCurrency(n, goal.currency_code), b: goal.name })
+          : t('{a} taken out of {b}', { a: formatCurrency(n, goal.currency_code), b: goal.name }),
+        {
+          undo: async () => {
+            await deleteGoalContribution(contributionId);
+            await refreshAll();
+            setVersion((v) => v + 1);
+          },
+        }
       );
     } catch (e: any) {
       notify(
@@ -241,6 +250,13 @@ function GoalDetail({ goal, onEdit }: { goal: SavingsGoalComputed; onEdit: () =>
       await deleteGoalContribution(row.id);
       await refreshAll();
       setVersion((v) => v + 1);
+      toast(t('Entry removed'), {
+        undo: async () => {
+          await restoreGoalContribution(row.id);
+          await refreshAll();
+          setVersion((v) => v + 1);
+        },
+      });
     } catch (e: any) {
       notify(t('Could not delete that'), e?.message || t('Please try again.'));
     }
@@ -394,10 +410,16 @@ function GoalForm({ goal, onDone }: { goal: SavingsGoalComputed | null; onDone: 
     if (!ok) return;
     setSaving(true);
     try {
-      await deleteSavingsGoal(goal.id);
+      const goalId = goal.id;
+      await deleteSavingsGoal(goalId);
       onDone();
       await refreshAll();
-      toast(t('Goal deleted'));
+      toast(t('Goal deleted'), {
+        undo: async () => {
+          await restoreSavingsGoal(goalId);
+          await refreshAll();
+        },
+      });
     } catch (e: any) {
       notify(t('Could not delete that'), e?.message || t('Please try again.'));
     } finally {
