@@ -75,6 +75,13 @@ export default function TabLayout() {
             </View>
 
             <Button label={t('Add entry')} icon="add" onPress={() => router.push('/modal')} full />
+            <Button
+              label={t('Add by voice')}
+              icon="mic-outline"
+              variant="secondary"
+              onPress={() => router.push({ pathname: '/modal', params: { voice: '1' } })}
+              full
+            />
 
             <View style={{ gap: 2 }} accessibilityRole="tablist">
               {NAV.map((item) => {
@@ -189,19 +196,34 @@ export default function TabLayout() {
         </Tabs>
 
         {!hasSidebar ? (
-          <Pressable
-            onPress={() => router.push('/modal')}
-            accessibilityRole="button"
-            accessibilityLabel={t('Add entry')}
-            style={({ pressed }) => [
-              s.fab,
-              { bottom: fabBottom, backgroundColor: c.tint },
-              softShadow(c),
-              pressed && { opacity: 0.85, transform: [{ scale: 0.96 }] },
-            ]}
-          >
-            <Ionicons name="add" size={28} color={c.onTint} />
-          </Pressable>
+          <>
+            <Pressable
+              onPress={() => router.push({ pathname: '/modal', params: { voice: '1' } })}
+              accessibilityRole="button"
+              accessibilityLabel={t('Add by voice')}
+              style={({ pressed }) => [
+                s.voiceFab,
+                { bottom: fabBottom + 64, backgroundColor: c.surface, borderColor: c.border },
+                softShadow(c),
+                pressed && { opacity: 0.85, transform: [{ scale: 0.96 }] },
+              ]}
+            >
+              <Ionicons name="mic" size={22} color={c.tint} />
+            </Pressable>
+            <Pressable
+              onPress={() => router.push('/modal')}
+              accessibilityRole="button"
+              accessibilityLabel={t('Add entry')}
+              style={({ pressed }) => [
+                s.fab,
+                { bottom: fabBottom, backgroundColor: c.tint },
+                softShadow(c),
+                pressed && { opacity: 0.85, transform: [{ scale: 0.96 }] },
+              ]}
+            >
+              <Ionicons name="add" size={28} color={c.onTint} />
+            </Pressable>
+          </>
         ) : null}
       </View>
 
@@ -292,6 +314,16 @@ const styles = (c: Palette) => ({
     width: 56,
     height: 56,
     borderRadius: 28,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+  },
+  voiceFab: {
+    position: 'absolute' as const,
+    end: space.md + 4,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    borderWidth: 1,
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
   },

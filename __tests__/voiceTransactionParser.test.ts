@@ -1,0 +1,99 @@
+import { parseVoiceTransaction, spokenNumbersToDigits } from '@/src/services/voiceTransactionParser';
+import { restoreClock, setToday } from '@/test-utils/clock';
+
+beforeEach(() => setToday('2026-12-16T10:00:00'));
+afterEach(restoreClock);
+
+const options = {
+  baseCurrency: 'EGP',
+  creditCards: [{ id: 'cc1', name: 'CIB Visa', bank_name: 'CIB', last_four: '1234' }] as any,
+  debitAccounts: [
+    { id: 'cash', name: 'Cash', bank_name: '', account_type: 'cash' },
+    { id: 'nbe', name: 'NBE Payroll', bank_name: 'NBE', account_type: 'checking' },
+    { id: 'save', name: 'Savings', bank_name: 'CIB', account_type: 'savings' },
+  ] as any,
+};
+
+describe('spoken number words', () => {
+  test.each([
+    ['two hundred fifty', '250'],
+    ['fifteen thousand', '15000'],
+    ['a hundred and twenty', '120'],
+    ['twenty five point five', '25.5'],
+    ['مية وخمسين', '150'],
+  ])('%s -> %s', (input, expected) => {
+    expect(spokenNumbersToDigits(input)).toBe(expected);
+  });
+});
+
+describe('voice transaction parser', () => {
+  test('everyday spend with an amount and category', () => {
+    const r = parseVoiceTransaction('spent 250 on groceries from cash', options);
+    expect(r).toMatchObject({
+      type: 'expense',
+      amount: 250,
+      category: 'Groceries',
+      from_account_id: 'cash',
+      date: '2026-12-16',
+    });
+  });
+
+  test('spoken amount words become a number', () => {
+    const r = parseVoiceTransaction('I paid two hundred fifty pounds for coffee', options);
+    expect(r).toMatchObject({ type: 'expense', amount: 250, currency_code: 'EGP', category: 'Food & Dining' });
+  });
+
+  test('card name is matched and the last four is not the amount', () => {
+    const r = parseVoiceTransaction('spent 80 on my CIB Visa card ending 1234 for lunch', options);
+    expect(r).toMatchObject({
+      type: 'expense',
+      amount: 80,
+      from_account_type: 'credit_card',
+      from_account_id: 'cc1',
+    });
+  });
+
+  test('salary is income into the named account', () => {
+    const r = parseVoiceTransaction('got 15000 salary into NBE Payroll', options);
+    expect(r).toMatchObject({
+      type: 'income',
+      amount: 15000,
+      category: 'Salary',
+      to_account_id: 'nbe',
+    });
+  });
+
+  test('got paid is income, not a coffee run', () => {
+    expect(parseVoiceTransaction('got paid 5000', options).type).toBe('income');
+    expect(parseVoiceTransaction('got coffee for 40', options)).toMatchObject({ type: 'expense', amount: 40 });
+  });
+
+  test('transfer names both accounts', () => {
+    const r = parseVoiceTransaction('moved 1000 from cash to savings', options);
+    expect(r).toMatchObject({
+      type: 'transfer',
+      amount: 1000,
+      from_account_id: 'cash',
+      to_account_id: 'save',
+      category: 'Transfer',
+    });
+  });
+
+  test('Arabic digits and a spend phrase', () => {
+    const r = parseVoiceTransaction('صرفت ٢٥٠ على الأكل من الكاش', options);
+    expect(r.amount).toBe(250);
+    expect(r.type).toBe('expense');
+    expect(r.from_account_id).toBe('cash');
+  });
+
+  test('yesterday is stored as the previous day', () => {
+    const r = parseVoiceTransaction('spent 30 on coffee yesterday', options);
+    expect(r.date).toBe('2026-12-15');
+  });
+
+  test('no amount leaves the entry unsaved until the person fills it', () => {
+    const r = parseVoiceTransaction('bought groceries', options);
+    expect(r.amount).toBeNull();
+    expect(r.heard).toBe('bought groceries');
+  });
+});
