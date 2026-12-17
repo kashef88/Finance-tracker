@@ -96,6 +96,10 @@ export interface InstallmentPlan extends BaseEntity {
   total_principal: number; // Financed principal (purchase_price - down_payment)
   admin_fees: number;
   total_interest: number;
+  /** Yearly interest rate entered for this plan. */
+  interest_rate_annual: number;
+  /** One-time fee rate, as a percent of the amount left to pay. */
+  fee_rate: number;
   cashback_discount: number;
   tenure_months: number;
   start_date: string; // YYYY-MM-DD

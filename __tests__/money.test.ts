@@ -624,3 +624,89 @@ describe('card balance split for installments', () => {
     expect(after.available_limit).toBe(55000);
   });
 });
+
+describe('plan interest and fee rates', () => {
+  test('a yearly interest rate and a fee rate set the monthly amount', () => {
+    const charges = s.finance.planChargesFromRates({
+      principal: 12000,
+      months: 12,
+      interest_rate_annual: 12,
+      fee_rate: 2,
+    });
+    expect(charges.total_interest).toBe(1440);
+    expect(charges.admin_fees).toBe(240);
+    expect(charges.monthly_installment).toBe(1140);
+  });
+
+  test('a new plan uses the entered rates for each month and for early payoff', async () => {
+    await s.finance.createInstallmentPlan({
+      title: 'Phone',
+      merchant_or_lender: 'Store',
+      source_type: 'microfinance',
+      currency_code: 'EGP',
+      purchase_price: 12000,
+      down_payment: 0,
+      admin_fees: 0,
+      total_interest: 0,
+      interest_rate_annual: 12,
+      fee_rate: 2,
+      cashback_discount: 0,
+      tenure_months: 12,
+      start_date: '2026-12-16',
+      day_of_month_due: 10,
+      default_payment_source_type: 'debit',
+      default_payment_source_id: bank,
+    });
+    const plan = (await s.finance.getInstallmentPlansWithSchedules())[0];
+    expect(plan.interest_rate_annual).toBe(12);
+    expect(plan.fee_rate).toBe(2);
+    expect(plan.total_interest).toBe(1440);
+    expect(plan.admin_fees).toBe(240);
+    expect(plan.schedules[0].total_amount).toBe(1000 + 120 + 240);
+    expect(plan.schedules[1].total_amount).toBe(1000 + 120);
+    expect(plan.remaining_interest).toBe(1440 + 240);
+
+    const payoff = await s.finance.settleInstallmentPlanEarly({
+      plan_id: plan.id,
+      interest_rebate_percent: 0,
+      early_penalty_fee: 0,
+      payment_source_type: 'debit',
+      payment_source_id: bank,
+    });
+    expect(payoff).toBe(12000 + 1440 + 240);
+  });
+
+  test('editing the rates updates the monthly amount and what early payoff would charge', async () => {
+    const id = await s.finance.createInstallmentPlan({
+      title: 'Laptop',
+      merchant_or_lender: 'Store',
+      source_type: 'credit_card',
+      currency_code: 'EGP',
+      purchase_price: 12000,
+      down_payment: 0,
+      admin_fees: 0,
+      total_interest: 0,
+      interest_rate_annual: 0,
+      fee_rate: 0,
+      cashback_discount: 0,
+      tenure_months: 12,
+      start_date: '2026-12-16',
+      day_of_month_due: 10,
+      default_payment_source_type: 'debit',
+      default_payment_source_id: bank,
+    });
+    await s.finance.updateInstallmentPlan(id, {
+      title: 'Laptop',
+      merchant_or_lender: 'Store',
+      day_of_month_due: 10,
+      default_payment_source_type: 'debit',
+      default_payment_source_id: bank,
+      interest_rate_annual: 12,
+      fee_rate: 0,
+    });
+    const plan = (await s.finance.getInstallmentPlansWithSchedules())[0];
+    expect(plan.monthly_installment).toBe(1120);
+    expect(plan.remaining_interest).toBe(1440);
+    expect(plan.remaining_total).toBe(13440);
+  });
+});

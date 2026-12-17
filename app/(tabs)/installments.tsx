@@ -20,6 +20,7 @@ import {
   deleteInstallmentPlan,
   deleteMicrofinanceProvider,
   payInstallmentSlice,
+  planChargesFromRates,
   settleInstallmentPlanEarly,
   updateInstallmentPlan,
   updateMicrofinanceProvider,
@@ -135,8 +136,9 @@ export default function InstallmentsAndMicrofinanceScreen() {
   const [planProviderId, setPlanProviderId] = useState('');
   const [planPrice, setPlanPrice] = useState('');
   const [planDownPayment, setPlanDownPayment] = useState('0');
-  const [planAdminFee, setPlanAdminFee] = useState('0');
-  const [planTotalInterest, setPlanTotalInterest] = useState('0');
+  const [planInterestRate, setPlanInterestRate] = useState('');
+  const [planHasFee, setPlanHasFee] = useState(false);
+  const [planFeeRate, setPlanFeeRate] = useState('0');
   const [planCashback, setPlanCashback] = useState('0');
   const [planTenure, setPlanTenure] = useState('12');
   const [planDueDay, setPlanDueDay] = useState('10');
@@ -312,6 +314,9 @@ export default function InstallmentsAndMicrofinanceScreen() {
     setPlanTitle(plan.title);
     setPlanMerchant(plan.merchant_or_lender);
     setPlanDueDay(String(plan.day_of_month_due));
+    setPlanInterestRate(String(plan.interest_rate_annual || 0));
+    setPlanHasFee((plan.fee_rate || 0) > 0 || plan.admin_fees > 0);
+    setPlanFeeRate(String(plan.fee_rate || 0));
     setPlanPaySourceType(plan.default_payment_source_type);
     setPlanPaySourceId(plan.default_payment_source_id || '');
     setSelectedPlanId(null);
@@ -323,6 +328,10 @@ export default function InstallmentsAndMicrofinanceScreen() {
       notify(t('Missing details'), t('Enter a title for this plan.'));
       return;
     }
+    if (planInterestRate.trim() === '' || Number.isNaN(Number(planInterestRate))) {
+      notify(t('Enter the interest rate'), t('Use 0 if this plan has no interest.'));
+      return;
+    }
     setBusy('edit-plan');
     try {
       await updateInstallmentPlan(editingPlan.id, {
@@ -331,6 +340,8 @@ export default function InstallmentsAndMicrofinanceScreen() {
         day_of_month_due: Math.min(28, Math.max(1, Number(planDueDay) || 10)),
         default_payment_source_type: planPaySourceType,
         default_payment_source_id: effPaySourceId || null,
+        interest_rate_annual: Math.max(0, Number(planInterestRate) || 0),
+        fee_rate: planHasFee ? Math.max(0, Number(planFeeRate) || 0) : 0,
       });
       setEditingPlan(null);
       await refreshAll();
@@ -371,6 +382,10 @@ export default function InstallmentsAndMicrofinanceScreen() {
       notify(t('Check the upfront payment'), t('What you paid upfront can’t be more than the total price.'));
       return;
     }
+    if (planInterestRate.trim() === '' || Number.isNaN(Number(planInterestRate))) {
+      notify(t('Enter the interest rate'), t('Use 0 if this plan has no interest.'));
+      return;
+    }
     setBusy('plan');
     try {
       await createInstallmentPlan({
@@ -382,8 +397,10 @@ export default function InstallmentsAndMicrofinanceScreen() {
         currency_code: planCurrency || base,
         purchase_price: Number(planPrice) || 0,
         down_payment: Number(planDownPayment) || 0,
-        admin_fees: Number(planAdminFee) || 0,
-        total_interest: Number(planTotalInterest) || 0,
+        admin_fees: 0,
+        total_interest: 0,
+        interest_rate_annual: Math.max(0, Number(planInterestRate) || 0),
+        fee_rate: planHasFee ? Math.max(0, Number(planFeeRate) || 0) : 0,
         cashback_discount: Number(planCashback) || 0,
         tenure_months: Math.max(1, Number(planTenure) || 12),
         start_date: /^\d{4}-\d{2}-\d{2}$/.test(planStart) ? planStart : todayYMD(),
@@ -397,8 +414,9 @@ export default function InstallmentsAndMicrofinanceScreen() {
       setPlanMerchant('');
       setPlanPrice('');
       setPlanDownPayment('0');
-      setPlanAdminFee('0');
-      setPlanTotalInterest('0');
+      setPlanInterestRate('');
+      setPlanHasFee(false);
+      setPlanFeeRate('0');
       setPlanCashback('0');
       setPlanStart(todayYMD());
       setPlanAlreadyPaid('0');
@@ -1013,19 +1031,12 @@ export default function InstallmentsAndMicrofinanceScreen() {
             inputStyle={tabular}
           />
           <Field
-            label={t('One-time fee')}
+            label={t('Interest rate (% a year)')}
+            hint={t('Use 0 if this plan has no interest.')}
             keyboardType="decimal-pad"
-            value={planAdminFee}
-            onChangeText={setPlanAdminFee}
-            placeholder="0.00"
-            inputStyle={tabular}
-          />
-          <Field
-            label={t('Total interest')}
-            keyboardType="decimal-pad"
-            value={planTotalInterest}
-            onChangeText={setPlanTotalInterest}
-            placeholder="0.00"
+            value={planInterestRate}
+            onChangeText={setPlanInterestRate}
+            placeholder="0"
             inputStyle={tabular}
           />
           <Field
@@ -1094,6 +1105,42 @@ export default function InstallmentsAndMicrofinanceScreen() {
           )}
         </FormGroup>
 
+        <View style={s.switchRow}>
+          <Text style={[s.body, { flex: 1 }]}>{t('This plan has a fee')}</Text>
+          <Switch
+            value={planHasFee}
+            onValueChange={setPlanHasFee}
+            trackColor={{ true: c.tint, false: c.border }}
+            thumbColor={Platform.OS === 'android' ? c.surface : undefined}
+          />
+        </View>
+        {planHasFee ? (
+          <Field
+            label={t('Fee rate (%)')}
+            hint={t('Percent of the amount left after what you paid upfront.')}
+            keyboardType="decimal-pad"
+            value={planFeeRate}
+            onChangeText={setPlanFeeRate}
+            placeholder="0"
+            inputStyle={tabular}
+          />
+        ) : null}
+        {Number(planPrice) > 0 && planInterestRate.trim() !== '' ? (
+          <Text style={s.meta}>
+            {t('Each month about {a}', {
+              a: formatCurrency(
+                planChargesFromRates({
+                  principal: Math.max(0, (Number(planPrice) || 0) - (Number(planDownPayment) || 0)),
+                  months: Math.max(1, Number(planTenure) || 12),
+                  interest_rate_annual: Math.max(0, Number(planInterestRate) || 0),
+                  fee_rate: planHasFee ? Math.max(0, Number(planFeeRate) || 0) : 0,
+                }).monthly_installment,
+                planCurrency || base
+              ),
+            })}
+          </Text>
+        ) : null}
+
         {Number(planDownPayment) > 0 ? (
           <View style={s.switchRow}>
             <Text style={[s.body, { flex: 1 }]}>{t('Take the upfront payment from my balance now')}</Text>
@@ -1139,7 +1186,36 @@ export default function InstallmentsAndMicrofinanceScreen() {
             placeholder="10"
             inputStyle={tabular}
           />
+          <Field
+            label={t('Interest rate (% a year)')}
+            hint={t('Use 0 if this plan has no interest.')}
+            keyboardType="decimal-pad"
+            value={planInterestRate}
+            onChangeText={setPlanInterestRate}
+            placeholder="0"
+            inputStyle={tabular}
+          />
         </Pairs>
+        <View style={s.switchRow}>
+          <Text style={[s.body, { flex: 1 }]}>{t('This plan has a fee')}</Text>
+          <Switch
+            value={planHasFee}
+            onValueChange={setPlanHasFee}
+            trackColor={{ true: c.tint, false: c.border }}
+            thumbColor={Platform.OS === 'android' ? c.surface : undefined}
+          />
+        </View>
+        {planHasFee ? (
+          <Field
+            label={t('Fee rate (%)')}
+            hint={t('Percent of the amount left after what you paid upfront.')}
+            keyboardType="decimal-pad"
+            value={planFeeRate}
+            onChangeText={setPlanFeeRate}
+            placeholder="0"
+            inputStyle={tabular}
+          />
+        ) : null}
         <FormGroup label={t('Pay each month from')}>
           {debitAccounts.length || (editingPlan?.source_type === 'microfinance' && creditCards.length) ? (
             <ChoiceChips
