@@ -990,4 +990,10 @@ export const AR: Record<string, string> = {
   'Voice entry needs a development build of this app. Expo Go cannot hear the microphone for this.': 'الإضافة بالصوت تحتاج نسخة تطوير من التطبيق. Expo Go لا يستطيع استخدام الميكروفون لهذا.',
   'Allow the microphone in this browser to add by voice.': 'اسمح بالميكروفون في هذا المتصفح للإضافة بالصوت.',
   'This browser cannot hear speech. Try Chrome or Safari, or type the entry instead.': 'هذا المتصفح لا يستطيع سماع الكلام. جرّب كروم أو سفاري، أو اكتب العملية بدلًا من ذلك.',
+  'Both': 'الاتنين',
+  'Egyptian Arabic': 'مصري',
+  'Checking English and Egyptian Arabic…': 'بنراجع الإنجليزي والمصري…',
+  'Say something like “Spent 250 on groceries from cash” or “صرفت ٢٥٠ على الأكل من الكاش”.': 'قل مثلًا: «Spent 250 on groceries from cash» أو «صرفت ٢٥٠ على الأكل من الكاش».',
+  'Speak English or Egyptian Arabic. The app language does not matter. You will check it before it is saved.': 'اتكلم إنجليزي أو مصري. لغة التطبيق مش مهمة. هتراجع العملية قبل ما تتحفظ.',
+  'Choose English or Egyptian Arabic, then speak. You will check it before it is saved.': 'اختار إنجليزي أو مصري، وبعدين اتكلم. هتراجع العملية قبل ما تتحفظ.',
 };

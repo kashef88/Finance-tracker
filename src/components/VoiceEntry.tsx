@@ -2,11 +2,18 @@ import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } f
 import { Platform, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { parseVoiceTransaction, ParsedVoiceTransaction } from '@/src/services/voiceTransactionParser';
-import { getSpeechRecognition, speechLang } from '@/src/services/speechListen';
+import {
+  canRecordForBothLanguages,
+  fileListenOptions,
+  getSpeechRecognition,
+  liveListenOptions,
+  pickHeardTranscript,
+  SpeechChoice,
+} from '@/src/services/speechListen';
 import { CreditCardComputed, DebitAccount } from '@/src/types/finance';
-import { Button } from '@/src/ui/kit';
+import { Button, Segmented } from '@/src/ui/kit';
 import { Palette, radius, space, type, usePalette, useThemedStyles } from '@/src/ui/theme';
-import { t } from '@/src/i18n';
+import { getLang, t } from '@/src/i18n';
 
 export type VoiceEntryHandle = {
   start: () => void;
@@ -21,30 +28,103 @@ type Props = {
   onParsed: (parsed: ParsedVoiceTransaction) => void;
 };
 
+type Phase = 'idle' | 'live' | 'en' | 'ar';
+
 export const VoiceEntry = forwardRef<VoiceEntryHandle, Props>(function VoiceEntry(
   { autoStart, creditCards, debitAccounts, baseCurrency, onParsed },
   ref
 ) {
   const c = usePalette();
   const s = useThemedStyles(styles);
+  const bothAvailable = canRecordForBothLanguages();
+  const [choice, setChoice] = useState<SpeechChoice>(bothAvailable ? 'both' : getLang() === 'ar' ? 'ar' : 'en');
   const [listening, setListening] = useState(false);
   const [interim, setInterim] = useState('');
   const [status, setStatus] = useState<string | null>(null);
   const startedOnce = useRef(false);
   const latestTranscript = useRef('');
+  const recordingUri = useRef<string | null>(null);
+  const candidates = useRef<string[]>([]);
+  const phase = useRef<Phase>('idle');
+  const liveEnded = useRef(false);
+  const choiceRef = useRef(choice);
   const onParsedRef = useRef(onParsed);
   const optionsRef = useRef({ creditCards, debitAccounts, baseCurrency });
+  const contextualRef = useRef<string[]>([]);
+  const retryBusy = useRef(false);
+  const finishRef = useRef<() => void>(() => {});
+  const startFilePassRef = useRef<(next: 'en' | 'ar') => void>(() => {});
+  const continueBothRef = useRef<() => void>(() => {});
+  choiceRef.current = choice;
   onParsedRef.current = onParsed;
   optionsRef.current = { creditCards, debitAccounts, baseCurrency };
-
-  const contextualStrings = [
-    ...debitAccounts.flatMap((a) => [a.name, a.bank_name].filter(Boolean)),
-    ...creditCards.flatMap((card) => [card.name, card.bank_name, card.last_four].filter(Boolean)),
+  contextualRef.current = [
+    ...debitAccounts.flatMap((a) => [a.name, a.bank_name].filter(Boolean) as string[]),
+    ...creditCards.flatMap((card) => [card.name, card.bank_name, card.last_four].filter(Boolean) as string[]),
     'groceries',
     'salary',
     'transfer',
     'cash',
+    'savings',
+    'كاش',
+    'توفير',
+    'مرتب',
   ];
+
+  const finishWithCandidates = () => {
+    const heard = pickHeardTranscript(candidates.current, optionsRef.current);
+    candidates.current = [];
+    recordingUri.current = null;
+    liveEnded.current = false;
+    phase.current = 'idle';
+    retryBusy.current = false;
+    setListening(false);
+    if (!heard) {
+      setStatus(t('Didn’t catch that. Try again and say the amount.'));
+      return;
+    }
+    setInterim(heard);
+    onParsedRef.current(parseVoiceTransaction(heard, optionsRef.current));
+  };
+
+  const startFilePass = (next: 'en' | 'ar') => {
+    const speech = getSpeechRecognition();
+    const uri = recordingUri.current;
+    if (!speech || !uri) {
+      finishWithCandidates();
+      return;
+    }
+    phase.current = next;
+    latestTranscript.current = '';
+    const run = () => {
+      try {
+        speech.ExpoSpeechRecognitionModule.start({
+          ...fileListenOptions(uri, next),
+          contextualStrings: contextualRef.current,
+        });
+      } catch {
+        if (next === 'en') startFilePass('ar');
+        else finishWithCandidates();
+      }
+    };
+    // A new session started in the same tick as the previous end can report busy.
+    setTimeout(run, 200);
+  };
+
+  const continueBothIfReady = () => {
+    if (phase.current !== 'live' || !liveEnded.current) return;
+    if (choiceRef.current === 'both' && recordingUri.current) {
+      setStatus(t('Checking English and Egyptian Arabic…'));
+      startFilePass('en');
+      return;
+    }
+    if (choiceRef.current === 'both' && !recordingUri.current) return;
+    finishWithCandidates();
+  };
+
+  finishRef.current = finishWithCandidates;
+  startFilePassRef.current = startFilePass;
+  continueBothRef.current = continueBothIfReady;
 
   const stopListening = () => {
     const speech = getSpeechRecognition();
@@ -81,16 +161,23 @@ export const VoiceEntry = forwardRef<VoiceEntryHandle, Props>(function VoiceEntr
         return;
       }
       latestTranscript.current = '';
+      recordingUri.current = null;
+      candidates.current = [];
+      liveEnded.current = false;
+      retryBusy.current = false;
       setInterim('');
       setStatus(null);
+      const mode = choiceRef.current;
+      // Live locale is only for the on-screen transcript. Both still transcribes en-US and ar-EG after the clip is saved.
+      const liveChoice: 'en' | 'ar' = mode === 'ar' ? 'ar' : mode === 'en' ? 'en' : getLang() === 'ar' ? 'ar' : 'en';
+      const recordBoth = mode === 'both' && canRecordForBothLanguages();
+      phase.current = 'live';
       ExpoSpeechRecognitionModule.start({
-        lang: speechLang(),
-        interimResults: true,
-        continuous: false,
-        iosTaskHint: 'dictation',
-        contextualStrings,
+        ...liveListenOptions(liveChoice, recordBoth),
+        contextualStrings: contextualRef.current,
       });
     } catch {
+      phase.current = 'idle';
       setStatus(t('Voice entry needs a development build of this app. Expo Go cannot hear the microphone for this.'));
     }
   };
@@ -107,22 +194,67 @@ export const VoiceEntry = forwardRef<VoiceEntryHandle, Props>(function VoiceEntr
     if (!speech) return;
     const { ExpoSpeechRecognitionModule } = speech;
     const startSub = ExpoSpeechRecognitionModule.addListener('start', () => setListening(true));
+    const audioSub = ExpoSpeechRecognitionModule.addListener('audioend', (event) => {
+      if (phase.current !== 'live' && phase.current !== 'idle') return;
+      if (event.uri) recordingUri.current = event.uri;
+      continueBothRef.current();
+    });
     const endSub = ExpoSpeechRecognitionModule.addListener('end', () => {
-      setListening(false);
       const heard = latestTranscript.current.trim();
       latestTranscript.current = '';
-      if (!heard) return;
-      onParsedRef.current(parseVoiceTransaction(heard, optionsRef.current));
+      if (phase.current === 'live') {
+        if (heard) candidates.current.push(heard);
+        liveEnded.current = true;
+        continueBothRef.current();
+        if (choiceRef.current === 'both' && !recordingUri.current) {
+          setTimeout(() => {
+            if (phase.current === 'live' && liveEnded.current && !recordingUri.current) finishRef.current();
+          }, 400);
+        }
+        return;
+      }
+      if (phase.current === 'en') {
+        if (heard) candidates.current.push(heard);
+        startFilePassRef.current('ar');
+        return;
+      }
+      if (phase.current === 'ar') {
+        if (heard) candidates.current.push(heard);
+        finishRef.current();
+      }
     });
     const resultSub = ExpoSpeechRecognitionModule.addListener('result', (event) => {
       const text = event.results[0]?.transcript?.trim() || '';
       if (!text) return;
-      latestTranscript.current = text;
-      setInterim(text);
+      if (text.length >= latestTranscript.current.length) latestTranscript.current = text;
+      if (phase.current === 'live') setInterim(text);
     });
     const errorSub = ExpoSpeechRecognitionModule.addListener('error', (event) => {
-      setListening(false);
       if (event.error === 'aborted') return;
+      if (event.error === 'busy' && (phase.current === 'en' || phase.current === 'ar') && !retryBusy.current) {
+        retryBusy.current = true;
+        startFilePassRef.current(phase.current);
+        return;
+      }
+      if (phase.current === 'en') {
+        startFilePassRef.current('ar');
+        return;
+      }
+      if (phase.current === 'ar') {
+        finishRef.current();
+        return;
+      }
+      if (
+        phase.current === 'live' &&
+        choiceRef.current === 'both' &&
+        (event.error === 'no-speech' || event.error === 'speech-timeout' || event.error === 'language-not-supported')
+      ) {
+        liveEnded.current = true;
+        continueBothRef.current();
+        return;
+      }
+      setListening(false);
+      phase.current = 'idle';
       if (event.error === 'no-speech' || event.error === 'speech-timeout') {
         setStatus(t('Didn’t catch that. Try again and say the amount.'));
         return;
@@ -147,6 +279,7 @@ export const VoiceEntry = forwardRef<VoiceEntryHandle, Props>(function VoiceEntr
     });
     return () => {
       startSub.remove();
+      audioSub.remove();
       endSub.remove();
       resultSub.remove();
       errorSub.remove();
@@ -156,15 +289,24 @@ export const VoiceEntry = forwardRef<VoiceEntryHandle, Props>(function VoiceEntr
         // Ignore cleanup failures.
       }
     };
-    // Account lists are read from a ref when a phrase is parsed.
   }, []);
 
   useEffect(() => {
     if (!autoStart || startedOnce.current) return;
     startedOnce.current = true;
     void startListening();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoStart]);
+
+  const languageOptions = bothAvailable
+    ? [
+        { value: 'both' as const, label: t('Both') },
+        { value: 'en' as const, label: t('English') },
+        { value: 'ar' as const, label: t('Egyptian Arabic') },
+      ]
+    : [
+        { value: 'en' as const, label: t('English') },
+        { value: 'ar' as const, label: t('Egyptian Arabic') },
+      ];
 
   return (
     <View style={s.box}>
@@ -172,10 +314,13 @@ export const VoiceEntry = forwardRef<VoiceEntryHandle, Props>(function VoiceEntr
         <Ionicons name={listening ? 'mic' : 'mic-outline'} size={18} color={c.tint} />
         <Text style={s.title}>{listening ? t('Listening…') : t('Add by voice')}</Text>
       </View>
+      <Segmented value={choice} onChange={setChoice} options={languageOptions} />
       <Text style={s.hint}>
         {listening
-          ? t('Say something like “Spent 250 on groceries from cash”.')
-          : t('Say a spend, income, or transfer. You will check it before it is saved.')}
+          ? t('Say something like “Spent 250 on groceries from cash” or “صرفت ٢٥٠ على الأكل من الكاش”.')
+          : bothAvailable
+          ? t('Speak English or Egyptian Arabic. The app language does not matter. You will check it before it is saved.')
+          : t('Choose English or Egyptian Arabic, then speak. You will check it before it is saved.')}
       </Text>
       {interim ? <Text style={s.heard}>{interim}</Text> : null}
       {status ? <Text style={s.status}>{status}</Text> : null}
