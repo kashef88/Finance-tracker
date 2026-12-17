@@ -122,6 +122,7 @@ export default function QuickEntryModal() {
   });
   const [errors, setErrors] = useState<Errors>({});
   const [saving, setSaving] = useState(false);
+  const [showMore, setShowMore] = useState(Boolean(incomingSms));
   const [showCalcPad, setShowCalcPad] = useState(false);
   const [showAddCategory, setShowAddCategory] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
@@ -322,7 +323,6 @@ export default function QuickEntryModal() {
     const numAmount = evaluateAmountExpression(amount) ?? 0;
     const next: Errors = {};
     if (!numAmount || numAmount <= 0) next.amount = t('Enter an amount above zero.');
-    if (mode !== 'transfer' && !title.trim()) next.title = 'Add a description, like the shop or the payer.';
     if (mode === 'transfer') {
       const from = fromId || debitAccounts[0]?.id;
       const to = toDebitId || debitAccounts[1]?.id;
@@ -336,7 +336,7 @@ export default function QuickEntryModal() {
       let newId: string;
       if (mode === 'expense') {
         newId = await recordTransaction({
-          title,
+          title: title.trim() || category,
           type: 'expense',
           amount: numAmount,
           currency_code: base,
@@ -349,7 +349,7 @@ export default function QuickEntryModal() {
         });
       } else if (mode === 'income') {
         newId = await recordTransaction({
-          title,
+          title: title.trim() || category,
           type: 'income',
           amount: numAmount,
           currency_code: base,
@@ -445,30 +445,27 @@ export default function QuickEntryModal() {
             </View>
           ) : null}
 
-          {/* Amount with inline calculator */}
+          {/* Amount */}
           <View style={{ gap: 6 }}>
             <View style={[s.amountBox, errors.amount ? { borderColor: c.due } : null]}>
               <View style={s.amountHead}>
                 <Text style={s.label}>{t('Amount')}</Text>
-                <Pressable
-                  onPress={() => {
-                    if (!showCalcPad) Keyboard.dismiss();
-                    setShowCalcPad((v) => !v);
-                  }}
-                  hitSlop={8}
-                  accessibilityRole="button"
-                  accessibilityLabel={showCalcPad ? t('Hide calculator keypad') : t('Open calculator keypad')}
-                  style={({ pressed }) => [
-                    s.calcToggle,
-                    showCalcPad && { backgroundColor: c.tintSoft },
-                    pressed && { opacity: 0.72 },
-                  ]}
-                >
-                  <Ionicons name="calculator-outline" size={16} color={showCalcPad ? c.tint : c.ink2} />
-                  <Text style={[s.calcToggleText, showCalcPad && { color: c.tint }]}>
-                    {showCalcPad ? t('Done') : t('Calc')}
-                  </Text>
-                </Pressable>
+                {showCalcPad ? (
+                  <Pressable
+                    onPress={() => setShowCalcPad(false)}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('Hide calculator keypad')}
+                    style={({ pressed }) => [
+                      s.calcToggle,
+                      { backgroundColor: c.tintSoft },
+                      pressed && { opacity: 0.72 },
+                    ]}
+                  >
+                    <Ionicons name="calculator-outline" size={16} color={c.tint} />
+                    <Text style={[s.calcToggleText, { color: c.tint }]}>{t('Done')}</Text>
+                  </Pressable>
+                ) : null}
               </View>
               <View style={s.amountRow}>
                 <TextInput
@@ -501,112 +498,72 @@ export default function QuickEntryModal() {
                 </Pressable>
               ) : null}
 
-              <View style={s.opBar}>
-                {['+', '-', '×', '÷', '='].map((op) => {
-                  const isEq = op === '=';
-                  return (
-                    <Pressable
-                      key={op}
-                      onPress={() => appendCalcToken(op)}
-                      accessibilityRole="button"
-                      accessibilityLabel={t('Calculator {a}', { a: op })}
-                      style={({ pressed }) => [
-                        s.opBtn,
-                        isEq && { backgroundColor: c.tint },
-                        pressed && { opacity: 0.72 },
-                      ]}
-                    >
-                      <Text style={[s.opBtnText, isEq && { color: c.onTint }]}>{op}</Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-
               {showCalcPad ? (
-                <View style={s.calcPad}>
-                  {[
-                    ['7', '8', '9', '⌫'],
-                    ['4', '5', '6', 'C'],
-                    ['1', '2', '3', '.'],
-                    ['0', '00', '='],
-                  ].map((row, rIdx) => (
-                    <View key={rIdx} style={s.calcRow}>
-                      {row.map((key) => {
-                        const isEq = key === '=';
-                        const isAction = key === '⌫' || key === 'C';
-                        return (
-                          <Pressable
-                            key={key}
-                            onPress={() => appendCalcToken(key)}
-                            accessibilityRole="button"
-                            accessibilityLabel={t('Key {a}', { a: key })}
-                            style={({ pressed }) => [
-                              s.calcKey,
-                              isEq && { flex: 2, backgroundColor: c.tint },
-                              isAction && { backgroundColor: c.well },
-                              pressed && { opacity: 0.7 },
-                            ]}
-                          >
-                            <Text
-                              style={[
-                                s.calcKeyText,
-                                isEq && { color: c.onTint },
-                                isAction && { color: c.ink2 },
+                <>
+                  <View style={s.opBar}>
+                    {['+', '-', '×', '÷', '='].map((op) => {
+                      const isEq = op === '=';
+                      return (
+                        <Pressable
+                          key={op}
+                          onPress={() => appendCalcToken(op)}
+                          accessibilityRole="button"
+                          accessibilityLabel={t('Calculator {a}', { a: op })}
+                          style={({ pressed }) => [
+                            s.opBtn,
+                            isEq && { backgroundColor: c.tint },
+                            pressed && { opacity: 0.72 },
+                          ]}
+                        >
+                          <Text style={[s.opBtnText, isEq && { color: c.onTint }]}>{op}</Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+
+                  <View style={s.calcPad}>
+                    {[
+                      ['7', '8', '9', '⌫'],
+                      ['4', '5', '6', 'C'],
+                      ['1', '2', '3', '.'],
+                      ['0', '00', '='],
+                    ].map((row, rIdx) => (
+                      <View key={rIdx} style={s.calcRow}>
+                        {row.map((key) => {
+                          const isEq = key === '=';
+                          const isAction = key === '⌫' || key === 'C';
+                          return (
+                            <Pressable
+                              key={key}
+                              onPress={() => appendCalcToken(key)}
+                              accessibilityRole="button"
+                              accessibilityLabel={t('Key {a}', { a: key })}
+                              style={({ pressed }) => [
+                                s.calcKey,
+                                isEq && { flex: 2, backgroundColor: c.tint },
+                                isAction && { backgroundColor: c.well },
+                                pressed && { opacity: 0.7 },
                               ]}
                             >
-                              {key}
-                            </Text>
-                          </Pressable>
-                        );
-                      })}
-                    </View>
-                  ))}
-                </View>
+                              <Text
+                                style={[
+                                  s.calcKeyText,
+                                  isEq && { color: c.onTint },
+                                  isAction && { color: c.ink2 },
+                                ]}
+                              >
+                                {key}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    ))}
+                  </View>
+                </>
               ) : null}
             </View>
             {errors.amount ? <Text style={s.error}>{errors.amount}</Text> : null}
-          </View>
-
-          <View style={{ gap: space.xs, alignItems: 'flex-start' }}>
-            <Button
-              variant="plain"
-              size="sm"
-              icon="chatbubble-ellipses-outline"
-              label={showSmsBox ? t('Hide bank SMS') : t('Fill from a bank SMS')}
-              onPress={() => setShowSmsBox((v) => !v)}
-            />
-            {showSmsBox ? (
-              <View style={[s.smsBox, { alignSelf: 'stretch' }]}>
-                <Field
-                  label={t('Bank SMS message (English or Arabic)')}
-                  multiline
-                  value={smsText}
-                  onChangeText={setSmsText}
-                  placeholder={t('e.g. Your CIB card ending 4821 was charged EGP 1,250.50 at Carrefour on 16/12/2026. Avail Bal: 45,000 EGP')}
-                  inputStyle={s.smsInput}
-                />
-                <Button icon="sparkles-outline" label={t('Parse & fill')} onPress={handleParseSms} full />
-              </View>
-            ) : null}
-          </View>
-
-          <View style={{ gap: 6 }}>
-            <Field
-              label={
-                mode === 'transfer'
-                  ? t('Description (optional)')
-                  : t('Description')
-              }
-              value={title}
-              onChangeText={(t) => {
-                setTitle(t);
-                if (errors.title) setErrors((e) => ({ ...e, title: undefined }));
-              }}
-              placeholder={placeholder}
-              inputStyle={errors.title ? { borderColor: c.due } : undefined}
-              returnKeyType="next"
-            />
-            {errors.title ? <Text style={s.error}>{errors.title}</Text> : null}
           </View>
 
           {mode === 'expense' || mode === 'income' ? (
@@ -699,19 +656,75 @@ export default function QuickEntryModal() {
             <Text style={s.hint}>{t('Add a bank or cash account first.')}</Text>
           ) : null}
 
-          <DateStepper value={txDate} onChange={setTxDate} />
+          <View style={{ alignItems: 'flex-start' }}>
+            <Button
+              variant="plain"
+              size="sm"
+              icon={showMore ? 'chevron-up' : 'chevron-down'}
+              label={showMore ? t('Fewer options') : t('More options')}
+              onPress={() => setShowMore((v) => !v)}
+            />
+          </View>
 
-          <Field label={t('Note (optional)')} value={notes} onChangeText={setNotes} placeholder={t('Add a note')} />
-
-          {mode === 'expense' ? (
-            <View style={{ alignItems: 'flex-start' }}>
-              <Button
-                variant="plain"
-                size="sm"
-                icon="calendar-outline"
-                label={t('Paying monthly? Add it as a plan')}
-                onPress={() => router.replace({ pathname: '/installments', params: { add: 'plan' } })}
+          {showMore ? (
+            <View style={{ gap: space.lg }}>
+              <Field
+                label={t('Description (optional)')}
+                value={title}
+                onChangeText={setTitle}
+                placeholder={placeholder}
+                returnKeyType="next"
               />
+
+              <DateStepper value={txDate} onChange={setTxDate} />
+
+              <Field label={t('Note (optional)')} value={notes} onChangeText={setNotes} placeholder={t('Add a note')} />
+
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon="calculator-outline"
+                  label={showCalcPad ? t('Hide calculator') : t('Calculator')}
+                  onPress={() => {
+                    if (!showCalcPad) Keyboard.dismiss();
+                    setShowCalcPad((v) => !v);
+                  }}
+                />
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon="chatbubble-ellipses-outline"
+                  label={showSmsBox ? t('Hide bank SMS') : t('Fill from a bank SMS')}
+                  onPress={() => setShowSmsBox((v) => !v)}
+                />
+              </View>
+
+              {showSmsBox ? (
+                <View style={s.smsBox}>
+                  <Field
+                    label={t('Bank SMS message (English or Arabic)')}
+                    multiline
+                    value={smsText}
+                    onChangeText={setSmsText}
+                    placeholder={t('e.g. Your CIB card ending 4821 was charged EGP 1,250.50 at Carrefour on 16/12/2026. Avail Bal: 45,000 EGP')}
+                    inputStyle={s.smsInput}
+                  />
+                  <Button icon="sparkles-outline" label={t('Parse & fill')} onPress={handleParseSms} full />
+                </View>
+              ) : null}
+
+              {mode === 'expense' ? (
+                <View style={{ alignItems: 'flex-start' }}>
+                  <Button
+                    variant="plain"
+                    size="sm"
+                    icon="calendar-outline"
+                    label={t('Paying monthly? Add it as a plan')}
+                    onPress={() => router.replace({ pathname: '/installments', params: { add: 'plan' } })}
+                  />
+                </View>
+              ) : null}
             </View>
           ) : null}
         </View>

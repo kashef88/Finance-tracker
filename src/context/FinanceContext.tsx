@@ -101,6 +101,7 @@ const defaultSettings: AppSettings = {
   custom_expense_categories: [],
   custom_income_categories: [],
   category_budgets: {},
+  onboarding_completed: false,
 };
 
 const defaultEntitlements: EntitlementState = {

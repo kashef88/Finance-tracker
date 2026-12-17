@@ -14,7 +14,6 @@ import {
   setRecurringIncomeReceived,
   deleteTransaction,
   recordTransaction,
-  setBaseCurrency,
 } from '@/src/services/financeService';
 import { PaymentSourceType, Transaction, UpcomingObligationItem } from '@/src/types/finance';
 import { formatCurrency, formatDateShort, todayYMD } from '@/src/utils/format';
@@ -33,10 +32,6 @@ import {
   Row,
   Screen,
   Section,
-  Segmented,
-  Split,
-  StackBar,
-  Stat,
 } from '@/src/ui/kit';
 import { Palette, space, tabular, type, usePalette, useThemedStyles } from '@/src/ui/theme';
 import { notify } from '@/src/ui/dialog';
@@ -68,16 +63,12 @@ export default function HomeScreen() {
     debitAccounts,
     creditCards,
     installmentPlans,
-    recurringIncomes,
-    currencies,
     settings,
     monthCategorySpend,
     upcomingObligations,
-    cashflowProjection,
     recentTransactions,
     refreshAll,
   } = useFinance();
-  const [horizon, setHorizon] = useState<6 | 12>(6);
   const [showAllDue, setShowAllDue] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
@@ -85,7 +76,7 @@ export default function HomeScreen() {
   const [payFrom, setPayFrom] = useState('');
   const [payAmount, setPayAmount] = useState('');
   const [showBudgets, setShowBudgets] = useState(false);
-  const [changingCurrency, setChangingCurrency] = useState(false);
+
   // A tapped bill reminder links here as /?pay=<bill id>.
   const { pay } = useLocalSearchParams<{ pay?: string }>();
   const [handledPay, setHandledPay] = useState<string | undefined>();
@@ -138,15 +129,9 @@ export default function HomeScreen() {
     return opts;
   };
 
-  const openSettle = (item: UpcomingObligationItem) => {
+  const resolvePreferredPayFrom = (item: UpcomingObligationItem): string | null => {
     const opts = payOptions(item);
-    if (!opts.length) {
-      notify(
-        t('Add a bank or cash account first'),
-        item.is_inflow ? t('Payouts go into your bank or cash account.') : t('Payments come out of your bank or cash account.')
-      );
-      return;
-    }
+    if (!opts.length) return null;
     const plan = planForSlice(item);
     const preferred =
       item.default_payment_source_id
@@ -156,17 +141,29 @@ export default function HomeScreen() {
         : item.target_debit_account_id
         ? `debit:${item.target_debit_account_id}`
         : '';
-    setPayFrom(opts.some((o) => o.value === preferred) ? preferred : opts[0].value);
+    if (preferred && opts.some((o) => o.value === preferred)) return preferred;
+    if (opts.length === 1) return opts[0].value;
+    return null;
+  };
+
+  const openSettle = (item: UpcomingObligationItem) => {
+    const opts = payOptions(item);
+    if (!opts.length) {
+      notify(
+        t('Add a bank or cash account first'),
+        item.is_inflow ? t('Payouts go into your bank or cash account.') : t('Payments come out of your bank or cash account.')
+      );
+      return;
+    }
+    const preferred = resolvePreferredPayFrom(item);
+    setPayFrom(preferred ?? opts[0].value);
     setPayAmount(String(item.amount));
     setPaying(item);
   };
 
-  const confirmSettle = async () => {
-    const item = paying;
-    if (!item || !payFrom) return;
-    const [sourceType, ...rest] = payFrom.split(':');
+  const executeSettle = async (item: UpcomingObligationItem, payFromValue: string, amountOverride?: number) => {
+    const [sourceType, ...rest] = payFromValue.split(':');
     const sourceId = rest.join(':');
-    setPaying(null);
     setBusyId(item.id);
     try {
       // Undo is offered for regular bills and incomes; card bills, plan payments
@@ -189,7 +186,7 @@ export default function HomeScreen() {
         const billId = item.recurring_bill_id;
         const paid = await payRecurringBill({
           bill_id: billId,
-          amount: Number(payAmount.replace(/,/g, '')) || item.amount,
+          amount: amountOverride ?? item.amount,
           source_type: sourceType as PaymentSourceType,
           source_id: sourceId,
         });
@@ -242,6 +239,31 @@ export default function HomeScreen() {
     }
   };
 
+  const handleQuickSettle = async (item: UpcomingObligationItem) => {
+    const opts = payOptions(item);
+    if (!opts.length) {
+      notify(
+        t('Add a bank or cash account first'),
+        item.is_inflow ? t('Payouts go into your bank or cash account.') : t('Payments come out of your bank or cash account.')
+      );
+      return;
+    }
+    const preferred = resolvePreferredPayFrom(item);
+    if (preferred) {
+      await executeSettle(item, preferred);
+    } else {
+      openSettle(item);
+    }
+  };
+
+  const confirmSettle = async () => {
+    const item = paying;
+    if (!item || !payFrom) return;
+    const override = item.kind === 'recurring_bill' ? Number(payAmount.replace(/,/g, '')) || item.amount : undefined;
+    setPaying(null);
+    await executeSettle(item, payFrom, override);
+  };
+
   if (pay !== handledPay) {
     setHandledPay(pay);
     const item = pay ? upcomingObligations.find((o) => o.id === pay) : undefined;
@@ -269,36 +291,12 @@ export default function HomeScreen() {
     }
   };
 
-  const chooseCurrency = async (code: string) => {
-    if (code === base || changingCurrency) return;
-    setChangingCurrency(true);
-    try {
-      await setBaseCurrency(code);
-      await refreshAll();
-    } catch (e: any) {
-      notify(t('Could not change the currency'), e?.message || t('Please try again.'));
-    } finally {
-      setChangingCurrency(false);
-    }
-  };
-
   const due = showAllDue ? upcomingObligations : upcomingObligations.slice(0, 3);
-  const months = cashflowProjection.slice(0, horizon);
-  const maxMonth = Math.max(1, ...months.map((m) => m.total_installments_base));
-  const plansTotal = metrics.total_microfinance_debt_base + metrics.total_standalone_debt_base;
 
   // Budgets closest to (or past) their limit first.
   const budgetRows = Object.entries(settings.category_budgets)
     .sort((a, b) => (monthCategorySpend[b[0]] || 0) / b[1] - (monthCategorySpend[a[0]] || 0) / a[1])
     .slice(0, 4);
-
-  const hasAccount = debitAccounts.length > 0;
-  const hasIncome = recurringIncomes.length > 0;
-  const hasDebts = creditCards.length > 0 || installmentPlans.length > 0;
-  const stepsDone = [hasAccount, hasIncome, creditCards.length > 0, installmentPlans.length > 0].filter(Boolean).length;
-  const needsSetup = !hasAccount || !hasIncome || !hasDebts;
-  // Currency can only be picked before any money is entered.
-  const isFreshSpace = !hasAccount && !hasDebts && recentTransactions.length === 0 && currencies.length > 1;
 
   return (
     <Screen onRefresh={refreshAll}>
@@ -313,200 +311,64 @@ export default function HomeScreen() {
         <NoteStat label={t('Spent so far')} value={formatCurrency(metrics.monthly_daily_expenses_base, base, true)} />
       </NoteHero>
 
-      {needsSetup ? (
-        <Section title={t('Get started')} detail={t('{a} of 4 done · a few steps and your month is clear', { a: stepsDone })}>
-          <Card padded={false}>
-            {isFreshSpace ? (
-              <View style={s.currencyStep}>
-                <Text style={s.currencyTitle}>{t('Your main currency')}</Text>
-                <Text style={s.currencySub}>{t('Totals and “Left to spend” are shown in this currency.')}</Text>
-                <ChoiceChips
-                  value={base}
-                  onChange={chooseCurrency}
-                  options={[...currencies]
-                    .sort((a, b) => a.code.localeCompare(b.code))
-                    .map((cur) => ({ value: cur.code, label: cur.code, sub: cur.name }))}
-                />
-              </View>
-            ) : null}
-            <Row
-              first={!isFreshSpace}
-              leading={<KindTile kind={hasAccount ? 'income' : 'neutral'} icon={hasAccount ? 'checkmark' : 'wallet-outline'} />}
-              title={t('Add your bank or cash account')}
-              subtitle={t('Where your salary arrives')}
-              onPress={() => router.push({ pathname: '/accounts', params: { add: 'debit' } })}
-            />
-            <Row
-              leading={<KindTile kind={hasIncome ? 'income' : 'neutral'} icon={hasIncome ? 'checkmark' : 'cash-outline'} />}
-              title={t('Add your salary')}
-              subtitle={t('So we know what’s left to spend each month')}
-              onPress={() => router.push({ pathname: '/accounts', params: { add: 'income' } })}
-            />
-            <Row
-              leading={<KindTile kind={creditCards.length ? 'income' : 'card'} icon={creditCards.length ? 'checkmark' : 'card-outline'} />}
-              title={t('Add a credit card')}
-              subtitle={t('See bills before they are due')}
-              onPress={() => router.push({ pathname: '/accounts', params: { add: 'card' } })}
-            />
-            <Row
-              leading={<KindTile kind={installmentPlans.length ? 'income' : 'payLater'} icon={installmentPlans.length ? 'checkmark' : 'calendar-outline'} />}
-              title={t('Add a monthly plan')}
-              subtitle={t('ValU, Sympl, a loan or a card plan')}
-              onPress={() => router.push({ pathname: '/installments', params: { add: 'plan' } })}
-            />
-          </Card>
-        </Section>
-      ) : null}
-
-      <Split ratio={[1.1, 1]}>
-        <DepartureBoard
-          title={t('Next bills due')}
-          countLabel={
-            upcomingObligations.length
-              ? t('{a} UPCOMING', { a: upcomingObligations.length })
-              : 'CLEAR'
-          }
-          footer={
-            upcomingObligations.length > 3 ? (
-              <Pressable
-                onPress={() => setShowAllDue((v) => !v)}
-                accessibilityRole="button"
-                style={({ pressed }) => [s.boardMoreRow, pressed && { opacity: 0.72 }]}
-              >
-                <Text style={s.boardMoreText}>
-                  {showAllDue ? t('Show less') : t('Show all {a} upcoming', { a: upcomingObligations.length })}
-                </Text>
-              </Pressable>
-            ) : undefined
-          }
-        >
-          {upcomingObligations.length === 0 ? (
-            <View style={{ paddingVertical: space.lg, alignItems: 'center', gap: 4 }}>
-              <Text style={{ ...type.bodyStrong, color: c.boardInk }}>{t('Nothing due in the next 45 days')}</Text>
-              <Text style={{ ...type.footnote, color: c.boardInk2, textAlign: 'center' }}>
-                {t('Add rent, a credit card or a monthly plan to see upcoming due dates here.')}
+      <DepartureBoard
+        title={t('Next bills due')}
+        countLabel={
+          upcomingObligations.length
+            ? t('{a} UPCOMING', { a: upcomingObligations.length })
+            : 'CLEAR'
+        }
+        footer={
+          upcomingObligations.length > 3 ? (
+            <Pressable
+              onPress={() => setShowAllDue((v) => !v)}
+              accessibilityRole="button"
+              style={({ pressed }) => [s.boardMoreRow, pressed && { opacity: 0.72 }]}
+            >
+              <Text style={s.boardMoreText}>
+                {showAllDue ? t('Show less') : t('Show all {a} upcoming', { a: upcomingObligations.length })}
               </Text>
-              <Pressable
-                onPress={() => router.push({ pathname: '/installments', params: { add: 'bill' } })}
-                accessibilityRole="button"
-                hitSlop={8}
-                style={({ pressed }) => [{ marginTop: space.xs }, pressed && { opacity: 0.7 }]}
-              >
-                <Text style={s.boardMoreText}>{t('Add a regular bill')}</Text>
-              </Pressable>
-            </View>
-          ) : (
-            due.map((item, i) => {
-              const pill = countdownPill(item.days_until_due, item.is_inflow);
-              return (
-                <DepartureRow
-                  key={item.id}
-                  first={i === 0}
-                  badgeLabel={pill.label}
-                  badgeTone={pill.tone}
-                  title={item.title}
-                  subtitle={`${item.subtitle} · ${formatDateShort(item.due_date)}`}
-                  amount={`${item.is_inflow ? '+' : ''}${formatCurrency(item.amount, item.currency_code)}`}
-                  amountColor={item.is_inflow ? '#34D399' : undefined}
-                  actionLabel={item.is_inflow ? t('Received') : t('Mark paid')}
-                  actionLoading={busyId === item.id}
-                  onAction={() => openSettle(item)}
-                />
-              );
-            })
-          )}
-        </DepartureBoard>
-
-        <View style={{ gap: space.xl }}>
-          <Section
-            title={t('Plan payments ahead')}
-            detail={t('What your monthly plans take each month')}
-            action={
-              <Segmented
-                style={{ width: 112 }}
-                value={horizon}
-                onChange={setHorizon}
-                options={[
-                  { value: 6, label: '6M' },
-                  { value: 12, label: '12M' },
-                ]}
+            </Pressable>
+          ) : undefined
+        }
+      >
+        {upcomingObligations.length === 0 ? (
+          <View style={{ paddingVertical: space.lg, alignItems: 'center', gap: 4 }}>
+            <Text style={{ ...type.bodyStrong, color: c.boardInk }}>{t('Nothing due in the next 45 days')}</Text>
+            <Text style={{ ...type.footnote, color: c.boardInk2, textAlign: 'center' }}>
+              {t('Add rent, a credit card or a monthly plan to see upcoming due dates here.')}
+            </Text>
+            <Pressable
+              onPress={() => router.push({ pathname: '/installments', params: { add: 'bill' } })}
+              accessibilityRole="button"
+              hitSlop={8}
+              style={({ pressed }) => [{ marginTop: space.xs }, pressed && { opacity: 0.7 }]}
+            >
+              <Text style={s.boardMoreText}>{t('Add a regular bill')}</Text>
+            </Pressable>
+          </View>
+        ) : (
+          due.map((item, i) => {
+            const pill = countdownPill(item.days_until_due, item.is_inflow);
+            return (
+              <DepartureRow
+                key={item.id}
+                first={i === 0}
+                badgeLabel={pill.label}
+                badgeTone={pill.tone}
+                title={item.title}
+                subtitle={`${item.subtitle} · ${formatDateShort(item.due_date)}`}
+                amount={`${item.is_inflow ? '+' : ''}${formatCurrency(item.amount, item.currency_code)}`}
+                amountColor={item.is_inflow ? '#34D399' : undefined}
+                actionLabel={item.is_inflow ? t('Received') : t('Mark paid')}
+                actionLoading={busyId === item.id}
+                onPress={() => openSettle(item)}
+                onAction={() => handleQuickSettle(item)}
               />
-            }
-          >
-            <Card>
-              <View style={s.legend}>
-                <Legend color={c.card} label={t('Card plans')} />
-                <Legend color={c.payLater} label={t('Pay-later')} />
-                <Legend color={c.loan} label={t('Loans')} />
-              </View>
-              {months.length === 0 ? (
-                <EmptyState icon="calendar-clear-outline" title={t('No plans yet')} body={t('Add a monthly plan to see how payments drop off.')} />
-              ) : (
-                months.map((m, i) => (
-                  <View key={m.month_key} style={s.month}>
-                    <View style={s.monthHead}>
-                      <Text style={[s.monthLabel, i === 0 && { color: c.tint, fontWeight: '700' }]}>
-                        {i === 0 ? t('{a} · now', { a: m.label }) : m.label}
-                      </Text>
-                      <Text style={s.monthAmount}>{formatCurrency(m.total_installments_base, base, true)}</Text>
-                    </View>
-                    <View style={{ width: `${Math.max(4, (m.total_installments_base / maxMonth) * 100)}%` }}>
-                      <StackBar
-                        height={10}
-                        total={Math.max(1, m.total_installments_base)}
-                        parts={[
-                          { value: m.cc_installments_base, color: c.card },
-                          { value: m.microfinance_installments_base, color: c.payLater },
-                          { value: m.standalone_installments_base, color: c.loan },
-                        ]}
-                      />
-                    </View>
-                  </View>
-                ))
-              )}
-            </Card>
-          </Section>
-
-          <Section title={t('What you’re worth')}>
-            <Card>
-              <Text style={s.netLabel}>{t('Total after debts')}</Text>
-              <Text style={s.netValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
-                {formatCurrency(metrics.net_worth_base, base)}
-              </Text>
-              <View style={{ marginVertical: space.md }}>
-                <StackBar
-                  height={10}
-                  total={metrics.total_assets_base + metrics.total_liabilities_base}
-                  parts={[
-                    { value: metrics.total_assets_base, color: c.income },
-                    { value: metrics.total_liabilities_base, color: c.due },
-                  ]}
-                />
-              </View>
-              <View style={s.statRow}>
-                <Pressable onPress={() => router.push('/investments')} style={{ flex: 1 }} accessibilityRole="button">
-                  <Stat label={t('You have')} value={formatCurrency(metrics.total_assets_base, base, true)} color={c.income} />
-                  <Text style={s.statNote}>
-                    {t('Cash {a} · Savings {b}', {
-                      a: formatCurrency(metrics.total_liquid_cash_base, base, true),
-                      b: formatCurrency(metrics.total_investments_gross_base, base, true),
-                    })}
-                  </Text>
-                </Pressable>
-                <Pressable onPress={() => router.push('/installments')} style={{ flex: 1 }} accessibilityRole="button">
-                  <Stat label={t('You owe')} value={formatCurrency(metrics.total_liabilities_base, base, true)} color={c.due} />
-                  <Text style={s.statNote}>
-                    {t('Cards {a} · Plans {b}', {
-                      a: formatCurrency(metrics.total_cc_debt_base, base, true),
-                      b: formatCurrency(plansTotal, base, true),
-                    })}
-                  </Text>
-                </Pressable>
-              </View>
-            </Card>
-          </Section>
-        </View>
-      </Split>
+            );
+          })
+        )}
+      </DepartureBoard>
 
       {budgetRows.length ? (
         <Section
@@ -527,16 +389,6 @@ export default function HomeScreen() {
             ))}
           </Card>
         </Section>
-      ) : recentTransactions.length ? (
-        <Card>
-          <View style={s.budgetPrompt}>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={s.budgetPromptTitle}>{t('Set monthly budgets')}</Text>
-              <Text style={s.budgetPromptBody}>{t('Get a heads-up before food or shopping runs over.')}</Text>
-            </View>
-            <Button variant="secondary" size="sm" label={t('Set budgets')} onPress={() => setShowBudgets(true)} />
-          </View>
-        </Card>
       ) : null}
 
       <Section
@@ -629,16 +481,6 @@ export default function HomeScreen() {
   );
 }
 
-function Legend({ color, label }: { color: string; label: string }) {
-  const c = usePalette();
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-      <View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: color }} />
-      <Text style={{ ...type.footnote, color: c.ink2 }}>{label}</Text>
-    </View>
-  );
-}
-
 const styles = (c: Palette) => ({
   boardMoreRow: {
     borderTopWidth: 1,
@@ -649,15 +491,6 @@ const styles = (c: Palette) => ({
     justifyContent: 'center' as const,
   },
   boardMoreText: { ...type.callout, color: '#60A5FA' },
-  legend: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, gap: space.md, marginBottom: space.sm },
-  month: { paddingVertical: 7, gap: 6 },
-  monthHead: { flexDirection: 'row' as const, justifyContent: 'space-between' as const, alignItems: 'baseline' as const },
-  monthLabel: { ...type.subhead, color: c.ink2 },
-  monthAmount: { ...type.subhead, ...tabular, fontWeight: '600' as const, color: c.ink },
-  netLabel: { ...type.footnote, color: c.ink3 },
-  netValue: { ...type.title1, ...tabular, color: c.ink, marginTop: 2 },
-  statRow: { flexDirection: 'row' as const, gap: space.md },
-  statNote: { ...type.caption, ...tabular, color: c.ink3, marginTop: 4 },
   sheetActions: {
     flexDirection: 'row' as const,
     justifyContent: 'flex-end' as const,
@@ -667,10 +500,4 @@ const styles = (c: Palette) => ({
   },
   payAmount: { ...type.title1, ...tabular, color: c.ink },
   payLabel: { ...type.footnote, fontWeight: '600' as const, color: c.ink2 },
-  currencyStep: { padding: space.md, gap: space.xs },
-  budgetPrompt: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.sm },
-  budgetPromptTitle: { ...type.bodyStrong, color: c.ink },
-  budgetPromptBody: { ...type.footnote, color: c.ink3, marginTop: 2 },
-  currencyTitle: { ...type.bodyStrong, color: c.ink },
-  currencySub: { ...type.footnote, color: c.ink3, marginBottom: 4 },
 });

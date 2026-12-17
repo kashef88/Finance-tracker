@@ -33,10 +33,6 @@ import {
   Field,
   Grid,
   KindTile,
-  NoteBadge,
-  NoteHero,
-  NoteStat,
-  Screen,
   Section,
   StackBar,
 } from '@/src/ui/kit';
@@ -44,7 +40,6 @@ import {
   MoneyKind,
   Palette,
   kindColors,
-  noteArt,
   radius,
   softShadow,
   space,
@@ -77,7 +72,7 @@ function signed(amount: number, code: string, compact = false) {
   return `${amount >= 0 ? '+' : ''}${formatCurrency(amount, code, compact)}`;
 }
 
-export default function InvestmentsPortfolioScreen() {
+export function InvestmentsSection() {
   const c = usePalette();
   const s = useThemedStyles(styles);
   const { investments, debitAccounts, installmentPlans, settings, refreshAll } = useFinance();
@@ -111,18 +106,15 @@ export default function InvestmentsPortfolioScreen() {
   const [stockUnits, setStockUnits] = useState('');
   const [linkedLoanId, setLinkedLoanId] = useState<string | null>(null);
 
-  const totalCost = investments.reduce((acc, i) => acc + i.principal_cost, 0);
   const totalValuation = investments.reduce((acc, i) => acc + i.current_valuation, 0);
-  const totalGain = totalValuation - totalCost;
-  const totalGainPct = totalCost > 0 ? Number(((totalGain / totalCost) * 100).toFixed(2)) : 0;
 
-  const byType = ASSET_TYPES.map((t) => {
-    const items = investments.filter((i) => i.asset_type === t);
+  const byType = ASSET_TYPES.map((asset) => {
+    const items = investments.filter((i) => i.asset_type === asset);
     return {
-      type: t,
+      type: asset,
       count: items.length,
       value: items.reduce((a, b) => a + b.current_valuation, 0),
-      color: kindColors(c, ASSET_META[t].kind).fg,
+      color: kindColors(c, ASSET_META[asset].kind).fg,
     };
   });
 
@@ -132,10 +124,11 @@ export default function InvestmentsPortfolioScreen() {
 
   const filterOptions: { value: Filter; label: string; count?: number }[] = [
     { value: 'all', label: t('All'), count: investments.length },
-    ...byType.map((t) => ({ value: t.type as Filter, label: ASSET_META[t.type].plural, count: t.count })),
+    ...byType.map((item) => ({ value: item.type as Filter, label: ASSET_META[item.type].plural, count: item.count })),
   ];
 
   const standalonePlans = installmentPlans.filter((p) => p.source_type === 'standalone');
+  const hasGold = investments.some((i) => i.asset_type === 'gold');
 
   /* ---------------------------- actions ---------------------------- */
 
@@ -360,74 +353,37 @@ export default function InvestmentsPortfolioScreen() {
 
   /* ----------------------------- render ---------------------------- */
 
-  const addButton = (
-    <Button size="sm" icon="add" label={t('Add')} onPress={openAddInvestment} accessibilityLabel={t('Add savings, gold or property')} />
-  );
-
   return (
-    <Screen onRefresh={refreshAll}>
-      <NoteHero
-        bg={noteArt.savings}
-        label={t('Worth today')}
-        value={formatCurrency(totalValuation, base)}
-        badge={
-          <Pressable
-            onPress={openGoldUpdater}
-            hitSlop={12}
-            accessibilityRole="button"
-            accessibilityLabel={t('Update today’s gold price')}
-            style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
-          >
-            <NoteBadge
-              icon="pencil"
-              label={t('24K gold {a}/g', { a: formatCurrency(settings.gold_24k_price_base, base) })}
-            />
-          </Pressable>
-        }
-      >
-        <NoteStat label={t('Put in')} value={formatCurrency(totalCost, base, true)} />
-        <NoteStat
-          label={totalCost > 0 ? t('Growth · {a}{b}%', { a: totalGain >= 0 ? '+' : '', b: totalGainPct }) : t('Growth')}
-          value={signed(totalGain, base, true)}
-        />
-      </NoteHero>
-
-      {totalValuation > 0 ? (
-        <Card>
-          <Text style={s.cardTitle}>{t('How it’s split')}</Text>
-          <View style={{ marginTop: space.sm, marginBottom: space.md }}>
-            <StackBar
-              height={10}
-              total={totalValuation}
-              parts={byType.map((t) => ({ value: t.value, color: t.color }))}
-            />
-          </View>
-          <View style={s.legend}>
-            {byType
-              .filter((t) => t.value > 0)
-              .map((t) => (
-                <View key={t.type} style={s.legendItem}>
-                  <View style={[s.legendDot, { backgroundColor: t.color }]} />
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={s.legendLabel} numberOfLines={1}>
-                      {ASSET_META[t.type].plural}
-                    </Text>
-                    <Text style={s.legendValue} numberOfLines={1}>
-                      {Math.round((t.value / totalValuation) * 100)}% · {formatCurrency(t.value, base, true)}
-                    </Text>
-                  </View>
-                </View>
-              ))}
-          </View>
-        </Card>
-      ) : null}
-
-      <GoalsSection />
-
+    <>
       <Section
-        title={t('Your holdings')}
-        detail={investments.length ? (investments.length === 1 ? t('1 item') : t('{a} items', { a: investments.length })) : undefined}
-        action={investments.length ? addButton : undefined}
+        title={t('Savings & Gold')}
+        detail={
+          investments.length
+            ? `${formatCurrency(totalValuation, base, true)} · ${investments.length === 1 ? t('1 item') : t('{a} items', { a: investments.length })}`
+            : t('Certificates, gold, funds or property')
+        }
+        action={
+          <View style={{ flexDirection: 'row', gap: space.xs }}>
+            {hasGold ? (
+              <Button
+                size="sm"
+                variant="plain"
+                icon="pencil"
+                label={t('24K gold {a}/g', { a: formatCurrency(settings.gold_24k_price_base, base, true) })}
+                onPress={openGoldUpdater}
+                accessibilityLabel={t('Update today’s gold price')}
+              />
+            ) : null}
+            <Button
+              size="sm"
+              variant="secondary"
+              icon="add"
+              label={t('Add')}
+              onPress={openAddInvestment}
+              accessibilityLabel={t('Add savings, gold or property')}
+            />
+          </View>
+        }
       >
         {investments.length === 0 ? (
           <Card padded={false}>
@@ -435,11 +391,41 @@ export default function InvestmentsPortfolioScreen() {
               icon="wallet-outline"
               title={t('Nothing saved here yet')}
               body={t('Add a bank certificate, gold, a fund or property to see what it’s worth.')}
-              action={<Button icon="add" label={t('Add an item')} onPress={openAddInvestment} />}
+              action={<Button icon="add" label={t('Add savings or gold')} onPress={openAddInvestment} />}
             />
           </Card>
         ) : (
           <>
+            {totalValuation > 0 ? (
+              <Card>
+                <Text style={s.cardTitle}>{t('How it’s split')}</Text>
+                <View style={{ marginTop: space.sm, marginBottom: space.md }}>
+                  <StackBar
+                    height={10}
+                    total={totalValuation}
+                    parts={byType.map((item) => ({ value: item.value, color: item.color }))}
+                  />
+                </View>
+                <View style={s.legend}>
+                  {byType
+                    .filter((item) => item.value > 0)
+                    .map((item) => (
+                      <View key={item.type} style={s.legendItem}>
+                        <View style={[s.legendDot, { backgroundColor: item.color }]} />
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text style={s.legendLabel} numberOfLines={1}>
+                            {ASSET_META[item.type].plural}
+                          </Text>
+                          <Text style={s.legendValue} numberOfLines={1}>
+                            {Math.round((item.value / totalValuation) * 100)}% · {formatCurrency(item.value, base, true)}
+                          </Text>
+                        </View>
+                      </View>
+                    ))}
+                </View>
+              </Card>
+            ) : null}
+
             <ChipRow options={filterOptions} value={filterType} onChange={setFilterType} />
             {filteredInvestments.length === 0 ? (
               <Card padded={false}>
@@ -465,6 +451,8 @@ export default function InvestmentsPortfolioScreen() {
           </>
         )}
       </Section>
+
+      <GoalsSection />
 
       {/* Sheet: today's gold price */}
       <Sheet
@@ -541,7 +529,7 @@ export default function InvestmentsPortfolioScreen() {
             <ChoiceChips
               value={assetType}
               onChange={setAssetType}
-              options={ASSET_TYPES.map((t) => ({ value: t, label: ASSET_META[t].label }))}
+              options={ASSET_TYPES.map((item) => ({ value: item, label: ASSET_META[item].label }))}
             />
           </View>
         ) : null}
@@ -683,7 +671,7 @@ export default function InvestmentsPortfolioScreen() {
           </View>
         ) : null}
       </Sheet>
-    </Screen>
+    </>
   );
 }
 

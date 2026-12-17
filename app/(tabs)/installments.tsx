@@ -50,6 +50,8 @@ import {
   Pill,
   Screen,
   Section,
+  Segmented,
+  StackBar,
   Stat,
 } from '@/src/ui/kit';
 import {
@@ -100,11 +102,13 @@ export default function InstallmentsAndMicrofinanceScreen() {
     debitAccounts,
     currencies,
     settings,
+    cashflowProjection,
     refreshAll,
   } = useFinance();
 
   const base = settings.base_currency;
   const [filterType, setFilterType] = useState<Filter>('all');
+  const [horizon, setHorizon] = useState<6 | 12>(6);
   // Keep only the id so the open sheet always shows fresh data after a refresh.
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
   const [showAddPlan, setShowAddPlan] = useState(false);
@@ -482,6 +486,61 @@ export default function InstallmentsAndMicrofinanceScreen() {
             value={summary.soonest ? formatMonthShort(summary.soonest.last.slice(0, 7)) : '—'}
           />
         </NoteHero>
+
+        {installmentPlans.length > 0 ? (() => {
+          const months = cashflowProjection.slice(0, horizon);
+          const maxMonth = Math.max(1, ...months.map((m) => m.total_installments_base));
+          return (
+            <Section
+              title={t('Plan payments ahead')}
+              detail={t('What your monthly plans take each month')}
+              action={
+                <Segmented
+                  style={{ width: 112 }}
+                  value={horizon}
+                  onChange={setHorizon}
+                  options={[
+                    { value: 6, label: '6M' },
+                    { value: 12, label: '12M' },
+                  ]}
+                />
+              }
+            >
+              <Card>
+                <View style={s.legend}>
+                  <ChartLegend color={c.card} label={t('Card plans')} />
+                  <ChartLegend color={c.payLater} label={t('Pay-later')} />
+                  <ChartLegend color={c.loan} label={t('Loans')} />
+                </View>
+                {months.length === 0 ? (
+                  <EmptyState icon="calendar-clear-outline" title={t('No plans yet')} body={t('Add a monthly plan to see how payments drop off.')} />
+                ) : (
+                  months.map((m, i) => (
+                    <View key={m.month_key} style={s.month}>
+                      <View style={s.monthHead}>
+                        <Text style={[s.monthLabel, i === 0 && { color: c.tint, fontWeight: '700' }]}>
+                          {i === 0 ? t('{a} · now', { a: m.label }) : m.label}
+                        </Text>
+                        <Text style={s.monthAmount}>{formatCurrency(m.total_installments_base, base, true)}</Text>
+                      </View>
+                      <View style={{ width: `${Math.max(4, (m.total_installments_base / maxMonth) * 100)}%` }}>
+                        <StackBar
+                          height={10}
+                          total={Math.max(1, m.total_installments_base)}
+                          parts={[
+                            { value: m.cc_installments_base, color: c.card },
+                            { value: m.microfinance_installments_base, color: c.payLater },
+                            { value: m.standalone_installments_base, color: c.loan },
+                          ]}
+                        />
+                      </View>
+                    </View>
+                  ))
+                )}
+              </Card>
+            </Section>
+          );
+        })() : null}
 
         <RegularBillsSection openAdd={add === 'bill'} />
 
@@ -1238,11 +1297,26 @@ function FormGroup({ label, children }: { label: string; children: React.ReactNo
   );
 }
 
+function ChartLegend({ color, label }: { color: string; label: string }) {
+  const c = usePalette();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+      <View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: color }} />
+      <Text style={{ ...type.footnote, color: c.ink2 }}>{label}</Text>
+    </View>
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /* Styles                                                              */
 /* ------------------------------------------------------------------ */
 
 const styles = (c: Palette) => ({
+  legend: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, gap: space.md, marginBottom: space.sm },
+  month: { paddingVertical: 7, gap: 6 },
+  monthHead: { flexDirection: 'row' as const, justifyContent: 'space-between' as const, alignItems: 'baseline' as const },
+  monthLabel: { ...type.subhead, color: c.ink2 },
+  monthAmount: { ...type.subhead, ...tabular, fontWeight: '600' as const, color: c.ink },
   between: {
     flexDirection: 'row' as const,
     justifyContent: 'space-between' as const,

@@ -128,6 +128,7 @@ export async function getAppSettings(): Promise<AppSettings> {
     custom_expense_categories: parseList(map.custom_expense_categories_json),
     custom_income_categories: parseList(map.custom_income_categories_json),
     category_budgets: parseBudgets(map.category_budgets_json),
+    onboarding_completed: map.onboarding_completed === 'true',
   };
 }
 

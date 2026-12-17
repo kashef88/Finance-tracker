@@ -65,7 +65,7 @@ export function Screen({
       contentContainerStyle={{
         paddingHorizontal: gutter,
         paddingTop: space.md,
-        paddingBottom: space.xxl,
+        paddingBottom: space.xxl + 56,
         alignItems: 'center',
       }}
       keyboardShouldPersistTaps="handled"
@@ -405,6 +405,7 @@ export function DepartureRow({
   actionLabel,
   actionLoading,
   onAction,
+  onPress,
   first,
 }: {
   badgeLabel: string;
@@ -416,6 +417,7 @@ export function DepartureRow({
   actionLabel?: string;
   actionLoading?: boolean;
   onAction?: () => void;
+  onPress?: () => void;
   first?: boolean;
 }) {
   const c = usePalette();
@@ -432,19 +434,26 @@ export function DepartureRow({
 
   return (
     <View style={[s.row, !first && s.rule]}>
-      <View style={[s.badge, { backgroundColor: badgeBg }]}>
-        <Text style={[s.badgeText, { color: badgeFg }]} numberOfLines={1}>
-          {badgeLabel}
-        </Text>
-      </View>
-      <View style={s.mid}>
-        <Text style={s.rowTitle} numberOfLines={1}>
-          {title}
-        </Text>
-        <Text style={s.rowSub} numberOfLines={1}>
-          {subtitle}
-        </Text>
-      </View>
+      <Pressable
+        onPress={onPress}
+        disabled={!onPress}
+        accessibilityRole={onPress ? 'button' : undefined}
+        style={({ pressed }) => [s.rowMain, onPress && pressed && { opacity: 0.72 }]}
+      >
+        <View style={[s.badge, { backgroundColor: badgeBg }]}>
+          <Text style={[s.badgeText, { color: badgeFg }]} numberOfLines={1}>
+            {badgeLabel}
+          </Text>
+        </View>
+        <View style={s.mid}>
+          <Text style={s.rowTitle} numberOfLines={1}>
+            {title}
+          </Text>
+          <Text style={s.rowSub} numberOfLines={1}>
+            {subtitle}
+          </Text>
+        </View>
+      </Pressable>
       <View style={s.right}>
         <Text style={[s.amount, amountColor ? { color: amountColor } : null]} numberOfLines={1}>
           {amount}
@@ -496,6 +505,13 @@ const boardStyles = (c: Palette) => ({
     gap: space.sm,
     paddingVertical: 12,
     minHeight: 60,
+  },
+  rowMain: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: space.sm,
   },
   rule: { borderTopWidth: 1, borderTopColor: c.boardLine },
   badge: {

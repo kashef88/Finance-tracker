@@ -264,6 +264,7 @@ export interface AppSettings {
   custom_income_categories: string[];
   /** Monthly spending limit per expense category, in the main currency. */
   category_budgets: Record<string, number>;
+  onboarding_completed: boolean;
 }
 
 export interface UpcomingObligationItem {

@@ -33,6 +33,7 @@ import { Button } from "@/src/ui/kit";
 import { AppearanceProvider } from "@/src/ui/appearance";
 import { ToastProvider } from "@/src/ui/toast";
 import { STARTUP_SCREEN_MS, StartupScreen } from "@/src/ui/StartupScreen";
+import { OnboardingFlow } from "@/src/components/OnboardingFlow";
 import { alignLayoutDirection, isRTL, t } from "@/src/i18n";
 import { subscribeToReminderTaps } from "@/src/services/systemService";
 import { runAutoBackup } from "@/src/services/autoBackup";
@@ -83,15 +84,18 @@ export default function RootLayout() {
 function RootLayoutNav() {
   const c = usePalette();
   const s = useThemedStyles(styles);
-  const { isLoading, loadError, isLocked, unlockApp, refreshAll } =
-    useFinance();
+  const {
+    isLoading,
+    loadError,
+    isLocked,
+    unlockApp,
+    refreshAll,
+    settings,
+    debitAccounts,
+    creditCards,
+    recentTransactions,
+  } = useFinance();
   const [unlocking, setUnlocking] = useState(false);
-  // The startup screen stays up for a fixed time, even if the data is ready sooner.
-  const [startupDone, setStartupDone] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setStartupDone(true), STARTUP_SCREEN_MS);
-    return () => clearTimeout(timer);
-  }, []);
   const [unlockFailed, setUnlockFailed] = useState(false);
 
   // Single-page web output never renders +html.tsx, so theme the browser's own
@@ -130,7 +134,7 @@ function RootLayoutNav() {
     },
   };
 
-  if (isLoading || !startupDone) {
+  if (isLoading) {
     return <StartupScreen durationMs={STARTUP_SCREEN_MS} />;
   }
 
@@ -193,6 +197,23 @@ function RootLayoutNav() {
     );
   }
 
+  const showOnboarding =
+    !settings.onboarding_completed &&
+    debitAccounts.length === 0 &&
+    creditCards.length === 0 &&
+    recentTransactions.length === 0;
+
+  if (showOnboarding) {
+    return (
+      <LocaleProvider direction={isRTL() ? "rtl" : "ltr"}>
+        <ThemeProvider value={navTheme}>
+          <StatusBar style={c.scheme === "dark" ? "light" : "dark"} />
+          <OnboardingFlow />
+        </ThemeProvider>
+      </LocaleProvider>
+    );
+  }
+
   return (
     <LocaleProvider direction={isRTL() ? "rtl" : "ltr"}>
       <ThemeProvider value={navTheme}>
@@ -212,6 +233,10 @@ function RootLayoutNav() {
           <Stack.Screen
             name="history"
             options={{ title: t("History"), headerBackTitle: t("Home") }}
+          />
+          <Stack.Screen
+            name="settings"
+            options={{ title: t("Settings"), headerBackTitle: t("Back") }}
           />
           <Stack.Screen
             name="modal"

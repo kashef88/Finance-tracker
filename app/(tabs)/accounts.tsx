@@ -30,12 +30,10 @@ import {
   Field,
   Grid,
   KindTile,
-  NoteBadge,
   NoteHero,
   NoteStat,
   Screen,
   Section,
-  Segmented,
   StackBar,
 } from '@/src/ui/kit';
 import { MoneyKind, Palette, noteArt, radius, space, tabular, type, usePalette, useThemedStyles } from '@/src/ui/theme';
@@ -43,9 +41,9 @@ import { confirmAction, notify } from '@/src/ui/dialog';
 import { useLayout } from '@/src/ui/layout';
 import { t } from '@/src/i18n';
 import { useToast } from '@/src/ui/toast';
+import { InvestmentsSection } from '@/src/components/InvestmentsSection';
 
 type IconName = React.ComponentProps<typeof KindTile>['icon'];
-type Tab = 'cards' | 'wallets' | 'debit' | 'income';
 
 const ACCOUNT_TYPES: { value: AccountType; label: string; icon: IconName; kind: MoneyKind }[] = [
   { value: 'checking', label: t('Bank account'), icon: 'business', kind: 'neutral' },
@@ -74,10 +72,6 @@ export default function AccountsAndCardsScreen() {
   const { debitAccounts, creditCards, recurringIncomes, currencies, settings, metrics, refreshAll } = useFinance();
   const toast = useToast();
 
-  const wallets = debitAccounts.filter((a) => isWalletType(a.account_type));
-  const bankAccounts = debitAccounts.filter((a) => !isWalletType(a.account_type));
-
-  const [activeTab, setActiveTab] = useState<Tab>('cards');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -124,27 +118,9 @@ export default function AccountsAndCardsScreen() {
   };
   const toBase = (amount: number, code: string) => amount * rateOf(code);
 
-  const cardsLeftBase = creditCards.reduce((sum, card) => sum + toBase(card.available_limit, card.currency_code), 0);
-  const cardsLimitBase = creditCards.reduce((sum, card) => sum + toBase(card.credit_limit, card.currency_code), 0);
-  const cardsBillBase = creditCards.reduce(
-    (sum, card) => sum + toBase(card.current_statement_balance, card.currency_code),
-    0
-  );
-  const cardsNewBase = creditCards.reduce((sum, card) => sum + toBase(card.unbilled_balance, card.currency_code), 0);
-  const walletsBase = wallets.reduce((sum, a) => sum + toBase(a.current_balance, a.currency_code), 0);
-  const physicalCashBase = wallets
-    .filter((a) => a.account_type === 'cash')
-    .reduce((sum, a) => sum + toBase(a.current_balance, a.currency_code), 0);
-  const mobileWalletBase = wallets
-    .filter((a) => a.account_type === 'wallet')
-    .reduce((sum, a) => sum + toBase(a.current_balance, a.currency_code), 0);
-  const bankCashBase = bankAccounts.reduce((sum, a) => sum + toBase(a.current_balance, a.currency_code), 0);
   const cashBase =
     metrics?.total_liquid_cash_base ??
     debitAccounts.reduce((sum, a) => sum + toBase(a.current_balance, a.currency_code), 0);
-  const incomeBase =
-    metrics?.monthly_expected_income_base ??
-    recurringIncomes.reduce((sum, i) => sum + toBase(i.amount, i.currency_code), 0);
 
   /* ---------------------------- actions ---------------------------- */
 
@@ -506,22 +482,18 @@ export default function AccountsAndCardsScreen() {
     }
   };
 
-  // Deep link from Home's "Get started" steps: /accounts?add=debit|card|wallet|income
+  // Deep link: /accounts?add=debit|card|wallet|income
   const { add } = useLocalSearchParams<{ add?: string }>();
   const [handledAdd, setHandledAdd] = useState<string | undefined>();
   if (add !== handledAdd) {
     setHandledAdd(add);
     if (add === 'debit') {
-      setActiveTab('debit');
       openAddDebit();
     } else if (add === 'wallet') {
-      setActiveTab('wallets');
       openAddWallet();
     } else if (add === 'card') {
-      setActiveTab('cards');
       openAddCard();
     } else if (add === 'income') {
-      setActiveTab('income');
       openAddIncome();
     }
   }
@@ -532,148 +504,66 @@ export default function AccountsAndCardsScreen() {
 
   /* ----------------------------- hero ------------------------------ */
 
-  const hero =
-    activeTab === 'cards' ? (
-      <NoteHero
-        bg={noteArt.card}
-        label={t('Left to spend on your cards')}
-        value={heroAmount(cardsLeftBase, base)}
-        badge={
-          cardsLimitBase > 0 ? (
-            <NoteBadge
-              icon="card"
-              label={t('{a}% of limit used', { a: Math.round(((cardsLimitBase - cardsLeftBase) / cardsLimitBase) * 100) })}
-            />
-          ) : undefined
-        }
-      >
-        <NoteStat label={t('Bills to pay')} value={formatCurrency(cardsBillBase, base, true)} />
-        <NoteStat label={t('New purchases')} value={formatCurrency(cardsNewBase, base, true)} />
-        <NoteStat label={t('Total limit')} value={formatCurrency(cardsLimitBase, base, true)} />
-      </NoteHero>
-    ) : activeTab === 'wallets' ? (
-      <NoteHero bg={c.income} label={t('Money in your wallets')} value={heroAmount(walletsBase, base)}>
-        <NoteStat label={t('Cash')} value={formatCurrency(physicalCashBase, base, true)} color={c.income} />
-        <NoteStat label={t('Mobile wallets')} value={formatCurrency(mobileWalletBase, base, true)} color={c.payLater} />
-        <NoteStat label={t('Wallets')} value={String(wallets.length)} />
-      </NoteHero>
-    ) : activeTab === 'debit' ? (
-      <NoteHero label={t('Money in bank accounts')} value={heroAmount(bankCashBase, base)}>
-        <NoteStat label={t('Accounts')} value={String(bankAccounts.length)} />
-        <NoteStat label={t('Card bills')} value={formatCurrency(cardsBillBase, base, true)} color={cardsBillBase > 0 ? c.due : undefined} />
-        <NoteStat label={t('All cash + bank')} value={formatCurrency(cashBase, base, true)} />
-      </NoteHero>
-    ) : (
-      <NoteHero label={t('Income you expect each month')} value={heroAmount(incomeBase, base)}>
-        <NoteStat label={t('Sources')} value={String(recurringIncomes.length)} />
-        <NoteStat
-          label={t('Next payday')}
-          value={(() => {
-            if (!recurringIncomes.length) return '—';
-            const next = recurringIncomes
-              .map((inc) => computeNextPayday(inc.day_of_month, settings.custom_holidays))
-              .sort((a, b) => a.adjustedDate.localeCompare(b.adjustedDate))[0];
-            return next ? formatPaydayShort(next.adjustedDate) : '—';
-          })()}
-        />
-      </NoteHero>
-    );
+  const netWorthBase = metrics?.net_worth_base ?? cashBase;
+  const investmentsBase = metrics?.total_investments_gross_base ?? 0;
+  const liabilitiesBase = metrics?.total_liabilities_base ?? 0;
 
   /* ----------------------------- render ---------------------------- */
 
   return (
     <>
       <Screen onRefresh={refreshAll}>
-        <Segmented
-          style={{ width: '100%', maxWidth: 520 }}
-          value={activeTab}
-          onChange={setActiveTab}
-          options={[
-            { value: 'cards', label: t('Cards') },
-            { value: 'wallets', label: t('Wallets') },
-            { value: 'debit', label: t('Banks') },
-            { value: 'income', label: t('Income') },
-          ]}
-        />
+        <NoteHero
+          label={t('Net worth')}
+          value={heroAmount(netWorthBase, base)}
+          valueColor={netWorthBase < 0 ? c.due : undefined}
+        >
+          <NoteStat label={t('Cash & Banks')} value={formatCurrency(cashBase, base, true)} color={c.income} />
+          <NoteStat label={t('Savings & Gold')} value={formatCurrency(investmentsBase, base, true)} />
+          <NoteStat label={t('You owe')} value={formatCurrency(liabilitiesBase, base, true)} color={liabilitiesBase > 0 ? c.due : undefined} />
+        </NoteHero>
 
-        {hero}
-
-        {activeTab === 'cards' && (
-          <Section
-            title={t('Credit cards')}
-            detail={
-              creditCards.length
-                ? `${creditCards.length} ${creditCards.length === 1 ? 'card' : 'cards'}`
-                : undefined
-            }
-            action={<Button variant="secondary" icon="add" label={t('Add card')} onPress={openAddCard} />}
-          >
-            {creditCards.length === 0 ? (
-              <Card padded={false}>
-                <EmptyState
-                  icon="card-outline"
-                  title={t('No cards yet')}
-                  body={t('Add a credit card to track its bill, new purchases and what is left to spend.')}
-                />
-              </Card>
+        <Section
+          title={t('Cash & Banks')}
+          detail={
+            debitAccounts.length
+              ? `${formatCurrency(cashBase, base, true)} · ${debitAccounts.length} ${debitAccounts.length === 1 ? 'account' : 'accounts'}`
+              : t('Bank accounts, cash and mobile wallets')
+          }
+          action={<Button variant="secondary" icon="add" label={t('Add account')} onPress={openAddDebit} />}
+        >
+          <Card padded={false}>
+            {debitAccounts.length === 0 ? (
+              <EmptyState
+                icon="wallet-outline"
+                title={t('No accounts yet')}
+                body={t('Add a bank account, cash wallet or mobile wallet to track your balances.')}
+                action={<Button icon="add" label={t('Add account')} onPress={openAddDebit} />}
+              />
             ) : (
-              <Grid min={340} max={3}>
-                {creditCards.map((card) => (
-                  <CreditCardPanel
-                    key={card.id}
-                    card={card}
-                    preparing={busyId === `prep-${card.id}`}
-                    onPay={() => openPayModal(card)}
-                    onPrepare={() => handleCloseStatementCycle(card)}
-                    onEdit={() => openEditCard(card)}
-                  />
-                ))}
-              </Grid>
-            )}
-          </Section>
-        )}
-
-        {activeTab === 'wallets' && (
-          <Section
-            title={t('Cash & mobile wallets')}
-            detail={
-              wallets.length
-                ? `${wallets.length} ${wallets.length === 1 ? 'wallet' : 'wallets'} · tap Record to log cash spending`
-                : t('Pocket cash, home cash, Vodafone Cash, InstaPay')
-            }
-            action={<Button variant="secondary" icon="add" label={t('Add wallet')} onPress={openAddWallet} />}
-          >
-            <Card padded={false}>
-              {wallets.length === 0 ? (
-                <EmptyState
-                  icon="cash-outline"
-                  title={t('No wallets yet')}
-                  body={t('Add a cash wallet or mobile wallet to record daily cash spending and income.')}
-                  action={<Button icon="add" label={t('Add cash wallet')} onPress={openAddWallet} />}
-                />
-              ) : (
-                wallets.map((acc, i) => {
-                  const info = accountTypeInfo(acc.account_type);
-                  return (
-                    <ListRow
-                      key={acc.id}
-                      first={i === 0}
-                      leading={<KindTile kind={info.kind} icon={info.icon} />}
-                      title={acc.name}
-                      subtitle={`${acc.bank_name} · ${info.label}`}
-                      trailing={formatCurrency(acc.current_balance, acc.currency_code)}
-                      trailingColor={acc.current_balance < 0 ? c.due : undefined}
-                      onPress={() => openEditDebit(acc)}
-                      action={
-                        <View style={{ flexDirection: 'row', gap: 4 }}>
-                          <Button
-                            size="sm"
-                            variant="plain"
-                            icon="create-outline"
-                            label={t('Edit')}
-                            onPress={() => openEditDebit(acc)}
-                            accessibilityLabel={t('Edit {a}', { a: acc.name })}
-                          />
+              debitAccounts.map((acc, i) => {
+                const info = accountTypeInfo(acc.account_type);
+                return (
+                  <ListRow
+                    key={acc.id}
+                    first={i === 0}
+                    leading={<KindTile kind={info.kind} icon={info.icon} />}
+                    title={acc.name}
+                    subtitle={`${acc.bank_name ? `${acc.bank_name} · ` : ''}${info.label}`}
+                    trailing={formatCurrency(acc.current_balance, acc.currency_code)}
+                    trailingColor={acc.current_balance < 0 ? c.due : undefined}
+                    onPress={() => openEditDebit(acc)}
+                    action={
+                      <View style={{ flexDirection: 'row', gap: 4 }}>
+                        <Button
+                          size="sm"
+                          variant="plain"
+                          icon="create-outline"
+                          label={t('Edit')}
+                          onPress={() => openEditDebit(acc)}
+                          accessibilityLabel={t('Edit {a}', { a: acc.name })}
+                        />
+                        {isWalletType(acc.account_type) ? (
                           <Button
                             size="sm"
                             variant="secondary"
@@ -687,137 +577,122 @@ export default function AccountsAndCardsScreen() {
                             }
                             accessibilityLabel={t('Record cash transaction from {a}', { a: acc.name })}
                           />
-                        </View>
-                      }
-                    />
-                  );
-                })
-              )}
-            </Card>
-          </Section>
-        )}
+                        ) : null}
+                      </View>
+                    }
+                  />
+                );
+              })
+            )}
+          </Card>
+        </Section>
 
-        {activeTab === 'debit' && (
-          <Section
-            title={t('Bank accounts')}
-            detail={
-              bankAccounts.length
-                ? `${bankAccounts.length} ${bankAccounts.length === 1 ? 'account' : 'accounts'}`
-                : undefined
-            }
-            action={<Button variant="secondary" icon="add" label={t('Add account')} onPress={openAddDebit} />}
-          >
+        <Section
+          title={t('Credit cards')}
+          detail={
+            creditCards.length
+              ? `${creditCards.length} ${creditCards.length === 1 ? 'card' : 'cards'}`
+              : undefined
+          }
+          action={<Button variant="secondary" icon="add" label={t('Add card')} onPress={openAddCard} />}
+        >
+          {creditCards.length === 0 ? (
             <Card padded={false}>
-              {bankAccounts.length === 0 ? (
-                <EmptyState
-                  icon="business-outline"
-                  title={t('No bank accounts yet')}
-                  body={t('Add checking or savings bank accounts you pay bills from.')}
+              <EmptyState
+                icon="card-outline"
+                title={t('No cards yet')}
+                body={t('Add a credit card to track its bill, new purchases and what is left to spend.')}
+              />
+            </Card>
+          ) : (
+            <Grid min={340} max={3}>
+              {creditCards.map((card) => (
+                <CreditCardPanel
+                  key={card.id}
+                  card={card}
+                  preparing={busyId === `prep-${card.id}`}
+                  onPay={() => openPayModal(card)}
+                  onPrepare={() => handleCloseStatementCycle(card)}
+                  onEdit={() => openEditCard(card)}
                 />
-              ) : (
-                bankAccounts.map((acc, i) => {
-                  const info = accountTypeInfo(acc.account_type);
-                  return (
-                    <ListRow
-                      key={acc.id}
-                      first={i === 0}
-                      leading={<KindTile kind={info.kind} icon={info.icon} />}
-                      title={acc.name}
-                      subtitle={`${acc.bank_name} · ${info.label}`}
-                      trailing={formatCurrency(acc.current_balance, acc.currency_code)}
-                      trailingColor={acc.current_balance < 0 ? c.due : undefined}
-                      onPress={() => openEditDebit(acc)}
-                      action={
+              ))}
+            </Grid>
+          )}
+        </Section>
+
+        <Section
+          title={t('Monthly Income')}
+          detail={
+            recurringIncomes.length
+              ? `${recurringIncomes.length} ${recurringIncomes.length === 1 ? 'source' : 'sources'}`
+              : undefined
+          }
+          action={
+            <Button variant="secondary" icon="add" label={t('Add salary')} onPress={openAddIncome} />
+          }
+        >
+          <Card padded={false}>
+            {recurringIncomes.length === 0 ? (
+              <EmptyState
+                icon="arrow-down-circle-outline"
+                title={t('No regular income yet')}
+                body={t('Add your salary or other money that arrives every month.')}
+              />
+            ) : (
+              recurringIncomes.map((inc, i) => {
+                const dest = debitAccounts.find((a) => a.id === inc.target_debit_account_id) ?? debitAccounts[0];
+                const payday = computeNextPayday(inc.day_of_month, settings.custom_holidays);
+                const dateNote = payday.shifted
+                  ? t('Next: {a} (from day {b}, {c})', { a: formatPaydayShort(payday.adjustedDate), b: inc.day_of_month, c: payday.reason })
+                  : t('Next: {a} (day {b})', { a: formatPaydayShort(payday.adjustedDate), b: inc.day_of_month });
+                return (
+                  <ListRow
+                    key={inc.id}
+                    first={i === 0}
+                    leading={<KindTile kind="income" icon="arrow-down" />}
+                    title={inc.title}
+                    subtitle={`${dateNote}${dest ? ` · into ${dest.name}` : ''}`}
+                    trailing={`+${formatCurrency(inc.amount, inc.currency_code)}`}
+                    trailingColor={c.income}
+                    onPress={() => openEditIncome(inc)}
+                    action={
+                      <View style={{ flexDirection: 'row', gap: 4 }}>
                         <Button
                           size="sm"
                           variant="plain"
                           icon="create-outline"
                           label={t('Edit')}
-                          onPress={() => openEditDebit(acc)}
-                          accessibilityLabel={t('Edit {a}', { a: acc.name })}
+                          onPress={() => openEditIncome(inc)}
+                          accessibilityLabel={t('Edit {a}', { a: inc.title })}
                         />
-                      }
-                    />
-                  );
-                })
-              )}
-            </Card>
-          </Section>
-        )}
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          color={c.income}
+                          icon="add"
+                          label={t('Add now')}
+                          loading={busyId === `inc-${inc.id}`}
+                          accessibilityLabel={t('Add {a} to your balance now', { a: inc.title })}
+                          onPress={() =>
+                            handleDepositIncomeNow(
+                              inc.id,
+                              inc.title,
+                              inc.amount,
+                              inc.currency_code,
+                              inc.target_debit_account_id
+                            )
+                          }
+                        />
+                      </View>
+                    }
+                  />
+                );
+              })
+            )}
+          </Card>
+        </Section>
 
-        {activeTab === 'income' && (
-          <Section
-            title={t('Monthly income')}
-            detail={
-              recurringIncomes.length
-                ? `${recurringIncomes.length} ${recurringIncomes.length === 1 ? 'source' : 'sources'}`
-                : undefined
-            }
-            action={
-              <Button variant="secondary" icon="add" label={t('Add income')} onPress={openAddIncome} />
-            }
-          >
-            <Card padded={false}>
-              {recurringIncomes.length === 0 ? (
-                <EmptyState
-                  icon="arrow-down-circle-outline"
-                  title={t('No regular income yet')}
-                  body={t('Add your salary or other money that arrives every month.')}
-                />
-              ) : (
-                recurringIncomes.map((inc, i) => {
-                  const dest = debitAccounts.find((a) => a.id === inc.target_debit_account_id) ?? debitAccounts[0];
-                  const payday = computeNextPayday(inc.day_of_month, settings.custom_holidays);
-                  const dateNote = payday.shifted
-                    ? t('Next: {a} (from day {b}, {c})', { a: formatPaydayShort(payday.adjustedDate), b: inc.day_of_month, c: payday.reason })
-                    : t('Next: {a} (day {b})', { a: formatPaydayShort(payday.adjustedDate), b: inc.day_of_month });
-                  return (
-                    <ListRow
-                      key={inc.id}
-                      first={i === 0}
-                      leading={<KindTile kind="income" icon="arrow-down" />}
-                      title={inc.title}
-                      subtitle={`${dateNote}${dest ? ` · into ${dest.name}` : ''}`}
-                      trailing={`+${formatCurrency(inc.amount, inc.currency_code)}`}
-                      trailingColor={c.income}
-                      onPress={() => openEditIncome(inc)}
-                      action={
-                        <View style={{ flexDirection: 'row', gap: 4 }}>
-                          <Button
-                            size="sm"
-                            variant="plain"
-                            icon="create-outline"
-                            label={t('Edit')}
-                            onPress={() => openEditIncome(inc)}
-                            accessibilityLabel={t('Edit {a}', { a: inc.title })}
-                          />
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            color={c.income}
-                            icon="add"
-                            label={t('Add now')}
-                            loading={busyId === `inc-${inc.id}`}
-                            accessibilityLabel={t('Add {a} to your balance now', { a: inc.title })}
-                            onPress={() =>
-                              handleDepositIncomeNow(
-                                inc.id,
-                                inc.title,
-                                inc.amount,
-                                inc.currency_code,
-                                inc.target_debit_account_id
-                              )
-                            }
-                          />
-                        </View>
-                      }
-                    />
-                  );
-                })
-              )}
-            </Card>
-          </Section>
-        )}
+        <InvestmentsSection />
       </Screen>
 
       {/* Pay card bill */}
