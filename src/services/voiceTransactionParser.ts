@@ -1,0 +1,573 @@
+import type { CreditCardComputed, DebitAccount, PaymentSourceType } from '@/src/types/finance';
+import { todayYMD } from '@/src/utils/format';
+
+export type ParsedVoiceTransaction = {
+  type: 'expense' | 'income' | 'transfer';
+  amount: number | null;
+  currency_code: string | null;
+  title: string;
+  category: string;
+  date: string;
+  from_account_type: PaymentSourceType | null;
+  from_account_id: string | null;
+  from_account_label: string | null;
+  to_account_id: string | null;
+  to_account_label: string | null;
+  heard: string;
+  needs_account: boolean;
+};
+
+const ARABIC_DIGITS: Record<string, string> = {
+  '٠': '0',
+  '١': '1',
+  '٢': '2',
+  '٣': '3',
+  '٤': '4',
+  '٥': '5',
+  '٦': '6',
+  '٧': '7',
+  '٨': '8',
+  '٩': '9',
+  '٫': '.',
+  '٬': ',',
+};
+
+const EN_ONES: Record<string, number> = {
+  zero: 0,
+  oh: 0,
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+  eleven: 11,
+  twelve: 12,
+  thirteen: 13,
+  fourteen: 14,
+  fifteen: 15,
+  sixteen: 16,
+  seventeen: 17,
+  eighteen: 18,
+  nineteen: 19,
+};
+
+const EN_TENS: Record<string, number> = {
+  twenty: 20,
+  thirty: 30,
+  forty: 40,
+  fifty: 50,
+  sixty: 60,
+  seventy: 70,
+  eighty: 80,
+  ninety: 90,
+};
+
+const AR_ONES: Record<string, number> = {
+  صفر: 0,
+  واحد: 1,
+  واحدة: 1,
+  اتنين: 2,
+  اثنين: 2,
+  ثلاثة: 3,
+  تلاتة: 3,
+  ثلاثه: 3,
+  اربعة: 4,
+  أربعة: 4,
+  اربع: 4,
+  خمسة: 5,
+  خمسه: 5,
+  ستة: 6,
+  سته: 6,
+  سبعة: 7,
+  سبعه: 7,
+  ثمانية: 8,
+  تمانية: 8,
+  تسعة: 9,
+  تسعه: 9,
+  عشرة: 10,
+  عشره: 10,
+  عشر: 10,
+};
+
+const AR_TENS: Record<string, number> = {
+  عشرين: 20,
+  ثلاثين: 30,
+  تلاتين: 30,
+  اربعين: 40,
+  أربعين: 40,
+  خمسين: 50,
+  ستين: 60,
+  سبعين: 70,
+  ثمانين: 80,
+  تمانين: 80,
+  تسعين: 90,
+};
+
+const AR_HUNDREDS: Record<string, number> = {
+  مية: 100,
+  مئه: 100,
+  مائة: 100,
+  مئة: 100,
+  ميتين: 200,
+  مئتين: 200,
+  مئتان: 200,
+  تلتمية: 300,
+  ثلاثمية: 300,
+  ربعمية: 400,
+  خمسمية: 500,
+  ستمية: 600,
+  سبعمية: 700,
+  تمنمية: 800,
+  تسعمية: 900,
+};
+
+function normalizeDigits(text: string): string {
+  return text.replace(/[٠-٩٫٬]/g, (ch) => ARABIC_DIGITS[ch] ?? ch);
+}
+
+function detectCurrency(token?: string | null): string | null {
+  if (!token) return null;
+  const t = token.trim().toLowerCase();
+  if (/^(egp|le|l\.e\.?|pound|pounds|جنيه|جنيهات|ج\.?م\.?|جم)$/i.test(t)) return 'EGP';
+  if (/^(usd|\$|us\$|dollar|dollars|دولار)$/i.test(t)) return 'USD';
+  if (/^(eur|€|euro|euros|يورو)$/i.test(t)) return 'EUR';
+  if (/^(sar|sr|riyal|riyals|ريال)$/i.test(t)) return 'SAR';
+  if (/^(aed|dirham|dirhams|درهم)$/i.test(t)) return 'AED';
+  return null;
+}
+
+function wordsOf(text: string): string[] {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}.]+/gu, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+function consumeEnglishNumber(words: string[], start: number): { value: number; next: number } | null {
+  let total = 0;
+  let current = 0;
+  let used = false;
+  let i = start;
+  let fraction: number | null = null;
+  let fracDigits = 0;
+
+  const peek = () => words[i];
+
+  while (i < words.length) {
+    const w = peek();
+    if (fraction !== null) {
+      if (EN_ONES[w] != null && EN_ONES[w] < 10) {
+        fraction = fraction * 10 + EN_ONES[w];
+        fracDigits += 1;
+        i += 1;
+        continue;
+      }
+      if (/^\d$/.test(w)) {
+        fraction = fraction * 10 + Number(w);
+        fracDigits += 1;
+        i += 1;
+        continue;
+      }
+      break;
+    }
+
+    if (w === 'and' && used) {
+      i += 1;
+      continue;
+    }
+    if ((w === 'a' || w === 'an') && !used) {
+      const next = words[i + 1];
+      if (next === 'hundred' || next === 'thousand' || next === 'million') {
+        current += 1;
+        used = true;
+        i += 1;
+        continue;
+      }
+      break;
+    }
+    if (EN_ONES[w] != null) {
+      current += EN_ONES[w];
+      used = true;
+      i += 1;
+      continue;
+    }
+    if (EN_TENS[w] != null) {
+      current += EN_TENS[w];
+      used = true;
+      i += 1;
+      continue;
+    }
+    if (w === 'hundred') {
+      current = (current || 1) * 100;
+      used = true;
+      i += 1;
+      continue;
+    }
+    if (w === 'thousand' || w === 'million') {
+      const scale = w === 'thousand' ? 1000 : 1_000_000;
+      total += (current || 1) * scale;
+      current = 0;
+      used = true;
+      i += 1;
+      continue;
+    }
+    if ((w === 'point' || w === 'dot') && used) {
+      fraction = 0;
+      i += 1;
+      continue;
+    }
+    break;
+  }
+
+  if (!used) return null;
+  let value = total + current;
+  if (fraction !== null && fracDigits > 0) {
+    value += fraction / 10 ** fracDigits;
+  }
+  return { value, next: i };
+}
+
+function consumeArabicNumber(words: string[], start: number): { value: number; next: number } | null {
+  let total = 0;
+  let current = 0;
+  let used = false;
+  let i = start;
+
+  while (i < words.length) {
+    let w = words[i];
+    if (w.startsWith('و') && w.length > 1 && used) w = w.slice(1);
+    if (w === 'و' && used) {
+      i += 1;
+      continue;
+    }
+    if (AR_ONES[w] != null) {
+      current += AR_ONES[w];
+      used = true;
+      i += 1;
+      continue;
+    }
+    if (AR_TENS[w] != null) {
+      current += AR_TENS[w];
+      used = true;
+      i += 1;
+      continue;
+    }
+    if (AR_HUNDREDS[w] != null) {
+      current += AR_HUNDREDS[w];
+      used = true;
+      i += 1;
+      continue;
+    }
+    if (w === 'الف' || w === 'ألف') {
+      total += (current || 1) * 1000;
+      current = 0;
+      used = true;
+      i += 1;
+      continue;
+    }
+    if (w === 'الفين' || w === 'ألفين') {
+      total += 2000;
+      current = 0;
+      used = true;
+      i += 1;
+      continue;
+    }
+    break;
+  }
+
+  if (!used) return null;
+  return { value: total + current, next: i };
+}
+
+/** Turns spoken number words into digits so amounts can be read the same way as typed numbers. */
+export function spokenNumbersToDigits(text: string): string {
+  const words = wordsOf(text);
+  if (!words.length) return text;
+  const out: string[] = [];
+  let i = 0;
+  while (i < words.length) {
+    const en = consumeEnglishNumber(words, i);
+    const ar = consumeArabicNumber(words, i);
+    const picked = en && ar ? (en.next >= ar.next ? en : ar) : en || ar;
+    if (picked && picked.next > i) {
+      out.push(String(picked.value));
+      i = picked.next;
+      continue;
+    }
+    out.push(words[i]);
+    i += 1;
+  }
+  return out.join(' ');
+}
+
+function detectType(text: string): 'expense' | 'income' | 'transfer' {
+  const lower = text.toLowerCase();
+
+  const transfer =
+    /\b(transfer|transferred|move|moved|send|sent)\b/.test(lower) ||
+    /\bfrom\b.+\bto\b/.test(lower) ||
+    /(حولت|حوّلت|تحويل|نقلت|انقل|حوّل)/.test(text);
+  if (transfer && !/\b(card purchase|bought|spent|paid for)\b/.test(lower)) {
+    return 'transfer';
+  }
+
+  const income =
+    /\b(salary|paycheck|payroll|bonus|refund|cashback|received|deposited|earned|income|got paid)\b/.test(lower) ||
+    /\b(got|received)\b.+\b(salary|bonus|refund|pay|payment)\b/.test(lower) ||
+    /(راتب|مرتب|مكافأة|مكافاه|استلمت|قبضت|مرتبى|مرتبي)/.test(text);
+  if (income && !/\b(spent|paid for|bought)\b/.test(lower)) {
+    return 'income';
+  }
+
+  return 'expense';
+}
+
+function extractDate(text: string): string {
+  const lower = text.toLowerCase();
+  const today = todayYMD();
+  if (/\byesterday\b/.test(lower) || /أمس|امبارح|امبارح/.test(text)) {
+    const d = new Date(`${today}T12:00:00`);
+    d.setDate(d.getDate() - 1);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+  const iso = text.match(/\b(20\d{2})[-/](\d{1,2})[-/](\d{1,2})\b/);
+  if (iso) return `${iso[1]}-${iso[2].padStart(2, '0')}-${iso[3].padStart(2, '0')}`;
+  return today;
+}
+
+function looksLikeCardTail(text: string, amountText: string, index: number): boolean {
+  if (!/^\d{4}$/.test(amountText.replace(/,/g, ''))) return false;
+  const before = text.slice(Math.max(0, index - 24), index).toLowerCase();
+  return /(card|ending|visa|mastercard|بطاقة|تنتهي)/.test(before);
+}
+
+function extractAmountAndCurrency(text: string): { amount: number | null; currency: string | null } {
+  const cleaned = text.replace(/\b(balance|remaining|limit|رصيد|الحد)\b[^.]*/gi, ' ');
+  const re = /(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)/g;
+  let match: RegExpExecArray | null;
+  const candidates: { amount: number; currency: string | null; index: number }[] = [];
+
+  while ((match = re.exec(cleaned))) {
+    const raw = match[1];
+    const amount = Number(raw.replace(/,/g, ''));
+    if (!Number.isFinite(amount) || amount <= 0) continue;
+    if (amount >= 2020 && amount <= 2035 && !raw.includes('.')) continue;
+    if (looksLikeCardTail(cleaned, raw, match.index)) continue;
+    const after = cleaned.slice(match.index + raw.length, match.index + raw.length + 16);
+    const before = cleaned.slice(Math.max(0, match.index - 16), match.index);
+    const currency =
+      detectCurrency(after.trim().split(/\s+/)[0]) ||
+      detectCurrency(before.trim().split(/\s+/).pop()) ||
+      null;
+    candidates.push({ amount, currency, index: match.index });
+  }
+
+  if (!candidates.length) return { amount: null, currency: null };
+  const withCurrency = candidates.find((c) => c.currency);
+  const picked = withCurrency || candidates[0];
+  return { amount: picked.amount, currency: picked.currency };
+}
+
+type Alias = {
+  needle: string;
+  type: PaymentSourceType;
+  id: string;
+  label: string;
+  debitOnly: boolean;
+};
+
+function aliasesFor(accounts: DebitAccount[], cards: CreditCardComputed[]): Alias[] {
+  const list: Alias[] = [];
+  for (const acc of accounts) {
+    const names = [acc.name, acc.bank_name, acc.account_type === 'cash' ? 'cash' : '', acc.account_type === 'wallet' ? 'wallet' : '']
+      .map((n) => n.trim().toLowerCase())
+      .filter((n) => n.length >= 2);
+    if (acc.account_type === 'cash') names.push('cash', 'نقدي', 'كاش');
+    if (acc.account_type === 'wallet') names.push('wallet', 'محفظة', 'محفظه');
+    for (const needle of Array.from(new Set(names))) {
+      list.push({ needle, type: 'debit', id: acc.id, label: acc.name, debitOnly: true });
+    }
+  }
+  for (const card of cards) {
+    const names = [card.name, card.bank_name, card.last_four, 'card', 'visa', 'mastercard', 'بطاقة']
+      .map((n) => n.trim().toLowerCase())
+      .filter((n) => n.length >= 2);
+    for (const needle of Array.from(new Set(names))) {
+      list.push({ needle, type: 'credit_card', id: card.id, label: card.name, debitOnly: false });
+    }
+  }
+  return list.sort((a, b) => b.needle.length - a.needle.length);
+}
+
+function stripArabicArticle(text: string): string {
+  return text.replace(/(^|\s)ال/g, '$1');
+}
+
+function findAlias(text: string, aliases: Alias[], debitOnly = false): Alias | null {
+  if (!text.trim()) return null;
+  const hay = ` ${stripArabicArticle(text.toLowerCase())} `;
+  for (const alias of aliases) {
+    if (debitOnly && !alias.debitOnly) continue;
+    const needle = alias.needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`(?:^|[^\\p{L}\\p{N}])${needle}(?:$|[^\\p{L}\\p{N}])`, 'iu');
+    if (re.test(hay)) return alias;
+  }
+  return null;
+}
+
+function untilNextAccountMarker(text: string): string {
+  return text.split(/\b(?:to|into|from)\b|(?:إلى|الى|من)/i)[0]?.trim() || text.trim();
+}
+
+function sliceAfter(text: string, marker: RegExp): string | null {
+  const m = text.match(marker);
+  if (!m || m.index == null) return null;
+  return text.slice(m.index + m[0].length).trim();
+}
+
+function guessCategory(title: string, text: string, type: 'expense' | 'income' | 'transfer'): string {
+  if (type === 'transfer') return 'Transfer';
+  const hay = `${title} ${text}`.toLowerCase();
+  if (type === 'income') {
+    if (/salary|payroll|paycheck|راتب|مرتب/.test(hay)) return 'Salary';
+    if (/bonus|مكافأة|مكافاه/.test(hay)) return 'Bonus';
+    if (/freelance|consult/.test(hay)) return 'Freelance';
+    if (/dividend|yield|interest|عائد|فائدة/.test(hay)) return 'Investment Return';
+    return 'Other';
+  }
+  if (/grocer|supermarket|carrefour|سوق|سوبر/.test(hay)) return 'Groceries';
+  if (/coffee|cafe|restaurant|lunch|dinner|breakfast|food|مطعم|قهوة|كافيه|اكل|أكل/.test(hay)) return 'Food & Dining';
+  if (/uber|careem|taxi|fuel|gas|petrol|metro|bus|مواصلات|بنزين|تاكسي/.test(hay)) return 'Transport & Fuel';
+  if (/electric|water|gas bill|internet|phone|bill|كهرباء|مياه|فاتورة|نت/.test(hay)) return 'Bills & Utilities';
+  if (/netflix|spotify|subscription|اشتراك/.test(hay)) return 'Subscriptions';
+  if (/shop|amazon|noon|clothes|تسوق/.test(hay)) return 'Shopping';
+  if (/pharmacy|doctor|hospital|clinic|صيدلية|دكتور|مستشفى/.test(hay)) return 'Health';
+  return 'Other';
+}
+
+function extractTitle(text: string, type: 'expense' | 'income' | 'transfer', category: string): string {
+  if (type === 'transfer') return 'Account transfer';
+  if (type === 'income') {
+    const hay = `${text} ${text.toLowerCase()}`;
+    if (/salary|راتب|مرتب/.test(hay)) return 'Salary';
+    if (/bonus|مكافأة|مكافاه/.test(hay)) return 'Bonus';
+    return category === 'Other' ? 'Income' : category;
+  }
+  const after =
+    sliceAfter(text, /\b(?:on|for|at)\b\s+/i) ||
+    sliceAfter(text, /(?:على|في|عند)\s+/);
+  if (after) {
+    const cleaned = after
+      .replace(/\b(from|with|using|into|to|yesterday|today)\b.*$/i, '')
+      .replace(/(من|بواسطة|إلى|الى).*$/, '')
+      .replace(/\d+(?:\.\d+)?/g, '')
+      .replace(/\b(egp|usd|pounds?|dollars?|جنيه)\b/gi, '')
+      .trim();
+    if (cleaned.length >= 2) {
+      return cleaned.replace(/\b\w/g, (ch) => ch.toUpperCase()).slice(0, 42);
+    }
+  }
+  return category;
+}
+
+export function parseVoiceTransaction(
+  heard: string,
+  options: {
+    creditCards: CreditCardComputed[];
+    debitAccounts: DebitAccount[];
+    baseCurrency: string;
+  }
+): ParsedVoiceTransaction {
+  const raw = heard.trim();
+  const normalized = spokenNumbersToDigits(normalizeDigits(raw).replace(/\s+/g, ' ').trim());
+  const type = detectType(raw + ' ' + normalized);
+  const { amount, currency } = extractAmountAndCurrency(normalized);
+  const aliases = aliasesFor(options.debitAccounts, options.creditCards);
+  const date = extractDate(raw);
+
+  let fromType: PaymentSourceType | null = null;
+  let fromId: string | null = null;
+  let fromLabel: string | null = null;
+  let toId: string | null = null;
+  let toLabel: string | null = null;
+
+  if (type === 'transfer') {
+    const fromPart = untilNextAccountMarker(sliceAfter(normalized, /\bfrom\b\s+/i) || sliceAfter(raw, /من\s+/) || '');
+    const toPart = untilNextAccountMarker(sliceAfter(normalized, /\b(?:to|into)\b\s+/i) || sliceAfter(raw, /(?:إلى|الى)\s+/) || '');
+    const fromHit = findAlias(fromPart, aliases, true);
+    const toHit = findAlias(toPart, aliases, true);
+    if (fromHit) {
+      fromType = 'debit';
+      fromId = fromHit.id;
+      fromLabel = fromHit.label;
+    }
+    if (toHit && toHit.id !== fromId) {
+      toId = toHit.id;
+      toLabel = toHit.label;
+    }
+    if (!fromId || !toId) {
+      const mentioned = aliases.filter((alias) => alias.debitOnly && findAlias(normalized, [alias], true));
+      const unique = Array.from(new Map(mentioned.map((alias) => [alias.id, alias])).values());
+      if (!fromId && unique[0]) {
+        fromType = 'debit';
+        fromId = unique[0].id;
+        fromLabel = unique[0].label;
+      }
+      if (!toId) {
+        const other = unique.find((alias) => alias.id !== fromId);
+        if (other) {
+          toId = other.id;
+          toLabel = other.label;
+        }
+      }
+    }
+  } else if (type === 'income') {
+    const into = sliceAfter(normalized, /\b(?:into|to|in)\b\s+/i) || sliceAfter(raw, /(?:في|على|إلى|الى)\s+/);
+    const hit = findAlias(into || normalized, aliases, true);
+    if (hit) {
+      toId = hit.id;
+      toLabel = hit.label;
+    }
+  } else {
+    const paid =
+      sliceAfter(normalized, /\b(?:from|with|using|on my|on the)\b\s+/i) ||
+      sliceAfter(raw, /(?:من|ب|بال)\s+/);
+    const hit = findAlias(paid || normalized, aliases, false);
+    if (hit) {
+      fromType = hit.type;
+      fromId = hit.id;
+      fromLabel = hit.label;
+    }
+  }
+
+  const category = guessCategory('', raw + ' ' + normalized, type);
+  const title = extractTitle(raw, type, category);
+  const needsAccount =
+    type === 'transfer' ? !fromId || !toId : type === 'income' ? !toId : !fromId;
+
+  return {
+    type,
+    amount,
+    currency_code: currency || options.baseCurrency,
+    title,
+    category: type === 'expense' && category === 'Other' ? guessCategory(title, raw, type) : category,
+    date,
+    from_account_type: fromType,
+    from_account_id: fromId,
+    from_account_label: fromLabel,
+    to_account_id: toId,
+    to_account_label: toLabel,
+    heard: raw,
+    needs_account: needsAccount,
+  };
+}

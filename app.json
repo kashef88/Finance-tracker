@@ -78,7 +78,10 @@
               "displayName": "Left to spend",
               "description": "What is left to spend this month and your next bill.",
               "ios": {
-                "supportedFamilies": ["systemSmall", "systemMedium"]
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium"
+                ]
               },
               "android": {
                 "minWidth": 180,
@@ -88,6 +91,13 @@
               }
             }
           ]
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Allow Finance Tracker to use the microphone so you can add a spend, income, or transfer by voice.",
+          "speechRecognitionPermission": "Allow Finance Tracker to turn what you say into a spend, income, or transfer."
         }
       ]
     ],

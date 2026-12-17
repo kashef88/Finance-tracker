@@ -4,6 +4,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useFinance } from '@/src/context/FinanceContext';
 import { parseBankSms } from '@/src/services/bankSmsParser';
+import { ParsedVoiceTransaction } from '@/src/services/voiceTransactionParser';
+import { VoiceEntry, VoiceEntryHandle } from '@/src/components/VoiceEntry';
 import { convertMoney, deleteTransaction, recordTransaction, updateAppSetting } from '@/src/services/financeService';
 import { AccountType, PaymentSourceType } from '@/src/types/finance';
 import { evaluateAmountExpression, hasMathOperator } from '@/src/utils/calc';
@@ -32,6 +34,7 @@ export default function QuickEntryModal() {
     fromAccountId?: string;
     sms?: string;
     autoSave?: string;
+    voice?: string;
   }>();
   const c = usePalette();
   const s = useThemedStyles(styles);
@@ -41,6 +44,7 @@ export default function QuickEntryModal() {
 
   const incomingSms = typeof params.sms === 'string' ? params.sms.trim() : '';
   const shouldAutoSave = params.autoSave === '1' || params.autoSave === 'true';
+  const startVoice = params.voice === '1' || params.voice === 'true';
 
   const initialParsed = incomingSms
     ? parseBankSms(incomingSms, {
@@ -127,6 +131,8 @@ export default function QuickEntryModal() {
   const [showCalcPad, setShowCalcPad] = useState(false);
   const [showAddCategory, setShowAddCategory] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
+  const [voiceConfirm, setVoiceConfirm] = useState<ParsedVoiceTransaction | null>(null);
+  const voiceRef = useRef<VoiceEntryHandle>(null);
 
   const expenseCategories = categoriesFor('expense', settings);
   const incomeCategories = categoriesFor('income', settings);
@@ -280,6 +286,37 @@ export default function QuickEntryModal() {
     }
     setSmsStatus(t('Parsed: {a}', { a: parts.join(' · ') }));
     setShowSmsBox(false);
+  };
+
+  const applyVoice = (parsed: ParsedVoiceTransaction) => {
+    setNotes(parsed.heard.slice(0, 140));
+    if (!parsed.amount) {
+      setVoiceConfirm(null);
+      setSmsStatus(t('Heard: {a}. Could not find an amount. Say the amount, or type it below.', { a: parsed.heard }));
+      return;
+    }
+    setMode(parsed.type);
+    setAmount(parsed.amount.toFixed(2));
+    setTitle(parsed.title);
+    setCategory(parsed.category);
+    setTxDate(parsed.date || todayYMD());
+    setErrors({});
+    if (parsed.type === 'income' && parsed.to_account_id) {
+      setToDebitId(parsed.to_account_id);
+    } else if (parsed.type === 'transfer') {
+      setFromType('debit');
+      if (parsed.from_account_id) setFromId(parsed.from_account_id);
+      if (parsed.to_account_id) setToDebitId(parsed.to_account_id);
+    } else if (parsed.from_account_id && parsed.from_account_type) {
+      setFromType(parsed.from_account_type);
+      setFromId(parsed.from_account_id);
+    }
+    setVoiceConfirm(parsed);
+    setSmsStatus(
+      parsed.needs_account
+        ? t('Heard: {a}. Check the amount and pick the account, then save.', { a: parsed.heard })
+        : t('Heard: {a}. Check this, then save.', { a: parsed.heard })
+    );
   };
 
   const evaluatedAmount = evaluateAmountExpression(amount);
@@ -451,6 +488,67 @@ export default function QuickEntryModal() {
             ]}
           />
 
+          <VoiceEntry
+            ref={voiceRef}
+            autoStart={startVoice && !incomingSms}
+            creditCards={creditCards}
+            debitAccounts={debitAccounts}
+            baseCurrency={settings.base_currency}
+            onParsed={applyVoice}
+          />
+
+          {voiceConfirm?.amount ? (
+            <View style={s.voiceConfirm}>
+              <Text style={s.voiceConfirmTitle}>{t('Check this before saving')}</Text>
+              <Text style={s.voiceConfirmBody}>
+                {[
+                  voiceConfirm.type === 'expense' ? t('Expense') : voiceConfirm.type === 'income' ? t('Income') : t('Transfer'),
+                  formatCurrency(voiceConfirm.amount, voiceConfirm.currency_code || settings.base_currency),
+                  voiceConfirm.title,
+                  voiceConfirm.type === 'income'
+                    ? voiceConfirm.to_account_label
+                    : voiceConfirm.type === 'transfer'
+                    ? [voiceConfirm.from_account_label, voiceConfirm.to_account_label].filter(Boolean).join(' → ')
+                    : voiceConfirm.from_account_label,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
+              <Text style={s.hint}>{t('Heard: {a}', { a: voiceConfirm.heard })}</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                <Button
+                  size="sm"
+                  icon="checkmark"
+                  label={
+                    voiceConfirm.type === 'expense'
+                      ? t('Save expense')
+                      : voiceConfirm.type === 'income'
+                      ? t('Save income')
+                      : t('Save transfer')
+                  }
+                  loading={saving}
+                  onPress={handleSave}
+                />
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  label={t('Change details')}
+                  onPress={() => setVoiceConfirm(null)}
+                />
+                <Button
+                  size="sm"
+                  variant="plain"
+                  icon="mic-outline"
+                  label={t('Say it again')}
+                  onPress={() => {
+                    setVoiceConfirm(null);
+                    voiceRef.current?.start();
+                  }}
+                />
+              </View>
+            </View>
+          ) : null}
+
           {smsStatus ? (
             <View style={s.smsBanner}>
               <Text style={s.smsBannerText}>{smsStatus}</Text>
@@ -494,7 +592,7 @@ export default function QuickEntryModal() {
                   placeholder="0.00"
                   placeholderTextColor={c.ink3}
                   selectionColor={c.tint}
-                  autoFocus={!incomingSms}
+                  autoFocus={!incomingSms && !startVoice}
                   accessibilityLabel={t('Amount in {a}', { a: base })}
                 />
                 <Text style={s.amountSuffix}>{base}</Text>
@@ -932,6 +1030,16 @@ const styles = (c: Palette) => ({
     paddingVertical: space.xs,
   },
   smsBannerText: { ...type.footnote, fontWeight: '600' as const, color: c.tint },
+  voiceConfirm: {
+    backgroundColor: c.surface,
+    borderWidth: 1,
+    borderColor: c.separator,
+    borderRadius: radius.lg,
+    padding: space.md,
+    gap: space.xs,
+  },
+  voiceConfirmTitle: { ...type.bodyStrong, color: c.ink },
+  voiceConfirmBody: { ...type.body, color: c.ink },
   addCatRow: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
