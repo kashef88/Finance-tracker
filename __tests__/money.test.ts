@@ -484,3 +484,143 @@ describe('feature gaps', () => {
     expect((await s.finance.getAppSettings()).base_currency).toBe('USD');
   });
 });
+
+describe('card balance split for installments', () => {
+  test('the full amount can mark part as installment without counting it twice', async () => {
+    const cc = await s.finance.createCreditCard({
+      name: 'CIB Visa',
+      bank_name: 'CIB',
+      last_four: '1234',
+      credit_limit: 100000,
+      statement_day: 25,
+      due_day: 10,
+      currency_code: 'EGP',
+      current_statement_balance: 0,
+      unbilled_balance: 45000,
+      already_on_installment: 38000,
+    });
+    const card = await s.finance.getCreditCardsComputed().then((rows) => rows.find((c) => c.id === cc)!);
+    expect(card.unbilled_balance).toBe(7000);
+    expect(card.current_statement_balance).toBe(0);
+    expect(card.installment_balance).toBe(38000);
+    expect(card.locked_installment_principal).toBe(38000);
+    expect(card.total_utilized).toBe(45000);
+    expect(card.available_limit).toBe(55000);
+  });
+
+  test('the installment part comes out of new purchases, then the current bill', async () => {
+    const split = s.finance.splitCardOutstanding(10000, 35000, 38000);
+    expect(split).toEqual({
+      current_statement_balance: 7000,
+      unbilled_balance: 0,
+      installment_marked: 38000,
+    });
+  });
+
+  test('an installment part larger than the card amount is refused', async () => {
+    await expect(
+      s.finance.createCreditCard({
+        name: 'CIB Visa',
+        bank_name: 'CIB',
+        last_four: '1234',
+        credit_limit: 100000,
+        statement_day: 25,
+        due_day: 10,
+        currency_code: 'EGP',
+        current_statement_balance: 1000,
+        unbilled_balance: 2000,
+        already_on_installment: 4000,
+      })
+    ).rejects.toThrow(/installment part/);
+  });
+
+  test('a later card plan takes over the marked installment amount', async () => {
+    const cc = await s.finance.createCreditCard({
+      name: 'CIB Visa',
+      bank_name: 'CIB',
+      last_four: '1234',
+      credit_limit: 100000,
+      statement_day: 25,
+      due_day: 10,
+      currency_code: 'EGP',
+      current_statement_balance: 5000,
+      unbilled_balance: 40000,
+      already_on_installment: 38000,
+    });
+    await s.finance.createInstallmentPlan({
+      title: 'Laptop',
+      merchant_or_lender: 'Store',
+      source_type: 'credit_card',
+      credit_card_id: cc,
+      currency_code: 'EGP',
+      purchase_price: 38000,
+      down_payment: 0,
+      admin_fees: 0,
+      total_interest: 0,
+      cashback_discount: 0,
+      tenure_months: 10,
+      start_date: '2026-12-16',
+      day_of_month_due: 10,
+      default_payment_source_type: 'debit',
+      default_payment_source_id: bank,
+    });
+    const card = (await s.finance.getCreditCardsComputed()).find((c) => c.id === cc)!;
+    expect(card.installment_balance).toBe(0);
+    expect(card.unbilled_balance).toBe(2000);
+    expect(card.current_statement_balance).toBe(5000);
+    expect(card.locked_installment_principal).toBe(38000);
+    expect(card.total_utilized).toBe(45000);
+    expect(card.available_limit).toBe(55000);
+  });
+
+  test('saving the card again keeps the split and does not hold the installment twice', async () => {
+    const cc = await s.finance.createCreditCard({
+      name: 'CIB Visa',
+      bank_name: 'CIB',
+      last_four: '1234',
+      credit_limit: 100000,
+      statement_day: 25,
+      due_day: 10,
+      currency_code: 'EGP',
+      current_statement_balance: 0,
+      unbilled_balance: 45000,
+      already_on_installment: 38000,
+    });
+    await s.finance.createInstallmentPlan({
+      title: 'Laptop',
+      merchant_or_lender: 'Store',
+      source_type: 'credit_card',
+      credit_card_id: cc,
+      currency_code: 'EGP',
+      purchase_price: 38000,
+      down_payment: 0,
+      admin_fees: 0,
+      total_interest: 0,
+      cashback_discount: 0,
+      tenure_months: 10,
+      start_date: '2026-12-16',
+      day_of_month_due: 10,
+      default_payment_source_type: 'debit',
+      default_payment_source_id: bank,
+    });
+    const before = (await s.finance.getCreditCardsComputed()).find((c) => c.id === cc)!;
+    // Edit form shows the full amount again: ordinary spending plus what plans hold.
+    await s.finance.updateCreditCard(cc, {
+      name: before.name,
+      bank_name: before.bank_name,
+      last_four: before.last_four,
+      credit_limit: before.credit_limit,
+      statement_day: before.statement_day,
+      due_day: before.due_day,
+      current_statement_balance: before.current_statement_balance,
+      unbilled_balance: before.unbilled_balance + before.locked_installment_principal,
+      already_on_installment: before.locked_installment_principal,
+    });
+    const after = (await s.finance.getCreditCardsComputed()).find((c) => c.id === cc)!;
+    expect(after.unbilled_balance).toBe(7000);
+    expect(after.installment_balance).toBe(0);
+    expect(after.locked_installment_principal).toBe(38000);
+    expect(after.total_utilized).toBe(45000);
+    expect(after.available_limit).toBe(55000);
+  });
+});

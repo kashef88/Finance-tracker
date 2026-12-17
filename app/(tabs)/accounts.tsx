@@ -100,6 +100,7 @@ export default function AccountsAndCardsScreen() {
   const [cardDueDay, setCardDueDay] = useState('15');
   const [cardStmtBalance, setCardStmtBalance] = useState('0');
   const [cardUnbilled, setCardUnbilled] = useState('0');
+  const [cardInstallment, setCardInstallment] = useState('0');
   const [cardCurrency, setCardCurrency] = useState(settings.base_currency);
   const [incCurrency, setIncCurrency] = useState(settings.base_currency);
 
@@ -239,6 +240,7 @@ export default function AccountsAndCardsScreen() {
     setCardDueDay('15');
     setCardStmtBalance('0');
     setCardUnbilled('0');
+    setCardInstallment('0');
     setCardCurrency(settings.base_currency);
     setShowAddCard(true);
   };
@@ -251,8 +253,11 @@ export default function AccountsAndCardsScreen() {
     setCardLimit(String(card.credit_limit));
     setCardStmtDay(String(card.statement_day));
     setCardDueDay(String(card.due_day));
+    // Show the full amount again: bill, new purchases, and the part held by plans.
+    const held = card.locked_installment_principal || 0;
     setCardStmtBalance(String(card.current_statement_balance));
-    setCardUnbilled(String(card.unbilled_balance));
+    setCardUnbilled(String(Number((card.unbilled_balance + held).toFixed(2))));
+    setCardInstallment(String(held));
     setCardCurrency(card.currency_code || settings.base_currency);
     setShowAddCard(true);
   };
@@ -260,6 +265,16 @@ export default function AccountsAndCardsScreen() {
   const handleSaveCard = () => {
     if (!cardName.trim() || !cardBank.trim() || !cardLimit) {
       notify(t('Missing details'), t('Please enter a card name, the bank, and the total card limit.'));
+      return;
+    }
+    const fullBill = Number(cardStmtBalance) || 0;
+    const fullPurchases = Number(cardUnbilled) || 0;
+    const installmentPart = Number(cardInstallment) || 0;
+    if (installmentPart > fullBill + fullPurchases) {
+      notify(
+        t('Check the installment part'),
+        t('The installment part can’t be more than the bill and new purchases together.')
+      );
       return;
     }
     const target = editingCard;
@@ -273,8 +288,9 @@ export default function AccountsAndCardsScreen() {
               credit_limit: Number(cardLimit) || 0,
               statement_day: clampDay(cardStmtDay, 25),
               due_day: clampDay(cardDueDay, 15),
-              current_statement_balance: Number(cardStmtBalance) || 0,
-              unbilled_balance: Number(cardUnbilled) || 0,
+              current_statement_balance: fullBill,
+              unbilled_balance: fullPurchases,
+              already_on_installment: installmentPart,
               currency_code: cardCurrency || settings.base_currency,
             })
           : createCreditCard({
@@ -285,8 +301,9 @@ export default function AccountsAndCardsScreen() {
               statement_day: clampDay(cardStmtDay, 25),
               due_day: clampDay(cardDueDay, 15),
               currency_code: cardCurrency || settings.base_currency,
-              current_statement_balance: Number(cardStmtBalance) || 0,
-              unbilled_balance: Number(cardUnbilled) || 0,
+              current_statement_balance: fullBill,
+              unbilled_balance: fullPurchases,
+              already_on_installment: installmentPart,
             }).then(() => undefined),
       () => {
         setEditingCard(null);
@@ -296,6 +313,7 @@ export default function AccountsAndCardsScreen() {
         setCardLimit('');
         setCardStmtBalance('0');
         setCardUnbilled('0');
+        setCardInstallment('0');
         setShowAddCard(false);
       }
     );
@@ -860,6 +878,16 @@ export default function AccountsAndCardsScreen() {
             inputStyle={tabular}
           />
         </FieldPair>
+        <Field
+          label={t('Already on installment')}
+          keyboardType="decimal-pad"
+          value={cardInstallment}
+          onChangeText={setCardInstallment}
+          inputStyle={tabular}
+        />
+        <Text style={s.help}>
+          {t('Enter the full amount the bank shows. The installment part is taken out of the bill and new purchases so it is held once.')}
+        </Text>
         {currencies.length > 1 ? (
           <View style={{ gap: 6 }}>
             <Text style={s.label}>{t('Currency')}</Text>

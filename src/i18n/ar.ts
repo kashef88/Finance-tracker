@@ -318,6 +318,12 @@ export const AR: Record<string, string> = {
   'Payment due on day': 'آخر موعد للسداد يوم',
   'Days run from 1 to 28 so the bill lands every month.': 'الأيام من 1 إلى 28 لتأتي الفاتورة كل شهر.',
   'Current bill': 'الفاتورة الحالية',
+  'Already on installment': 'جزء مقسّط بالفعل',
+  'Enter the full amount the bank shows. The installment part is taken out of the bill and new purchases so it is held once.':
+    'أدخل المبلغ كاملًا كما يظهر في البنك. الجزء المقسّط يُخرج من الفاتورة والمشتريات الجديدة حتى يُحجز مرة واحدة.',
+  'Check the installment part': 'راجع الجزء المقسّط',
+  'The installment part can’t be more than the bill and new purchases together.':
+    'الجزء المقسّط لا يمكن أن يكون أكبر من الفاتورة والمشتريات الجديدة معًا.',
   'Save card': 'حفظ البطاقة',
   'Please enter a card name, the bank, and the total card limit.': 'أدخل اسم البطاقة والبنك وإجمالي الحد.',
   'This removes the credit card from your list.': 'سيتم حذف البطاقة من قائمتك.',
