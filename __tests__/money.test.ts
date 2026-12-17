@@ -354,3 +354,133 @@ describe('savings goals', () => {
     expect((await goal(id))!.saved).toBe(1300); // 1200 starting + 100, not the removed 300
   });
 });
+
+describe('feature gaps', () => {
+  test('buying a holding takes money out of the chosen account', async () => {
+    const id = await s.finance.createInvestment({
+      name: 'Gold bar',
+      asset_type: 'gold',
+      currency_code: 'EGP',
+      principal_cost: 200,
+      current_valuation: 200,
+      metadata: { karat: '24K', weight_grams: 1 },
+      deduct_from_debit_account_id: bank,
+    });
+    expect(await balance()).toBe(800);
+    expect((await s.finance.getInvestmentsComputed()).some((i) => i.id === id)).toBe(true);
+  });
+
+  test('selling a holding puts the money back and removes it', async () => {
+    const id = await s.finance.createInvestment({
+      name: 'Fund',
+      asset_type: 'stock_fund',
+      currency_code: 'EGP',
+      principal_cost: 150,
+      current_valuation: 180,
+      metadata: {},
+      deduct_from_debit_account_id: bank,
+    });
+    await s.finance.sellInvestment({ investment_id: id, amount: 180, target_debit_account_id: bank });
+    expect(await balance()).toBe(1030);
+    expect(await s.finance.getInvestmentsComputed()).toHaveLength(0);
+  });
+
+  test('a plan can start earlier with months already paid, without taking cash', async () => {
+    await s.finance.createInstallmentPlan({
+      title: 'Phone',
+      merchant_or_lender: 'Store',
+      source_type: 'standalone',
+      currency_code: 'EGP',
+      purchase_price: 1200,
+      down_payment: 0,
+      admin_fees: 0,
+      total_interest: 0,
+      cashback_discount: 0,
+      tenure_months: 12,
+      start_date: '2026-09-10',
+      day_of_month_due: 10,
+      default_payment_source_type: 'debit',
+      default_payment_source_id: bank,
+      already_paid_months: 3,
+    });
+    const plan = (await s.finance.getInstallmentPlansWithSchedules())[0];
+    expect(plan.paid_count).toBe(3);
+    expect(plan.remaining_count).toBe(9);
+    expect(await balance()).toBe(1000);
+  });
+
+  test('a transfer between two currencies converts the amount that arrives', async () => {
+    const usd = await s.finance.createDebitAccount({
+      name: 'Dollars', bank_name: 'CIB', account_type: 'checking', currency_code: 'USD', initial_balance: 100,
+    });
+    await s.finance.recordTransaction({
+      title: 'Move', type: 'transfer', amount: 10, currency_code: 'USD', category: 'Transfer',
+      from_account_type: 'debit', from_account_id: usd, to_account_type: 'debit', to_account_id: bank,
+    });
+    expect(await balance(usd)).toBe(90);
+    expect(await balance()).toBe(1000 + 10 * 49.5);
+  });
+
+  test('card bill closes on the statement day and stays late after the due day', async () => {
+    const cc = await s.finance.createCreditCard({
+      name: 'CIB Visa', bank_name: 'CIB', last_four: '1234', credit_limit: 10000,
+      statement_day: 15, due_day: 10, currency_code: 'EGP',
+      current_statement_balance: 0, unbilled_balance: 0,
+    });
+    await s.finance.recordTransaction({
+      title: 'Shop', type: 'expense', amount: 250, currency_code: 'EGP', category: 'Other',
+      from_account_type: 'credit_card', from_account_id: cc,
+    });
+    setToday('2026-12-16T10:00:00');
+    await s.finance.closeDueCreditCardStatements();
+    const card = await s.finance.getCreditCardsComputed();
+    expect(card[0].current_statement_balance).toBe(250);
+    expect(card[0].unbilled_balance).toBe(0);
+
+    setToday('2027-01-12T10:00:00');
+    const due = (await s.finance.getCreditCardsComputed())[0];
+    expect(due.next_due_date < '2027-01-12').toBe(true);
+    const upcoming = await s.finance.getUpcomingObligations(45);
+    const bill = upcoming.find((o) => o.kind === 'cc_statement');
+    expect(bill).toBeTruthy();
+    expect(bill!.days_until_due).toBeLessThan(0);
+  });
+
+  test('certificate payouts stop after the end date', async () => {
+    await s.finance.createInvestment({
+      name: 'NBE CD',
+      asset_type: 'cd_tbill',
+      currency_code: 'EGP',
+      principal_cost: 10000,
+      current_valuation: 10000,
+      metadata: {
+        payout_frequency: 'monthly',
+        start_date: '2025-12-01',
+        maturity_date: '2026-12-01',
+        expected_monthly_yield: 200,
+        linked_debit_account_id: bank,
+      },
+    });
+    const upcoming = await s.finance.getUpcomingObligations(45);
+    expect(upcoming.some((o) => o.id.startsWith('cd-yield-'))).toBe(false);
+  });
+
+  test('18K gold is valued from the 24K price', async () => {
+    await s.finance.createInvestment({
+      name: 'Ring',
+      asset_type: 'gold',
+      currency_code: 'EGP',
+      principal_cost: 1000,
+      current_valuation: 1000,
+      metadata: { karat: '18K', weight_grams: 10 },
+    });
+    await s.finance.updateGoldAndMarketPrices({ gold_24k_price_base: 4000, gold_21k_price_base: 3500 });
+    const gold = (await s.finance.getInvestmentsComputed())[0];
+    expect(gold.current_valuation).toBe(30000);
+  });
+
+  test('main currency can change after setup', async () => {
+    await s.finance.setBaseCurrency('USD');
+    expect((await s.finance.getAppSettings()).base_currency).toBe('USD');
+  });
+});

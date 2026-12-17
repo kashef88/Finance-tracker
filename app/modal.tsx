@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useFinance } from '@/src/context/FinanceContext';
 import { parseBankSms } from '@/src/services/bankSmsParser';
-import { deleteTransaction, recordTransaction, updateAppSetting } from '@/src/services/financeService';
+import { convertMoney, deleteTransaction, recordTransaction, updateAppSetting } from '@/src/services/financeService';
 import { AccountType, PaymentSourceType } from '@/src/types/finance';
 import { evaluateAmountExpression, hasMathOperator } from '@/src/utils/calc';
 import { categoriesFor } from '@/src/utils/categories';
@@ -37,7 +37,7 @@ export default function QuickEntryModal() {
   const s = useThemedStyles(styles);
   const { gutter } = useLayout();
   const toast = useToast();
-  const { debitAccounts, creditCards, settings, monthCategorySpend, refreshAll } = useFinance();
+  const { debitAccounts, creditCards, settings, currencies, monthCategorySpend, refreshAll } = useFinance();
 
   const incomingSms = typeof params.sms === 'string' ? params.sms.trim() : '';
   const shouldAutoSave = params.autoSave === '1' || params.autoSave === 'true';
@@ -85,6 +85,7 @@ export default function QuickEntryModal() {
   const [mode, setMode] = useState<Mode>(initialMode);
   const [title, setTitle] = useState(initialParsed?.amount ? initialParsed.title : '');
   const [amount, setAmount] = useState(initialParsed?.amount ? initialParsed.amount.toFixed(2) : '');
+  const [receivedAmount, setReceivedAmount] = useState('');
   const [category, setCategory] = useState(
     initialParsed?.amount
       ? initialParsed.category
@@ -319,6 +320,12 @@ export default function QuickEntryModal() {
     });
   };
 
+  const fromTransfer = debitAccounts.find((a) => a.id === (fromId || debitAccounts[0]?.id));
+  const toTransfer = debitAccounts.find((a) => a.id === (toDebitId || debitAccounts[1]?.id || debitAccounts[0]?.id));
+  const transferCrossesCurrency =
+    mode === 'transfer' && !!fromTransfer && !!toTransfer && fromTransfer.currency_code !== toTransfer.currency_code;
+  const rateMap = Object.fromEntries(currencies.map((cur) => [cur.code, cur.is_base ? 1 : cur.exchange_rate_to_base]));
+
   const handleSave = async () => {
     const numAmount = evaluateAmountExpression(amount) ?? 0;
     const next: Errors = {};
@@ -360,10 +367,15 @@ export default function QuickEntryModal() {
           to_account_id: toDebitId || debitAccounts[0]?.id || null,
         });
       } else {
+        const toAmt = transferCrossesCurrency
+          ? evaluateAmountExpression(receivedAmount) ??
+            convertMoney(numAmount, fromTransfer!.currency_code, toTransfer!.currency_code, rateMap)
+          : undefined;
         newId = await recordTransaction({
           title: title.trim() || t('Account Transfer'),
           type: 'transfer',
           amount: numAmount,
+          to_amount: toAmt ?? null,
           currency_code: base,
           category: 'Transfer',
           date: txDate || undefined,
@@ -650,6 +662,22 @@ export default function QuickEntryModal() {
               <ChoiceChips value={toDebitId} onChange={setToDebitId} options={debitOptions} />
               {errors.accounts ? <Text style={s.error}>{errors.accounts}</Text> : null}
             </Group>
+          ) : null}
+
+          {transferCrossesCurrency ? (
+            <Field
+              label={t('They receive ({a})', { a: toTransfer?.currency_code || '' })}
+              hint={t('Filled in from today’s rate. Change it if the bank used a different amount.')}
+              keyboardType="decimal-pad"
+              value={
+                receivedAmount ||
+                (evaluatedAmount && fromTransfer && toTransfer
+                  ? String(convertMoney(evaluatedAmount, fromTransfer.currency_code, toTransfer.currency_code, rateMap))
+                  : '')
+              }
+              onChangeText={setReceivedAmount}
+              inputStyle={tabular}
+            />
           ) : null}
 
           {(mode === 'income' || mode === 'transfer') && debitOptions.length === 0 ? (

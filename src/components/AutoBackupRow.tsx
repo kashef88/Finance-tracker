@@ -44,7 +44,7 @@ const PHONE_BACKUP_NOTE =
     : t('They are kept in the app and included in your phone’s Google backup.');
 
 /** Settings row for automatic backups, with its sheet. */
-export function AutoBackupRow({ spaceName }: { spaceName: string }) {
+export function AutoBackupRow({ spaceName: _spaceName }: { spaceName: string }) {
   const c = usePalette();
   const s = useThemedStyles(styles);
   const toast = useToast();
@@ -135,7 +135,7 @@ export function AutoBackupRow({ spaceName }: { spaceName: string }) {
   const restore = async (item: AutoBackupFile) => {
     const ok = await confirmAction(
       t('Restore the backup from {a}?', { a: whenLabel(item.createdAt) }),
-      t('Everything in {a} is replaced with this backup. Changes made since then are lost.', { a: spaceName }),
+      t('Every space is replaced with this backup. Changes made since then are lost.'),
       t('Restore'),
       true
     );
@@ -170,7 +170,7 @@ export function AutoBackupRow({ spaceName }: { spaceName: string }) {
         ) : (
           <>
             <Text style={s.body}>
-              {t('A password-locked copy of {a} is saved for you. The newest {b} are kept.', { a: spaceName, b: KEEP_BACKUPS })}{' '}
+              {t('A password-locked copy of every space is saved for you. The newest {b} are kept.', { b: KEEP_BACKUPS })}{' '}
               {PHONE_BACKUP_NOTE}
             </Text>
 

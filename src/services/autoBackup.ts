@@ -1,5 +1,5 @@
 /**
- * Automatic backups: a password-locked copy of the active space, saved inside
+ * Automatic backups: a password-locked copy of every space, saved inside
  * the app on a schedule, with the oldest copies removed. The app's own storage
  * is included in iCloud and Google phone backups. On Android a copy can also
  * go to a folder the person picks, which survives uninstalling the app.
@@ -7,7 +7,7 @@
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { Directory, File, Paths } from 'expo-file-system';
-import { getActiveVaultProfile, getDatabase } from '@/src/db/database';
+import { getDatabase } from '@/src/db/database';
 import { encryptBackup } from '@/src/services/backupCrypto';
 import { saveAndShareText } from '@/src/services/csvExport';
 import { createFullBackupJSON, restoreFromBackupJSON } from '@/src/services/systemService';
@@ -139,8 +139,7 @@ async function getPassword(): Promise<string | null> {
 /* -------------------------------- files --------------------------------- */
 
 async function backupDir(): Promise<Directory> {
-  const vault = await getActiveVaultProfile();
-  const dir = new Directory(Paths.document, 'backups', vault.id);
+  const dir = new Directory(Paths.document, 'backups', 'every-space');
   if (!dir.exists) dir.create({ intermediates: true, idempotent: true });
   return dir;
 }
@@ -224,7 +223,7 @@ async function doRun({ force }: { force?: boolean }): Promise<AutoBackupResult> 
   }
 }
 
-/** Replaces this space's data with an automatic backup. */
+/** Replaces every space with an automatic backup. Older backups of one space still restore into the open space. */
 export async function restoreAutoBackup(uri: string): Promise<void> {
   const password = await getPassword();
   if (!password) throw new Error(t('Set a backup password first.'));

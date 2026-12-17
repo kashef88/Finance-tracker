@@ -24,7 +24,7 @@ import { useToast } from '@/src/ui/toast';
 type Filter = 'all' | 'spent' | 'income' | 'transfer' | 'bills';
 
 const BILL_TYPES = new Set(['cc_payment', 'installment_payment']);
-const INFLOW_TYPES = new Set(['income', 'investment_yield']);
+const INFLOW_TYPES = new Set(['income', 'investment_yield', 'investment_sell']);
 
 function matchesFilter(tx: Transaction, filter: Filter) {
   if (filter === 'all') return true;

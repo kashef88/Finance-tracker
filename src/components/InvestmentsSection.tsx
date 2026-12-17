@@ -11,8 +11,10 @@ import {
 import { useFinance } from '@/src/context/FinanceContext';
 import {
   collectInvestmentYield,
+  convertMoney,
   createInvestment,
   deleteInvestment,
+  sellInvestment,
   updateGoldAndMarketPrices,
   updateInvestment,
   updateInvestmentValuation,
@@ -75,8 +77,10 @@ function signed(amount: number, code: string, compact = false) {
 export function InvestmentsSection() {
   const c = usePalette();
   const s = useThemedStyles(styles);
-  const { investments, debitAccounts, installmentPlans, settings, refreshAll } = useFinance();
+  const { investments, debitAccounts, installmentPlans, settings, currencies, refreshAll } = useFinance();
   const base = settings.base_currency;
+  const rateOf = (code: string) =>
+    code === base ? 1 : currencies.find((x) => x.code === code)?.exchange_rate_to_base || 1;
 
   const [filterType, setFilterType] = useState<Filter>('all');
   const [showAddModal, setShowAddModal] = useState(false);
@@ -105,15 +109,28 @@ export function InvestmentsSection() {
   const [stockTicker, setStockTicker] = useState('');
   const [stockUnits, setStockUnits] = useState('');
   const [linkedLoanId, setLinkedLoanId] = useState<string | null>(null);
+  const [invCurrency, setInvCurrency] = useState(base);
+  const [paidFromId, setPaidFromId] = useState('');
+  const [alreadyOwned, setAlreadyOwned] = useState(false);
+  const [cdStart, setCdStart] = useState(todayYMD());
+  const [cdFrequency, setCdFrequency] = useState<'monthly' | 'quarterly' | 'annually' | 'maturity'>('monthly');
+  const [payoutAccountId, setPayoutAccountId] = useState('');
+  const [sellingInv, setSellingInv] = useState<InvestmentComputed | null>(null);
+  const [sellAmount, setSellAmount] = useState('');
+  const [sellAccountId, setSellAccountId] = useState('');
 
-  const totalValuation = investments.reduce((acc, i) => acc + i.current_valuation, 0);
+  const gold18k = Number(((settings.gold_24k_price_base * 18) / 24).toFixed(2));
+  const goldPrice = (karat: '24K' | '21K' | '18K') =>
+    karat === '21K' ? settings.gold_21k_price_base : karat === '18K' ? gold18k : settings.gold_24k_price_base;
+
+  const totalValuation = investments.reduce((acc, i) => acc + i.current_valuation * rateOf(i.currency_code), 0);
 
   const byType = ASSET_TYPES.map((asset) => {
     const items = investments.filter((i) => i.asset_type === asset);
     return {
       type: asset,
       count: items.length,
-      value: items.reduce((a, b) => a + b.current_valuation, 0),
+      value: items.reduce((a, b) => a + b.current_valuation * rateOf(b.currency_code), 0),
       color: kindColors(c, ASSET_META[asset].kind).fg,
     };
   });
@@ -168,6 +185,13 @@ export function InvestmentsSection() {
     setStockTicker('');
     setStockUnits('');
     setLinkedLoanId(null);
+    setInvCurrency(base);
+    setPaidFromId(debitAccounts[0]?.id || '');
+    setAlreadyOwned(false);
+    setCdStart(todayYMD());
+    setCdFrequency('monthly');
+    setPayoutAccountId(debitAccounts[0]?.id || '');
+    setCdMonths('12');
   };
 
   const openAddInvestment = () => {
@@ -184,7 +208,21 @@ export function InvestmentsSection() {
     setInvValuation(String(inv.current_valuation));
     setCdBank(inv.metadata.bank_name || '');
     setCdRate(String(inv.metadata.interest_rate_annual ?? '20'));
-    setCdMonths('12');
+    const start = inv.metadata.start_date || todayYMD();
+    const end = inv.metadata.maturity_date;
+    let months = 12;
+    if (end && start) {
+      const [sy, sm] = start.split('-').map(Number);
+      const [ey, em] = end.split('-').map(Number);
+      months = Math.max(1, (ey - sy) * 12 + (em - sm));
+    }
+    setCdMonths(String(months));
+    setCdStart(start);
+    setCdFrequency(inv.metadata.payout_frequency || 'monthly');
+    setPayoutAccountId(inv.metadata.linked_debit_account_id || debitAccounts[0]?.id || '');
+    setInvCurrency(inv.currency_code || base);
+    setPaidFromId(inv.metadata.paid_from_debit_account_id || debitAccounts[0]?.id || '');
+    setAlreadyOwned(!inv.metadata.paid_from_debit_account_id);
     setGoldKarat((inv.metadata.karat as '24K' | '21K' | '18K') || '24K');
     setGoldGrams(String(inv.metadata.weight_grams ?? ''));
     setStockTicker(inv.metadata.ticker || '');
@@ -197,7 +235,9 @@ export function InvestmentsSection() {
     if (!editingFullInv) return;
     const ok = await confirmAction(
       t('Delete {a}?', { a: editingFullInv.name }),
-      t('This removes this holding from your portfolio.'),
+      editingFullInv.metadata.paid_from_debit_account_id
+        ? t('This removes it and puts the original amount back into the account it came from.')
+        : t('This removes this holding from your portfolio.'),
       'Delete',
       true
     );
@@ -231,19 +271,27 @@ export function InvestmentsSection() {
         return;
       }
       const rate = Number(cdRate) || 20;
-      const monthlyYield = Number(((cost * (rate / 100)) / 12).toFixed(2));
+      const start = /^\d{4}-\d{2}-\d{2}$/.test(cdStart) ? cdStart : todayYMD();
+      const payout =
+        cdFrequency === 'quarterly'
+          ? Number(((cost * (rate / 100)) / 4).toFixed(2))
+          : cdFrequency === 'annually'
+          ? Number((cost * (rate / 100)).toFixed(2))
+          : cdFrequency === 'maturity'
+          ? 0
+          : Number(((cost * (rate / 100)) / 12).toFixed(2));
       metadata.bank_name = cdBank.trim();
       metadata.interest_rate_annual = rate;
-      metadata.payout_frequency = 'monthly';
-      metadata.start_date = todayYMD();
-      metadata.maturity_date = addMonthsYMD(todayYMD(), Number(cdMonths) || 12);
-      metadata.expected_monthly_yield = monthlyYield;
-      metadata.linked_debit_account_id = debitAccounts[0]?.id || null;
+      metadata.payout_frequency = cdFrequency;
+      metadata.start_date = start;
+      metadata.maturity_date = addMonthsYMD(start, Number(cdMonths) || 12);
+      metadata.expected_monthly_yield = payout;
+      metadata.linked_debit_account_id = payoutAccountId || debitAccounts[0]?.id || null;
       currentVal = cost;
     } else if (assetType === 'gold') {
       const grams = Number(goldGrams) || 0;
-      const pricePerGram =
-        goldKarat === '21K' ? settings.gold_21k_price_base : settings.gold_24k_price_base;
+      const priceInBase = goldPrice(goldKarat);
+      const pricePerGram = convertMoney(priceInBase, base, invCurrency, Object.fromEntries(currencies.map((c) => [c.code, c.is_base ? 1 : c.exchange_rate_to_base])));
       if (!cost && grams > 0) cost = grams * pricePerGram;
       currentVal = grams > 0 ? grams * pricePerGram : currentVal;
       metadata.karat = goldKarat;
@@ -278,10 +326,11 @@ export function InvestmentsSection() {
         await createInvestment({
           name: invName,
           asset_type: assetType,
-          currency_code: base,
+          currency_code: invCurrency || base,
           principal_cost: cost,
           current_valuation: currentVal,
           metadata,
+          deduct_from_debit_account_id: alreadyOwned ? null : paidFromId || debitAccounts[0]?.id || null,
         });
       }
       resetAddForm();
@@ -296,7 +345,7 @@ export function InvestmentsSection() {
   };
 
   const handleCollectYield = async (inv: InvestmentComputed) => {
-    const destId = inv.metadata.linked_debit_account_id || debitAccounts[0]?.id;
+    const destId = inv.metadata.linked_debit_account_id || payoutAccountId || debitAccounts[0]?.id;
     const dest = debitAccounts.find((a) => a.id === destId);
     if (!destId) {
       notify(t('Add a bank or cash account first'), t('Payouts go into your bank or cash account.'));
@@ -444,6 +493,11 @@ export function InvestmentsSection() {
                     onPayout={() => handleCollectYield(inv)}
                     onUpdate={() => openValuationEdit(inv)}
                     onEdit={() => openEditInvestment(inv)}
+                    onSell={() => {
+                      setSellingInv(inv);
+                      setSellAmount(String(inv.current_valuation));
+                      setSellAccountId(inv.metadata.linked_debit_account_id || debitAccounts[0]?.id || '');
+                    }}
                   />
                 ))}
               </Grid>
@@ -534,6 +588,47 @@ export function InvestmentsSection() {
           </View>
         ) : null}
 
+        {currencies.length > 1 ? (
+          <View style={{ gap: 6 }}>
+            <Text style={s.fieldLabel}>{t('Currency')}</Text>
+            <ChoiceChips
+              value={invCurrency}
+              onChange={setInvCurrency}
+              options={currencies.map((cur) => ({ value: cur.code, label: cur.code }))}
+            />
+          </View>
+        ) : null}
+
+        {!editingFullInv ? (
+          <>
+            <View style={{ gap: 6 }}>
+              <Text style={s.fieldLabel}>{t('Where did the money come from?')}</Text>
+              <ChoiceChips
+                value={alreadyOwned ? 'owned' : 'account'}
+                onChange={(v) => setAlreadyOwned(v === 'owned')}
+                options={[
+                  { value: 'account', label: t('Take it from an account') },
+                  { value: 'owned', label: t('I already have this') },
+                ]}
+              />
+            </View>
+            {!alreadyOwned && debitAccounts.length > 0 ? (
+              <View style={{ gap: 6 }}>
+                <Text style={s.fieldLabel}>{t('Paid from')}</Text>
+                <ChoiceChips
+                  value={paidFromId || debitAccounts[0]?.id || ''}
+                  onChange={setPaidFromId}
+                  options={debitAccounts.map((a) => ({
+                    value: a.id,
+                    label: a.name,
+                    sub: formatCurrency(a.current_balance, a.currency_code, true),
+                  }))}
+                />
+              </View>
+            ) : null}
+          </>
+        ) : null}
+
         <Field
           label={t('Name')}
           value={invName}
@@ -595,14 +690,53 @@ export function InvestmentsSection() {
                 onChangeText={setCdMonths}
               />
             </FieldRow>
-            {Number(invPrincipal) > 0 ? (
+            <Field
+              label={t('Started on')}
+              hint={t('Year-month-day, for example 2026-03-15')}
+              value={cdStart}
+              onChangeText={setCdStart}
+              placeholder="2026-03-15"
+              autoCapitalize="none"
+            />
+            <View style={{ gap: 6 }}>
+              <Text style={s.fieldLabel}>{t('How often it pays')}</Text>
+              <ChoiceChips
+                value={cdFrequency}
+                onChange={setCdFrequency}
+                options={[
+                  { value: 'monthly', label: t('Every month') },
+                  { value: 'quarterly', label: t('Every 3 months') },
+                  { value: 'annually', label: t('Once a year') },
+                  { value: 'maturity', label: t('When it ends') },
+                ]}
+              />
+            </View>
+            {debitAccounts.length > 0 && cdFrequency !== 'maturity' ? (
+              <View style={{ gap: 6 }}>
+                <Text style={s.fieldLabel}>{t('Payout goes into')}</Text>
+                <ChoiceChips
+                  value={payoutAccountId || debitAccounts[0]?.id || ''}
+                  onChange={setPayoutAccountId}
+                  options={debitAccounts.map((a) => ({ value: a.id, label: a.name }))}
+                />
+              </View>
+            ) : null}
+            {Number(invPrincipal) > 0 && cdFrequency !== 'maturity' ? (
               <Text style={s.preview}>
                 Pays about{' '}
                 {formatCurrency(
-                  Number((((Number(invPrincipal) || 0) * ((Number(cdRate) || 20) / 100)) / 12).toFixed(2)),
-                  base
+                  cdFrequency === 'quarterly'
+                    ? Number((((Number(invPrincipal) || 0) * ((Number(cdRate) || 20) / 100)) / 4).toFixed(2))
+                    : cdFrequency === 'annually'
+                    ? Number((((Number(invPrincipal) || 0) * ((Number(cdRate) || 20) / 100))).toFixed(2))
+                    : Number((((Number(invPrincipal) || 0) * ((Number(cdRate) || 20) / 100)) / 12).toFixed(2)),
+                  invCurrency
                 )}{' '}
-                a month{debitAccounts[0] ? ` into ${debitAccounts[0].name}` : ''}.
+                {cdFrequency === 'quarterly' ? t('every 3 months') : cdFrequency === 'annually' ? t('a year') : t('a month')}
+                {debitAccounts.find((a) => a.id === (payoutAccountId || debitAccounts[0]?.id))
+                  ? ` ${t('into {a}', { a: debitAccounts.find((a) => a.id === (payoutAccountId || debitAccounts[0]?.id))!.name })}`
+                  : ''}
+                .
               </Text>
             ) : null}
           </>
@@ -618,6 +752,7 @@ export function InvestmentsSection() {
                 options={[
                   { value: '24K', label: '24K', sub: `${formatCurrency(settings.gold_24k_price_base, base)}/g` },
                   { value: '21K', label: '21K', sub: `${formatCurrency(settings.gold_21k_price_base, base)}/g` },
+                  { value: '18K', label: '18K', sub: `${formatCurrency(gold18k, base)}/g` },
                 ]}
               />
             </View>
@@ -671,6 +806,65 @@ export function InvestmentsSection() {
           </View>
         ) : null}
       </Sheet>
+
+      <Sheet
+        visible={!!sellingInv}
+        onClose={() => setSellingInv(null)}
+        title={sellingInv?.asset_type === 'cd_tbill' ? t('Cash out') : t('Sell')}
+        subtitle={sellingInv?.name}
+        primaryLabel={sellingInv?.asset_type === 'cd_tbill' ? t('Cash out') : t('Sell')}
+        onPrimary={async () => {
+          if (!sellingInv) return;
+          const amt = Number(sellAmount);
+          if (!(amt > 0)) {
+            notify(t('Enter an amount'), t('Enter how much you received.'));
+            return;
+          }
+          if (!sellAccountId) {
+            notify(t('Choose an account'), t('Pick the account the money goes into.'));
+            return;
+          }
+          setBusy('sell');
+          try {
+            await sellInvestment({
+              investment_id: sellingInv.id,
+              amount: amt,
+              target_debit_account_id: sellAccountId,
+            });
+            setSellingInv(null);
+            await refreshAll();
+          } catch (e: any) {
+            notify(t('Could not save that'), e?.message || t('Please try again.'));
+          } finally {
+            setBusy(null);
+          }
+        }}
+        loading={busy === 'sell'}
+      >
+        <Field
+          label={t('Amount received ({a})', { a: sellingInv?.currency_code ?? base })}
+          keyboardType="decimal-pad"
+          inputStyle={tabular}
+          value={sellAmount}
+          onChangeText={setSellAmount}
+        />
+        {debitAccounts.length > 0 ? (
+          <View style={{ gap: 6 }}>
+            <Text style={s.fieldLabel}>{t('Goes into')}</Text>
+            <ChoiceChips
+              value={sellAccountId || debitAccounts[0]?.id || ''}
+              onChange={setSellAccountId}
+              options={debitAccounts.map((a) => ({
+                value: a.id,
+                label: a.name,
+                sub: formatCurrency(a.current_balance, a.currency_code, true),
+              }))}
+            />
+          </View>
+        ) : (
+          <Text style={s.hint}>{t('Add a bank or cash account first')}</Text>
+        )}
+      </Sheet>
     </>
   );
 }
@@ -685,12 +879,14 @@ function HoldingCard({
   onPayout,
   onUpdate,
   onEdit,
+  onSell,
 }: {
   inv: InvestmentComputed;
   payoutBusy: boolean;
   onPayout: () => void;
   onUpdate: () => void;
   onEdit: () => void;
+  onSell: () => void;
 }) {
   const c = usePalette();
   const s = useThemedStyles(styles);
@@ -699,6 +895,8 @@ function HoldingCard({
   const code = inv.currency_code;
   const up = inv.unrealized_pnl >= 0;
   const monthly = m.expected_monthly_yield || 0;
+  const ended = Boolean(m.maturity_date && m.maturity_date < todayYMD());
+  const paysNow = inv.asset_type === 'cd_tbill' && monthly > 0 && !ended;
 
   const subtitle =
     inv.asset_type === 'cd_tbill' && m.bank_name
@@ -711,8 +909,18 @@ function HoldingCard({
   if (inv.asset_type === 'cd_tbill') {
     stats = [
       { label: t('Yearly return'), value: `${m.interest_rate_annual ?? 0}%`, color: c.income },
-      { label: t('Pays monthly'), value: formatCurrency(monthly, code) },
-      { label: t('Ends'), value: m.maturity_date ? formatDateShort(m.maturity_date) : '—' },
+      {
+        label:
+          m.payout_frequency === 'quarterly'
+            ? t('Pays every 3 months')
+            : m.payout_frequency === 'annually'
+            ? t('Pays once a year')
+            : m.payout_frequency === 'maturity'
+            ? t('Pays when it ends')
+            : t('Pays monthly'),
+        value: m.payout_frequency === 'maturity' ? '—' : formatCurrency(monthly, code),
+      },
+      { label: ended ? t('Ended') : t('Ends'), value: m.maturity_date ? formatDateShort(m.maturity_date) : '—' },
     ];
   } else if (inv.asset_type === 'gold') {
     stats = [
@@ -781,7 +989,7 @@ function HoldingCard({
 
       <Divider />
       <View style={s.actions}>
-        {inv.asset_type === 'cd_tbill' && monthly > 0 ? (
+        {paysNow ? (
           <Button
             size="sm"
             variant="income"
@@ -792,6 +1000,16 @@ function HoldingCard({
             accessibilityLabel={t('Add payout of {a} from {b}', { a: formatCurrency(monthly, code), b: inv.name })}
           />
         ) : null}
+        <Button
+          size="sm"
+          variant="secondary"
+          icon="cash-outline"
+          label={inv.asset_type === 'cd_tbill' ? t('Cash out') : t('Sell')}
+          onPress={onSell}
+          accessibilityLabel={
+            inv.asset_type === 'cd_tbill' ? t('Cash out {a}', { a: inv.name }) : t('Sell {a}', { a: inv.name })
+          }
+        />
         <Button
           size="sm"
           variant="secondary"

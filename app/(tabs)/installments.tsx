@@ -113,17 +113,6 @@ export default function InstallmentsAndMicrofinanceScreen() {
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
   const [showAddPlan, setShowAddPlan] = useState(false);
 
-  // Deep links: /installments?add=plan (Get started, Add entry) or ?add=bill (Home)
-  const { add } = useLocalSearchParams<{ add?: string }>();
-  const [handledAdd, setHandledAdd] = useState<string | undefined>();
-  if (add !== handledAdd) {
-    setHandledAdd(add);
-    if (add === 'plan') setShowAddPlan(true);
-  }
-  // Clear the link so the same step can be opened again later.
-  useEffect(() => {
-    if (add) router.setParams({ add: undefined });
-  }, [add]);
   const [editingPlan, setEditingPlan] = useState<InstallmentPlanWithSchedules | null>(null);
   const [showAddProvider, setShowAddProvider] = useState(false);
   const [editingProvider, setEditingProvider] = useState<MicrofinanceProviderComputed | null>(null);
@@ -154,6 +143,30 @@ export default function InstallmentsAndMicrofinanceScreen() {
   const [planPaySourceType, setPlanPaySourceType] = useState<PaymentSourceType>('debit');
   const [planPaySourceId, setPlanPaySourceId] = useState('');
   const [deductDownNow, setDeductDownNow] = useState(true);
+  const [planStart, setPlanStart] = useState(todayYMD());
+  const [planAlreadyPaid, setPlanAlreadyPaid] = useState('0');
+  const [planCurrency, setPlanCurrency] = useState(settings.base_currency);
+
+  // Deep links: /installments?add=plan (Get started, Add entry) or ?add=bill (Home)
+  const { add } = useLocalSearchParams<{ add?: string }>();
+  const [handledAdd, setHandledAdd] = useState<string | undefined>();
+  if (add !== handledAdd) {
+    setHandledAdd(add);
+    if (add === 'plan') {
+      setPlanCurrency(settings.base_currency);
+      setPlanStart(todayYMD());
+      setPlanAlreadyPaid('0');
+      setShowAddPlan(true);
+    }
+  }
+  // Clear the link so the same step can be opened again later.
+  useEffect(() => {
+    if (add) router.setParams({ add: undefined });
+  }, [add]);
+  const [provCurrency, setProvCurrency] = useState(settings.base_currency);
+  const [payingSlice, setPayingSlice] = useState<{ plan: InstallmentPlanWithSchedules; slice: InstallmentSchedule } | null>(null);
+  const [slicePayFrom, setSlicePayFrom] = useState('');
+  const [settlementSourceType, setSettlementSourceType] = useState<PaymentSourceType>('debit');
 
   // Lists load after first render, so fall back to the first option when nothing is picked yet.
   const effCardId = planCardId || creditCards[0]?.id || '';
@@ -209,19 +222,24 @@ export default function InstallmentsAndMicrofinanceScreen() {
     setSelectedPlanId(plan.id);
     setRebatePercent(plan.source_type === 'credit_card' ? '100' : '75');
     setPenaltyFee('0');
-    // Early payoff always comes out of a bank or cash account; only reuse the plan's
-    // default source when it is one (a card id here would be sent as a debit account).
-    setSettlementAccountId(
-      plan.default_payment_source_type === 'debit' && plan.default_payment_source_id
-        ? plan.default_payment_source_id
-        : debitAccounts[0]?.id || ''
-    );
+    if (plan.default_payment_source_type === 'credit_card' && plan.default_payment_source_id) {
+      setSettlementSourceType('credit_card');
+      setSettlementAccountId(plan.default_payment_source_id);
+    } else {
+      setSettlementSourceType('debit');
+      setSettlementAccountId(
+        plan.default_payment_source_id && plan.default_payment_source_type === 'debit'
+          ? plan.default_payment_source_id
+          : debitAccounts[0]?.id || ''
+      );
+    }
   };
 
   const openAddProvider = () => {
     setEditingProvider(null);
     setProvName('');
     setProvLimit('');
+    setProvCurrency(base);
     setShowAddProvider(true);
   };
 
@@ -229,6 +247,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
     setEditingProvider(prov);
     setProvName(prov.name);
     setProvLimit(String(prov.total_limit));
+    setProvCurrency(prov.currency_code || base);
     setShowAddProvider(true);
   };
 
@@ -243,12 +262,13 @@ export default function InstallmentsAndMicrofinanceScreen() {
         await updateMicrofinanceProvider(editingProvider.id, {
           name: provName.trim(),
           total_limit: Number(provLimit) || 0,
+          currency_code: provCurrency,
         });
       } else {
         await createMicrofinanceProvider({
           name: provName.trim(),
           total_limit: Number(provLimit) || 0,
-          currency_code: base,
+          currency_code: provCurrency || base,
           default_payment_account_type: 'debit',
           default_payment_account_id: debitAccounts[0]?.id || null,
         });
@@ -359,18 +379,19 @@ export default function InstallmentsAndMicrofinanceScreen() {
         source_type: planSourceType,
         credit_card_id: planSourceType === 'credit_card' ? effCardId || null : null,
         microfinance_provider_id: planSourceType === 'microfinance' ? effProviderId || null : null,
-        currency_code: base,
+        currency_code: planCurrency || base,
         purchase_price: Number(planPrice) || 0,
         down_payment: Number(planDownPayment) || 0,
         admin_fees: Number(planAdminFee) || 0,
         total_interest: Number(planTotalInterest) || 0,
         cashback_discount: Number(planCashback) || 0,
         tenure_months: Math.max(1, Number(planTenure) || 12),
-        start_date: todayYMD(),
+        start_date: /^\d{4}-\d{2}-\d{2}$/.test(planStart) ? planStart : todayYMD(),
         day_of_month_due: Math.min(28, Math.max(1, Number(planDueDay) || 10)),
         default_payment_source_type: planPaySourceType,
         default_payment_source_id: effPaySourceId || null,
-        deduct_down_payment_now: deductDownNow,
+        deduct_down_payment_now: deductDownNow && Number(planAlreadyPaid) <= 0,
+        already_paid_months: Math.max(0, Number(planAlreadyPaid) || 0),
       });
       setPlanTitle('');
       setPlanMerchant('');
@@ -379,6 +400,8 @@ export default function InstallmentsAndMicrofinanceScreen() {
       setPlanAdminFee('0');
       setPlanTotalInterest('0');
       setPlanCashback('0');
+      setPlanStart(todayYMD());
+      setPlanAlreadyPaid('0');
       setShowAddPlan(false);
       await refreshAll();
     } catch (e: any) {
@@ -388,16 +411,49 @@ export default function InstallmentsAndMicrofinanceScreen() {
     }
   };
 
-  const handlePaySingleSlice = async (plan: InstallmentPlanWithSchedules, slice: InstallmentSchedule) => {
-    const ok = await confirmAction(
-      t('Mark as paid?'),
-      t('Month {a} of {b}: {c}.', { a: slice.installment_number, b: plan.title, c: formatCurrency(slice.total_amount, plan.currency_code) }),
-      t('Mark paid')
-    );
-    if (!ok) return;
-    setBusy(slice.id);
+  const slicePayOptions = (plan: InstallmentPlanWithSchedules) => {
+    const opts = debitAccounts.map((a) => ({
+      value: `debit:${a.id}`,
+      label: a.name,
+      sub: formatCurrency(a.current_balance, a.currency_code, true),
+    }));
+    if (plan.default_payment_source_type === 'credit_card' || plan.source_type === 'microfinance') {
+      for (const card of creditCards) {
+        opts.push({
+          value: `credit_card:${card.id}`,
+          label: card.name,
+          sub: t('Card · {a} left', { a: formatCurrency(card.available_limit, card.currency_code, true) }),
+        });
+      }
+    }
+    return opts;
+  };
+
+  const handlePaySingleSlice = (plan: InstallmentPlanWithSchedules, slice: InstallmentSchedule) => {
+    const opts = slicePayOptions(plan);
+    if (!opts.length) {
+      notify(t('Choose an account'), t('Pick the bank, cash account or card the payment comes out of.'));
+      return;
+    }
+    const preferred = plan.default_payment_source_id
+      ? `${plan.default_payment_source_type}:${plan.default_payment_source_id}`
+      : opts[0].value;
+    setSlicePayFrom(opts.some((o) => o.value === preferred) ? preferred : opts[0].value);
+    setPayingSlice({ plan, slice });
+  };
+
+  const confirmPaySlice = async () => {
+    if (!payingSlice) return;
+    const [sourceType, ...rest] = slicePayFrom.split(':');
+    const sourceId = rest.join(':');
+    setBusy(payingSlice.slice.id);
     try {
-      await payInstallmentSlice({ schedule_id: slice.id });
+      await payInstallmentSlice({
+        schedule_id: payingSlice.slice.id,
+        payment_source_type: sourceType as PaymentSourceType,
+        payment_source_id: sourceId,
+      });
+      setPayingSlice(null);
       await refreshAll();
     } catch (e: any) {
       notify(t('Could not save that'), e?.message || t('Please try again.'));
@@ -419,10 +475,13 @@ export default function InstallmentsAndMicrofinanceScreen() {
 
   const handleEarlySettlement = async () => {
     if (!selectedPlan) return;
-    const payAccount = settlementAccountId || debitAccounts[0]?.id;
-    const account = debitAccounts.find((a) => a.id === payAccount);
+    const payAccount = settlementAccountId || (settlementSourceType === 'debit' ? debitAccounts[0]?.id : creditCards[0]?.id);
+    const account =
+      settlementSourceType === 'credit_card'
+        ? creditCards.find((card) => card.id === payAccount)
+        : debitAccounts.find((a) => a.id === payAccount);
     if (!payAccount || !account) {
-      notify(t('Choose an account'), t('Pick the bank or cash account to pay from.'));
+      notify(t('Choose an account'), t('Pick the bank, cash account or card to pay from.'));
       return;
     }
     const ok = await confirmAction(
@@ -437,7 +496,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
         plan_id: selectedPlan.id,
         interest_rebate_percent: Number(rebatePercent) || 0,
         early_penalty_fee: Number(penaltyFee) || 0,
-        payment_source_type: 'debit',
+        payment_source_type: settlementSourceType,
         payment_source_id: payAccount,
       });
       setSelectedPlanId(null);
@@ -619,7 +678,12 @@ export default function InstallmentsAndMicrofinanceScreen() {
               size="sm"
               icon="add"
               label={t('Add plan')}
-              onPress={() => setShowAddPlan(true)}
+              onPress={() => {
+                setPlanCurrency(base);
+                setPlanStart(todayYMD());
+                setPlanAlreadyPaid('0');
+                setShowAddPlan(true);
+              }}
             />
           }
         >
@@ -646,7 +710,16 @@ export default function InstallmentsAndMicrofinanceScreen() {
                 }
                 action={
                   filterType === 'all' ? (
-                    <Button icon="add" label={t('Add plan')} onPress={() => setShowAddPlan(true)} />
+                    <Button
+                      icon="add"
+                      label={t('Add plan')}
+                      onPress={() => {
+                        setPlanCurrency(base);
+                        setPlanStart(todayYMD());
+                        setPlanAlreadyPaid('0');
+                        setShowAddPlan(true);
+                      }}
+                    />
                   ) : undefined
                 }
               />
@@ -742,17 +815,30 @@ export default function InstallmentsAndMicrofinanceScreen() {
                       />
                     </Pairs>
                   </View>
-                  {debitAccounts.length > 0 ? (
+                  {debitAccounts.length > 0 || creditCards.length > 0 ? (
                     <View style={{ marginTop: space.md, gap: 6 }}>
                       <Text style={s.fieldLabel}>{t('Pay from')}</Text>
                       <ChoiceChips
-                        value={settlementAccountId || debitAccounts[0]?.id}
-                        onChange={setSettlementAccountId}
-                        options={debitAccounts.map((a) => ({
-                          value: a.id,
-                          label: a.name,
-                          sub: formatCurrency(a.current_balance, a.currency_code, true),
-                        }))}
+                        value={`${settlementSourceType}:${settlementAccountId || debitAccounts[0]?.id || creditCards[0]?.id || ''}`}
+                        onChange={(v) => {
+                          const [kind, ...rest] = v.split(':');
+                          setSettlementSourceType(kind as PaymentSourceType);
+                          setSettlementAccountId(rest.join(':'));
+                        }}
+                        options={[
+                          ...debitAccounts.map((a) => ({
+                            value: `debit:${a.id}`,
+                            label: a.name,
+                            sub: formatCurrency(a.current_balance, a.currency_code, true),
+                          })),
+                          ...(selectedPlan.source_type === 'microfinance' || selectedPlan.default_payment_source_type === 'credit_card'
+                            ? creditCards.map((card) => ({
+                                value: `credit_card:${card.id}`,
+                                label: card.name,
+                                sub: t('Card · {a} left', { a: formatCurrency(card.available_limit, card.currency_code, true) }),
+                              }))
+                            : []),
+                        ]}
                       />
                     </View>
                   ) : (
@@ -779,7 +865,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
                       label={t('Pay off')}
                       icon="checkmark-done"
                       loading={busy === 'settle'}
-                      disabled={debitAccounts.length === 0}
+                      disabled={debitAccounts.length === 0 && creditCards.length === 0}
                       onPress={handleEarlySettlement}
                     />
                   </View>
@@ -911,7 +997,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
           <Field label={t('What did you buy?')} value={planTitle} onChangeText={setPlanTitle} placeholder={t('e.g. iPhone 16 Pro')} />
           <Field label={t('Store or bank')} value={planMerchant} onChangeText={setPlanMerchant} placeholder={t('e.g. B.TECH')} />
           <Field
-            label={t('Total price ({a})', { a: base })}
+            label={t('Total price ({a})', { a: planCurrency || base })}
             keyboardType="decimal-pad"
             value={planPrice}
             onChangeText={setPlanPrice}
@@ -958,7 +1044,34 @@ export default function InstallmentsAndMicrofinanceScreen() {
             placeholder="10"
             inputStyle={tabular}
           />
+          <Field
+            label={t('Started on')}
+            hint={t('Year-month-day, for example 2026-03-15')}
+            value={planStart}
+            onChangeText={setPlanStart}
+            placeholder="2026-03-15"
+            autoCapitalize="none"
+          />
+          <Field
+            label={t('Months already paid')}
+            hint={t('Those months stay paid and do not take money now.')}
+            keyboardType="numeric"
+            value={planAlreadyPaid}
+            onChangeText={setPlanAlreadyPaid}
+            placeholder="0"
+            inputStyle={tabular}
+          />
         </Pairs>
+
+        {currencies.length > 1 ? (
+          <FormGroup label={t('Currency')}>
+            <ChoiceChips
+              value={planCurrency}
+              onChange={setPlanCurrency}
+              options={currencies.map((cur) => ({ value: cur.code, label: cur.code }))}
+            />
+          </FormGroup>
+        ) : null}
 
         <FormGroup label={t('Pay each month from')}>
           {debitAccounts.length || (planSourceType === 'microfinance' && creditCards.length) ? (
@@ -1089,13 +1202,58 @@ export default function InstallmentsAndMicrofinanceScreen() {
       >
         <Field label={t('Service name')} value={provName} onChangeText={setProvName} placeholder={t('e.g. ValU')} />
         <Field
-          label={t('Total approved limit ({a})', { a: base })}
+          label={t('Total approved limit ({a})', { a: provCurrency || base })}
           keyboardType="decimal-pad"
           value={provLimit}
           onChangeText={setProvLimit}
           placeholder="0.00"
           inputStyle={tabular}
         />
+        {currencies.length > 1 ? (
+          <FormGroup label={t('Currency')}>
+            <ChoiceChips
+              value={provCurrency}
+              onChange={setProvCurrency}
+              options={currencies.map((cur) => ({ value: cur.code, label: cur.code }))}
+            />
+          </FormGroup>
+        ) : null}
+      </Sheet>
+
+      <Sheet
+        visible={!!payingSlice}
+        onClose={() => setPayingSlice(null)}
+        title={t('Mark as paid?')}
+        subtitle={
+          payingSlice
+            ? t('Month {a} of {b}: {c}.', {
+                a: payingSlice.slice.installment_number,
+                b: payingSlice.plan.title,
+                c: formatCurrency(payingSlice.slice.total_amount, payingSlice.plan.currency_code),
+              })
+            : undefined
+        }
+        footer={
+          <>
+            <Button variant="plain" label={t('Cancel')} onPress={() => setPayingSlice(null)} style={{ flex: 1 }} />
+            <Button
+              label={t('Mark paid')}
+              loading={!!payingSlice && busy === payingSlice.slice.id}
+              onPress={confirmPaySlice}
+              style={{ flex: 1 }}
+            />
+          </>
+        }
+      >
+        {payingSlice ? (
+          <FormGroup label={t('Pay from')}>
+            <ChoiceChips
+              value={slicePayFrom}
+              onChange={setSlicePayFrom}
+              options={slicePayOptions(payingSlice.plan)}
+            />
+          </FormGroup>
+        ) : null}
       </Sheet>
     </>
   );

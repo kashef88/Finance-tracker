@@ -48,6 +48,7 @@ const TYPE_LABEL: Record<TransactionType, string> = {
   installment_payment: 'Plan payment',
   investment_buy: 'Savings',
   investment_yield: 'Payout',
+  investment_sell: 'Cash-out',
 };
 
 /** Quotes a cell and stops spreadsheet apps from running text as a formula. */

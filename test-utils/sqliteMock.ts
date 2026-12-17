@@ -58,5 +58,7 @@ export async function openDatabaseAsync(name: string): Promise<TestDatabase> {
   return new TestDatabase(name);
 }
 
+export async function deleteDatabaseAsync(_name: string): Promise<void> {}
+
 export type SQLiteDatabase = TestDatabase;
 export type { Params };
