@@ -2,7 +2,14 @@ import { Platform } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as Notifications from 'expo-notifications';
 import { saveAndShareText } from '@/src/services/csvExport';
-import { getDatabase } from '@/src/db/database';
+import {
+  getActiveVaultProfile,
+  getDatabase,
+  getDatabaseForVault,
+  getVaultProfiles,
+  replaceVaultProfiles,
+} from '@/src/db/database';
+import { VaultProfile } from '@/src/types/finance';
 import { decryptBackup, encryptBackup } from '@/src/services/backupCrypto';
 import { getAppSettings, getUpcomingObligations } from '@/src/services/financeService';
 import { formatCurrency, formatDateShort, nowISO, todayYMD } from '@/src/utils/format';
@@ -127,8 +134,7 @@ export async function syncDueNotifications(): Promise<number> {
   }
 }
 
-export async function createFullBackupJSON(): Promise<string> {
-  const db = await getDatabase();
+async function dumpSpaceData(db: Awaited<ReturnType<typeof getDatabase>>) {
   const [
     app_settings,
     currencies,
@@ -160,26 +166,40 @@ export async function createFullBackupJSON(): Promise<string> {
     db.getAllAsync('SELECT * FROM savings_goals;'),
     db.getAllAsync('SELECT * FROM goal_contributions;'),
   ]);
+  return {
+    app_settings,
+    currencies,
+    debit_accounts,
+    credit_cards,
+    microfinance_providers,
+    installment_plans,
+    installment_schedules,
+    credit_card_statements,
+    transactions,
+    investments,
+    recurring_incomes,
+    recurring_bills,
+    savings_goals,
+    goal_contributions,
+  };
+}
+
+export async function createFullBackupJSON(): Promise<string> {
+  const profiles = await getVaultProfiles();
+  const active = await getActiveVaultProfile();
+  const vaults = [];
+  for (const profile of profiles) {
+    const db = await getDatabaseForVault(profile);
+    vaults.push({ profile, data: await dumpSpaceData(db) });
+  }
+  const activeDump = vaults.find((v) => v.profile.id === active.id)?.data || vaults[0]?.data;
 
   const payload = {
-    schema_version: 1,
+    schema_version: 2,
     exported_at: nowISO(),
-    data: {
-      app_settings,
-      currencies,
-      debit_accounts,
-      credit_cards,
-      microfinance_providers,
-      installment_plans,
-      installment_schedules,
-      credit_card_statements,
-      transactions,
-      investments,
-      recurring_incomes,
-      recurring_bills,
-      savings_goals,
-      goal_contributions,
-    },
+    // Older restores read `data` as the open space. Keep it so those files still load.
+    data: activeDump,
+    vaults,
   };
 
   return JSON.stringify(payload, null, 2);
@@ -246,13 +266,37 @@ export async function restoreFromBackupJSON(
     : rawJson;
 
   const parsed = JSON.parse(decryptedJson);
-  if (!parsed || !parsed.data) {
+  if (!parsed || (!parsed.data && !parsed.vaults?.length)) {
     throw new Error(t('This doesn’t look like a backup file. Paste the whole file contents.'));
+  }
+
+  if (Array.isArray(parsed.vaults) && parsed.vaults.length) {
+    const current = await getActiveVaultProfile();
+    const profiles: VaultProfile[] = parsed.vaults
+      .map((v: { profile?: VaultProfile }) => v.profile)
+      .filter((p: VaultProfile | undefined): p is VaultProfile => Boolean(p?.id && p?.db_filename));
+    if (!profiles.length) {
+      throw new Error(t('This doesn’t look like a backup file. Paste the whole file contents.'));
+    }
+    await replaceVaultProfiles(profiles, current.id);
+    for (const entry of parsed.vaults) {
+      if (!entry?.profile?.db_filename || !entry.data) continue;
+      const vaultDb = await getDatabaseForVault(entry.profile);
+      await restoreSpaceInto(vaultDb, entry.data);
+    }
+    return;
   }
 
   const db = await getDatabase();
   const d = parsed.data;
 
+  await restoreSpaceInto(db, d);
+}
+
+async function restoreSpaceInto(
+  db: Awaited<ReturnType<typeof getDatabase>>,
+  d: any
+): Promise<void> {
   // All or nothing: if any row fails, the current data is kept as it was.
   await db.withTransactionAsync(async () => {
     await db.execAsync(`

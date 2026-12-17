@@ -13,7 +13,8 @@ export type TransactionType =
   | 'cc_payment'
   | 'installment_payment'
   | 'investment_buy'
-  | 'investment_yield';
+  | 'investment_yield'
+  | 'investment_sell';
 export type InvestmentAssetType = 'cd_tbill' | 'gold' | 'stock_fund' | 'real_estate';
 
 export interface BaseEntity {
@@ -168,6 +169,8 @@ export interface Transaction extends BaseEntity {
   title: string;
   type: TransactionType;
   amount: number;
+  /** Amount that arrived in the destination account, when a transfer crosses currencies. */
+  to_amount?: number | null;
   currency_code: string;
   exchange_rate: number;
   category: string;
@@ -190,6 +193,8 @@ export interface InvestmentMetadata {
   start_date?: string;
   maturity_date?: string;
   linked_debit_account_id?: string | null;
+  /** Account the purchase was taken from, when money left a bank or cash account. */
+  paid_from_debit_account_id?: string | null;
   expected_monthly_yield?: number;
 
   // Gold & Precious Metals

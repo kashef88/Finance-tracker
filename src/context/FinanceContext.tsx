@@ -22,8 +22,10 @@ import {
 import { currentMonthKey } from '@/src/utils/format';
 import {
   createNewVaultProfile,
+  deleteVaultProfile,
   getActiveVaultProfile,
   getVaultProfiles,
+  renameVaultProfile,
   switchActiveVault,
 } from '@/src/db/database';
 import {
@@ -41,6 +43,7 @@ import {
   getRecurringBills,
   getCategorySpend,
   getUpcomingObligations,
+  closeDueCreditCardStatements,
 } from '@/src/services/financeService';
 import { getEntitlementState } from '@/src/services/entitlementService';
 import { RatesRefreshResult, refreshMarketRates } from '@/src/services/marketRates';
@@ -66,6 +69,8 @@ interface FinanceContextValue {
     name: string;
     color?: string;
   }) => Promise<void>;
+  renameVault: (vaultId: string, name: string) => Promise<void>;
+  deleteVault: (vaultId: string) => Promise<void>;
   // Entitlement & Paid Feature Privilege Engine
   entitlements: EntitlementState;
   canAccessFeature: (featureKey: PremiumFeatureKey) => boolean;
@@ -131,6 +136,8 @@ const FinanceContext = createContext<FinanceContextValue>({
   activeVault: null,
   switchVault: async () => {},
   createVault: async () => {},
+  renameVault: async () => {},
+  deleteVault: async () => {},
   entitlements: defaultEntitlements,
   canAccessFeature: () => true,
   settings: defaultSettings,
@@ -184,6 +191,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
   const refreshAll = useCallback(async () => {
     try {
+      await closeDueCreditCardStatements();
       const [
         loadedVaults,
         loadedActiveVault,
@@ -289,6 +297,22 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     [refreshAll]
   );
 
+  const renameVault = useCallback(
+    async (vaultId: string, name: string) => {
+      await renameVaultProfile(vaultId, name);
+      await refreshAll();
+    },
+    [refreshAll]
+  );
+
+  const deleteVault = useCallback(
+    async (vaultId: string) => {
+      await deleteVaultProfile(vaultId);
+      await refreshAll();
+    },
+    [refreshAll]
+  );
+
   const canAccessFeature = useCallback(
     (featureKey: PremiumFeatureKey): boolean => {
       if (entitlements.all_features_free_mode) return true;
@@ -343,6 +367,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         activeVault,
         switchVault,
         createVault,
+        renameVault,
+        deleteVault,
         entitlements,
         canAccessFeature,
         settings,

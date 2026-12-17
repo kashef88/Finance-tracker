@@ -4,6 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useFinance } from '@/src/context/FinanceContext';
 import {
   collectInvestmentYield,
+  sellInvestment,
   payCreditCardStatement,
   payInstallmentSlice,
   markRecurringIncomeReceived,
@@ -192,11 +193,19 @@ export default function HomeScreen() {
         });
         undo = () => undoRecurringBillPayment({ bill_id: billId, ...paid });
       } else if (item.kind === 'cd_yield' && item.investment_id) {
-        await collectInvestmentYield({
-          investment_id: item.investment_id,
-          amount: item.amount,
-          target_debit_account_id: sourceId,
-        });
+        if (item.id.startsWith('cd-mature-')) {
+          await sellInvestment({
+            investment_id: item.investment_id,
+            amount: item.amount,
+            target_debit_account_id: sourceId,
+          });
+        } else {
+          await collectInvestmentYield({
+            investment_id: item.investment_id,
+            amount: item.amount,
+            target_debit_account_id: sourceId,
+          });
+        }
       } else if (item.kind === 'recurring_income') {
         const incomeTxId = await recordTransaction({
           title: item.title,
@@ -409,7 +418,7 @@ export default function HomeScreen() {
             />
           ) : (
             recentTransactions.slice(0, 4).map((tx, i) => {
-              const inflow = tx.type === 'income' || tx.type === 'investment_yield';
+              const inflow = tx.type === 'income' || tx.type === 'investment_yield' || tx.type === 'investment_sell';
               const isPayment = tx.type === 'cc_payment' || tx.type === 'installment_payment';
               return (
                 <Row

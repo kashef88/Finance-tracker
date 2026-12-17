@@ -10,14 +10,14 @@ import {
   saveEntitlementState,
 } from '@/src/services/entitlementService';
 import { clearAllVaultData } from '@/src/db/database';
-import { updateAppSetting, updateCurrencyRate } from '@/src/services/financeService';
+import { setBaseCurrency, updateAppSetting, updateCurrencyRate } from '@/src/services/financeService';
 import {
   authenticateWithBiometrics,
   exportBackupFile,
   restoreFromBackupJSON,
   syncDueNotifications,
 } from '@/src/services/systemService';
-import { Button, Card, Field, IconButton, KindTile, Row, Screen, Section, Segmented } from '@/src/ui/kit';
+import { Button, Card, ChoiceChips, Field, IconButton, KindTile, Row, Screen, Section, Segmented } from '@/src/ui/kit';
 import { noteArt, Palette, radius, space, tabular, type, usePalette, useThemedStyles } from '@/src/ui/theme';
 import { confirmAction, notify } from '@/src/ui/dialog';
 import { useAppearance } from '@/src/ui/appearance';
@@ -62,6 +62,8 @@ export default function SettingsScreen() {
     activeVault,
     switchVault,
     createVault,
+    renameVault,
+    deleteVault,
     entitlements,
     canAccessFeature,
     refreshAll,
@@ -123,6 +125,8 @@ export default function SettingsScreen() {
   const [newVaultName, setNewVaultName] = useState('');
   const [vaultError, setVaultError] = useState<string | null>(null);
   const [creatingVault, setCreatingVault] = useState(false);
+  const [renamingVault, setRenamingVault] = useState<{ id: string; name: string } | null>(null);
+  const [renameValue, setRenameValue] = useState('');
 
   // Pro membership & gift code
   const [showPaywallModal, setShowPaywallModal] = useState(false);
@@ -214,6 +218,55 @@ export default function SettingsScreen() {
       'Switch'
     );
     if (ok) await switchVault(id);
+  };
+
+  const handleRenameVault = async () => {
+    if (!renamingVault) return;
+    if (!renameValue.trim()) {
+      notify(t('Enter a name'), t('Enter a name for this space.'));
+      return;
+    }
+    try {
+      await renameVault(renamingVault.id, renameValue);
+      setRenamingVault(null);
+    } catch (e: any) {
+      notify(t('Could not save that'), e?.message || t('Please try again.'));
+    }
+  };
+
+  const handleDeleteVault = async (id: string, name: string) => {
+    if (vaultProfiles.length <= 1) {
+      notify(t('Keep at least one space'), t('You need one space for your money.'));
+      return;
+    }
+    const ok = await confirmAction(
+      t('Delete {a}?', { a: name }),
+      t('Everything in this space is removed from this device. Other spaces stay as they are.'),
+      'Delete',
+      true
+    );
+    if (!ok) return;
+    try {
+      await deleteVault(id);
+    } catch (e: any) {
+      notify(t('Could not delete that'), e?.message || t('Please try again.'));
+    }
+  };
+
+  const handleChangeMainCurrency = async (code: string) => {
+    if (code === settings.base_currency) return;
+    const ok = await confirmAction(
+      t('Use {a} as your main currency?', { a: code }),
+      t('Totals and “Left to spend” will be shown in {a}. Account amounts stay in their own currencies.', { a: code }),
+      t('Change')
+    );
+    if (!ok) return;
+    try {
+      await setBaseCurrency(code);
+      await refreshAll();
+    } catch (e: any) {
+      notify(t('Could not change the currency'), e?.message || t('Please try again.'));
+    }
   };
 
   const handleToggleBiometrics = async (enabled: boolean) => {
@@ -320,8 +373,8 @@ export default function SettingsScreen() {
       return;
     }
     const ok = await confirmAction(
-      t('Replace data in {a}?', { a: friendlyActiveSpaceName }),
-      t('Your accounts, cards, plans, savings and transactions in this space are deleted and replaced with the backup. This cannot be undone.'),
+      t('Replace every space?'),
+      t('Every space is replaced with the backup. Older backups of one space still restore into the open space. This cannot be undone.'),
       'Replace',
       true
     );
@@ -468,11 +521,37 @@ export default function SettingsScreen() {
                 leading={<KindTile kind={isActive ? 'income' : 'neutral'} icon={isActive ? 'folder-open' : 'folder-outline'} size={36} />}
                 title={cleanName}
                 subtitle={isActive ? t('Current space') : t('Stored on this device')}
-                trailing={isActive ? undefined : t('Switch')}
-                trailingColor={c.tint}
-                action={isActive ? <Ionicons name="checkmark-circle" size={22} color={c.tint} /> : undefined}
-                onPress={isActive ? undefined : () => handleSwitchVault(vault.id, cleanName)}
-                accessibilityLabel={t('Switch to {a}', { a: cleanName })}
+                action={
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                    {!isActive ? (
+                      <Button
+                        size="sm"
+                        variant="plain"
+                        label={t('Switch')}
+                        onPress={() => handleSwitchVault(vault.id, cleanName)}
+                      />
+                    ) : (
+                      <Ionicons name="checkmark-circle" size={22} color={c.tint} />
+                    )}
+                    <Button
+                      size="sm"
+                      variant="plain"
+                      label={t('Rename')}
+                      onPress={() => {
+                        setRenamingVault({ id: vault.id, name: cleanName });
+                        setRenameValue(cleanName);
+                      }}
+                    />
+                    {vaultProfiles.length > 1 ? (
+                      <Button
+                        size="sm"
+                        variant="plain"
+                        label={t('Delete')}
+                        onPress={() => handleDeleteVault(vault.id, cleanName)}
+                      />
+                    ) : null}
+                  </View>
+                }
               />
             );
           })}
@@ -492,7 +571,7 @@ export default function SettingsScreen() {
           <Row
             leading={<KindTile kind="savings" icon={locked ? 'lock-closed' : 'cloud-upload-outline'} size={36} />}
             title={BACKUP_COPY.action}
-            subtitle={t('Saves {a}', { a: friendlyActiveSpaceName })}
+            subtitle={t('Saves every space')}
             onPress={() => setShowBackupSheet(true)}
           />
           <AutoBackupRow spaceName={friendlyActiveSpaceName} />
@@ -505,7 +584,7 @@ export default function SettingsScreen() {
           <Row
             leading={<KindTile kind="neutral" icon="refresh" size={36} />}
             title={t('Restore from a backup')}
-            subtitle={t('Replaces the data in {a}', { a: friendlyActiveSpaceName })}
+            subtitle={t('Replaces every space with the backup')}
             onPress={openRestore}
           />
           <Row
@@ -640,6 +719,17 @@ export default function SettingsScreen() {
 
       {/* Currencies */}
       <Section title={t('Currencies and gold')} detail={t('Prices shown in {a}.', { a: settings.base_currency })}>
+        <Card>
+          <Text style={s.hint}>{t('Main currency')}</Text>
+          <ChoiceChips
+            value={settings.base_currency}
+            onChange={handleChangeMainCurrency}
+            options={currencies.map((cur) => ({ value: cur.code, label: cur.code }))}
+          />
+          <Text style={[s.hint, { marginTop: space.xs }]}>
+            {t('Totals and “Left to spend” are shown in this currency.')}
+          </Text>
+        </Card>
         <Card padded={false}>
           <ToggleRow
             first
@@ -717,6 +807,19 @@ export default function SettingsScreen() {
         </Card>
       </Section>
 
+      <Sheet visible={!!renamingVault} title={t('Rename space')} onClose={() => setRenamingVault(null)}>
+        <Field
+          label={t('Space name')}
+          value={renameValue}
+          onChangeText={setRenameValue}
+          autoFocus
+        />
+        <View style={s.sheetActions}>
+          <Button variant="plain" label={t('Cancel')} onPress={() => setRenamingVault(null)} />
+          <Button label={t('Save')} onPress={handleRenameVault} />
+        </View>
+      </Sheet>
+
       {/* New space */}
       <Sheet visible={showCreateVaultModal} title={t('New space')} onClose={closeCreateVault}>
         <Text style={s.sheetBody}>{t('Keep a separate space for business, family or a side project.')}</Text>
@@ -739,7 +842,7 @@ export default function SettingsScreen() {
 
       {/* Backup */}
       <Sheet visible={showBackupSheet} title={BACKUP_COPY.action} onClose={() => setShowBackupSheet(false)}>
-        <Text style={s.sheetBody}>{t('{a} Saves {b}.', { a: BACKUP_COPY.detail, b: friendlyActiveSpaceName })}</Text>
+        <Text style={s.sheetBody}>{t('{a} Saves every space.', { a: BACKUP_COPY.detail })}</Text>
         <Field
           label={t('Password (optional)')}
           hint={t('You will need it to restore a locked backup.')}
@@ -848,7 +951,7 @@ export default function SettingsScreen() {
       </Sheet>
 
       {/* Restore */}
-      <Sheet visible={showRestoreModal} title={t('Restore into {a}', { a: friendlyActiveSpaceName })} onClose={closeRestore}>
+      <Sheet visible={showRestoreModal} title={t('Restore backup')} onClose={closeRestore}>
         <Text style={s.sheetBody}>
           {Platform.OS === 'web'
             ? t('Paste your backup below. If you locked it, enter its password too.')

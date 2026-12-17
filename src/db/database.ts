@@ -84,6 +84,60 @@ export async function switchActiveVault(vaultId: string): Promise<VaultProfile> 
   return target;
 }
 
+export async function renameVaultProfile(vaultId: string, name: string): Promise<VaultProfile> {
+  const trimmed = name.trim();
+  if (!trimmed) throw new Error('Enter a name for this space.');
+  const profiles = await getVaultProfiles();
+  const target = profiles.find((p) => p.id === vaultId);
+  if (!target) throw new Error('Space not found');
+  const updated = profiles.map((p) => (p.id === vaultId ? { ...p, name: trimmed } : p));
+  await writeSecureKey(VAULT_REGISTRY_KEY, JSON.stringify(updated));
+  const next = updated.find((p) => p.id === vaultId)!;
+  if (activeVaultCache?.id === vaultId) activeVaultCache = next;
+  return next;
+}
+
+/**
+ * Removes a space and its stored data. The last remaining space cannot be
+ * deleted. If the open space is removed, another space is opened.
+ */
+export async function deleteVaultProfile(vaultId: string): Promise<VaultProfile> {
+  const profiles = await getVaultProfiles();
+  if (profiles.length <= 1) throw new Error('Keep at least one space.');
+  const target = profiles.find((p) => p.id === vaultId);
+  if (!target) throw new Error('Space not found');
+
+  const remaining = profiles.filter((p) => p.id !== vaultId);
+  await writeSecureKey(VAULT_REGISTRY_KEY, JSON.stringify(remaining));
+
+  const cached = dbInstances[target.db_filename];
+  if (cached) {
+    try {
+      await cached.closeAsync();
+    } catch {}
+    delete dbInstances[target.db_filename];
+  }
+  try {
+    await SQLite.deleteDatabaseAsync(target.db_filename);
+  } catch {}
+
+  const activeId = await readSecureKey(ACTIVE_VAULT_ID_KEY);
+  if (activeId === vaultId || activeVaultCache?.id === vaultId) {
+    activeVaultCache = null;
+    return switchActiveVault(remaining[0].id);
+  }
+  return getActiveVaultProfile();
+}
+
+/** Replaces the space list after a backup of every space is restored. */
+export async function replaceVaultProfiles(profiles: VaultProfile[], activeId?: string): Promise<void> {
+  const next = profiles.length > 0 ? profiles : [DEFAULT_VAULT];
+  await writeSecureKey(VAULT_REGISTRY_KEY, JSON.stringify(next));
+  const want = next.find((p) => p.id === activeId) || next[0];
+  await writeSecureKey(ACTIVE_VAULT_ID_KEY, want.id);
+  activeVaultCache = want;
+}
+
 export async function createNewVaultProfile(input: {
   name: string;
   color?: string;
@@ -137,9 +191,8 @@ async function clearFinancialTables(db: SQLite.SQLiteDatabase): Promise<void> {
   `);
 }
 
-export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
-  const activeVault = await getActiveVaultProfile();
-  const filename = activeVault.db_filename;
+export async function getDatabaseForVault(vault: VaultProfile): Promise<SQLite.SQLiteDatabase> {
+  const filename = vault.db_filename;
 
   if (dbInstances[filename]) {
     return dbInstances[filename];
@@ -158,6 +211,10 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
     });
   }
   return dbOpening[filename];
+}
+
+export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
+  return getDatabaseForVault(await getActiveVaultProfile());
 }
 
 const dbOpening: Record<string, Promise<SQLite.SQLiteDatabase>> = {};
@@ -387,6 +444,11 @@ async function initializeSchema(db: SQLite.SQLiteDatabase): Promise<void> {
       sync_status TEXT NOT NULL DEFAULT 'pending'
     );
   `);
+
+  const txCols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(transactions);');
+  if (!txCols.some((c) => c.name === 'to_amount')) {
+    await db.execAsync('ALTER TABLE transactions ADD COLUMN to_amount REAL;');
+  }
 
   const existingCurrency = await db.getFirstAsync<{ count: number }>(
     'SELECT COUNT(*) as count FROM currencies;'

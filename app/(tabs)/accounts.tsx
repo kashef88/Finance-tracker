@@ -100,6 +100,8 @@ export default function AccountsAndCardsScreen() {
   const [cardDueDay, setCardDueDay] = useState('15');
   const [cardStmtBalance, setCardStmtBalance] = useState('0');
   const [cardUnbilled, setCardUnbilled] = useState('0');
+  const [cardCurrency, setCardCurrency] = useState(settings.base_currency);
+  const [incCurrency, setIncCurrency] = useState(settings.base_currency);
 
   // Add / edit income form
   const [incTitle, setIncTitle] = useState('');
@@ -237,6 +239,7 @@ export default function AccountsAndCardsScreen() {
     setCardDueDay('15');
     setCardStmtBalance('0');
     setCardUnbilled('0');
+    setCardCurrency(settings.base_currency);
     setShowAddCard(true);
   };
 
@@ -250,6 +253,7 @@ export default function AccountsAndCardsScreen() {
     setCardDueDay(String(card.due_day));
     setCardStmtBalance(String(card.current_statement_balance));
     setCardUnbilled(String(card.unbilled_balance));
+    setCardCurrency(card.currency_code || settings.base_currency);
     setShowAddCard(true);
   };
 
@@ -271,6 +275,7 @@ export default function AccountsAndCardsScreen() {
               due_day: clampDay(cardDueDay, 15),
               current_statement_balance: Number(cardStmtBalance) || 0,
               unbilled_balance: Number(cardUnbilled) || 0,
+              currency_code: cardCurrency || settings.base_currency,
             })
           : createCreditCard({
               name: cardName,
@@ -279,7 +284,7 @@ export default function AccountsAndCardsScreen() {
               credit_limit: Number(cardLimit) || 0,
               statement_day: clampDay(cardStmtDay, 25),
               due_day: clampDay(cardDueDay, 15),
-              currency_code: settings.base_currency,
+              currency_code: cardCurrency || settings.base_currency,
               current_statement_balance: Number(cardStmtBalance) || 0,
               unbilled_balance: Number(cardUnbilled) || 0,
             }).then(() => undefined),
@@ -321,6 +326,7 @@ export default function AccountsAndCardsScreen() {
     setIncAmount('');
     setIncDay('28');
     setIncTargetDebitId(debitAccounts[0]?.id || '');
+    setIncCurrency(debitAccounts[0]?.currency_code || settings.base_currency);
     setShowAddIncome(true);
   };
 
@@ -330,6 +336,7 @@ export default function AccountsAndCardsScreen() {
     setIncAmount(String(inc.amount));
     setIncDay(String(inc.day_of_month));
     setIncTargetDebitId(inc.target_debit_account_id || debitAccounts[0]?.id || '');
+    setIncCurrency(inc.currency_code || settings.base_currency);
     setShowAddIncome(true);
   };
 
@@ -348,12 +355,13 @@ export default function AccountsAndCardsScreen() {
               amount: Number(incAmount) || 0,
               day_of_month: clampDay(incDay, 1),
               target_debit_account_id: destId,
+              currency_code: incCurrency || settings.base_currency,
             })
           : createRecurringIncome({
               title: incTitle,
               source_category: 'salary',
               amount: Number(incAmount) || 0,
-              currency_code: settings.base_currency,
+              currency_code: incCurrency || settings.base_currency,
               day_of_month: clampDay(incDay, 1),
               target_debit_account_id: destId,
             }).then(() => undefined),
@@ -809,7 +817,7 @@ export default function AccountsAndCardsScreen() {
           />
         </FieldPair>
         <Field
-          label={t('Total card limit ({a})', { a: settings.base_currency })}
+          label={t('Total card limit ({a})', { a: cardCurrency || settings.base_currency })}
           keyboardType="decimal-pad"
           value={cardLimit}
           onChangeText={setCardLimit}
@@ -852,6 +860,16 @@ export default function AccountsAndCardsScreen() {
             inputStyle={tabular}
           />
         </FieldPair>
+        {currencies.length > 1 ? (
+          <View style={{ gap: 6 }}>
+            <Text style={s.label}>{t('Currency')}</Text>
+            <ChoiceChips
+              value={cardCurrency}
+              onChange={setCardCurrency}
+              options={currencies.map((cur) => ({ value: cur.code, label: cur.code }))}
+            />
+          </View>
+        ) : null}
         <Text style={s.help}>{t('Days run from 1 to 28 so the bill lands every month.')}</Text>
       </FormSheet>
 
@@ -934,7 +952,7 @@ export default function AccountsAndCardsScreen() {
         <Field label={t('Name')} value={incTitle} onChangeText={setIncTitle} placeholder={t('e.g. Monthly salary')} />
         <FieldPair>
           <Field
-            label={t('Amount ({a})', { a: settings.base_currency })}
+            label={t('Amount ({a})', { a: incCurrency || settings.base_currency })}
             keyboardType="decimal-pad"
             value={incAmount}
             onChangeText={setIncAmount}
@@ -967,8 +985,22 @@ export default function AccountsAndCardsScreen() {
             <Text style={s.label}>{t('Goes into')}</Text>
             <ChoiceChips
               value={incTargetDebitId || debitAccounts[0]?.id || ''}
-              onChange={setIncTargetDebitId}
+              onChange={(id) => {
+                setIncTargetDebitId(id);
+                const acc = debitAccounts.find((a) => a.id === id);
+                if (acc) setIncCurrency(acc.currency_code);
+              }}
               options={debitAccounts.map((acc) => ({ value: acc.id, label: acc.name }))}
+            />
+          </View>
+        ) : null}
+        {currencies.length > 1 ? (
+          <View style={{ gap: 6 }}>
+            <Text style={s.label}>{t('Currency')}</Text>
+            <ChoiceChips
+              value={incCurrency}
+              onChange={setIncCurrency}
+              options={currencies.map((cur) => ({ value: cur.code, label: cur.code }))}
             />
           </View>
         ) : null}
