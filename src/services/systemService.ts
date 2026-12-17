@@ -384,10 +384,11 @@ async function restoreSpaceInto(
       await db.runAsync(
         `INSERT OR REPLACE INTO installment_plans (
           id, title, merchant_or_lender, source_type, credit_card_id, microfinance_provider_id, linked_investment_id,
-          currency_code, purchase_price, down_payment, total_principal, admin_fees, total_interest, cashback_discount,
+          currency_code, purchase_price, down_payment, total_principal, admin_fees, total_interest,
+          interest_rate_annual, fee_rate, cashback_discount,
           tenure_months, start_date, day_of_month_due, default_payment_source_type, default_payment_source_id, status,
           created_at, updated_at, deleted_at, sync_status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           row.id,
           row.title,
@@ -402,6 +403,8 @@ async function restoreSpaceInto(
           row.total_principal,
           row.admin_fees,
           row.total_interest,
+          row.interest_rate_annual || 0,
+          row.fee_rate || 0,
           row.cashback_discount,
           row.tenure_months,
           row.start_date,

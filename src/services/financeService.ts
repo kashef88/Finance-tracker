@@ -1236,6 +1236,27 @@ export async function getInstallmentPlansWithSchedules(): Promise<
   });
 }
 
+/**
+ * Turns the rates a person entered into the money a plan charges.
+ * Interest is a yearly rate spread across the months. The fee is a percent
+ * of the amount left to pay after the upfront payment.
+ */
+export function planChargesFromRates(input: {
+  principal: number;
+  months: number;
+  interest_rate_annual: number;
+  fee_rate: number;
+}): { total_interest: number; admin_fees: number; monthly_installment: number } {
+  const principal = Math.max(0, Number(input.principal) || 0);
+  const months = Math.max(1, Math.round(Number(input.months) || 1));
+  const interestRate = Math.max(0, Number(input.interest_rate_annual) || 0);
+  const feeRate = Math.max(0, Number(input.fee_rate) || 0);
+  const totalInterest = Number((principal * (interestRate / 100) * (months / 12)).toFixed(2));
+  const adminFees = Number((principal * (feeRate / 100)).toFixed(2));
+  const monthly = Number(((principal + totalInterest + adminFees) / months).toFixed(2));
+  return { total_interest: totalInterest, admin_fees: adminFees, monthly_installment: monthly };
+}
+
 export async function createInstallmentPlan(input: {
   title: string;
   merchant_or_lender: string;
@@ -1248,6 +1269,9 @@ export async function createInstallmentPlan(input: {
   down_payment: number;
   admin_fees: number;
   total_interest: number;
+  /** When set, interest and the fee are calculated from these rates. */
+  interest_rate_annual?: number;
+  fee_rate?: number;
   cashback_discount: number;
   tenure_months: number;
   start_date: string;
@@ -1265,14 +1289,28 @@ export async function createInstallmentPlan(input: {
 
   const totalPrincipal = Math.max(0, input.purchase_price - input.down_payment);
   const tenure = Math.max(1, Math.round(input.tenure_months));
+  const interestRate = Math.max(0, Number(input.interest_rate_annual) || 0);
+  const feeRate = Math.max(0, Number(input.fee_rate) || 0);
+  const fromRates =
+    input.interest_rate_annual != null || input.fee_rate != null
+      ? planChargesFromRates({
+          principal: totalPrincipal,
+          months: tenure,
+          interest_rate_annual: interestRate,
+          fee_rate: feeRate,
+        })
+      : null;
+  const adminFees = fromRates ? fromRates.admin_fees : input.admin_fees;
+  const totalInterest = fromRates ? fromRates.total_interest : input.total_interest;
 
   await db.runAsync(
     `INSERT INTO installment_plans (
       id, title, merchant_or_lender, source_type, credit_card_id, microfinance_provider_id, linked_investment_id,
-      currency_code, purchase_price, down_payment, total_principal, admin_fees, total_interest, cashback_discount,
+      currency_code, purchase_price, down_payment, total_principal, admin_fees, total_interest,
+      interest_rate_annual, fee_rate, cashback_discount,
       tenure_months, start_date, day_of_month_due, default_payment_source_type, default_payment_source_id, status,
       created_at, updated_at, sync_status
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, 'pending');`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, 'pending');`,
     [
       planId,
       input.title.trim(),
@@ -1285,8 +1323,10 @@ export async function createInstallmentPlan(input: {
       input.purchase_price,
       input.down_payment,
       totalPrincipal,
-      input.admin_fees,
-      input.total_interest,
+      adminFees,
+      totalInterest,
+      interestRate,
+      feeRate,
       input.cashback_discount,
       tenure,
       input.start_date,
@@ -1299,13 +1339,13 @@ export async function createInstallmentPlan(input: {
   );
 
   const monthlyPrincipal = Number((totalPrincipal / tenure).toFixed(2));
-  const monthlyInterest = Number((input.total_interest / tenure).toFixed(2));
+  const monthlyInterest = Number((totalInterest / tenure).toFixed(2));
   const alreadyPaid = Math.min(tenure, Math.max(0, Math.round(input.already_paid_months || 0)));
 
   for (let i = 1; i <= tenure; i++) {
     const dueDate = addMonthsYMD(input.start_date, i, input.day_of_month_due);
     // Admin fees are billed on the first installment slice if not paid upfront
-    const sliceFee = i === 1 ? input.admin_fees : 0;
+    const sliceFee = i === 1 ? adminFees : 0;
     const totalSlice = Number((monthlyPrincipal + monthlyInterest + sliceFee).toFixed(2));
     const paidAlready = i <= alreadyPaid;
 
@@ -1407,9 +1447,12 @@ export async function updateInstallmentPlan(
     day_of_month_due: number;
     default_payment_source_type: PaymentSourceType;
     default_payment_source_id: string | null;
+    interest_rate_annual?: number;
+    fee_rate?: number;
   }
 ): Promise<void> {
   const db = await getDatabase();
+  const ts = nowISO();
   await db.runAsync(
     `UPDATE installment_plans
      SET title = ?, merchant_or_lender = ?, day_of_month_due = ?,
@@ -1421,10 +1464,66 @@ export async function updateInstallmentPlan(
       input.day_of_month_due,
       input.default_payment_source_type,
       input.default_payment_source_id,
-      nowISO(),
+      ts,
       id,
     ]
   );
+
+  if (input.interest_rate_annual == null && input.fee_rate == null) return;
+
+  const plan = await db.getFirstAsync<InstallmentPlan>(
+    'SELECT * FROM installment_plans WHERE id = ? AND deleted_at IS NULL;',
+    [id]
+  );
+  if (!plan) return;
+
+  const interestRate = Math.max(0, Number(input.interest_rate_annual ?? plan.interest_rate_annual) || 0);
+  const feeRate = Math.max(0, Number(input.fee_rate ?? plan.fee_rate) || 0);
+  const charges = planChargesFromRates({
+    principal: plan.total_principal,
+    months: plan.tenure_months,
+    interest_rate_annual: interestRate,
+    fee_rate: feeRate,
+  });
+
+  await db.runAsync(
+    `UPDATE installment_plans
+     SET interest_rate_annual = ?, fee_rate = ?, total_interest = ?, admin_fees = ?, updated_at = ?, sync_status = 'pending'
+     WHERE id = ?;`,
+    [interestRate, feeRate, charges.total_interest, charges.admin_fees, ts, id]
+  );
+
+  const schedules = await db.getAllAsync<InstallmentSchedule>(
+    'SELECT * FROM installment_schedules WHERE plan_id = ? AND deleted_at IS NULL ORDER BY installment_number ASC;',
+    [id]
+  );
+  const upcoming = schedules.filter((slice) => slice.status === 'upcoming');
+  if (upcoming.length === 0) return;
+
+  const untouched = schedules.filter((slice) => slice.status !== 'upcoming');
+  const rebuildWholePlan = untouched.length === 0;
+  const remainingPrincipal = rebuildWholePlan
+    ? plan.total_principal
+    : upcoming.reduce((sum, slice) => sum + slice.principal_amount, 0);
+  const monthsLeft = upcoming.length;
+  const remainingInterest = rebuildWholePlan
+    ? charges.total_interest
+    : Number((remainingPrincipal * (interestRate / 100) * (monthsLeft / 12)).toFixed(2));
+  const monthlyPrincipal = Number((remainingPrincipal / monthsLeft).toFixed(2));
+  const monthlyInterest = Number((remainingInterest / monthsLeft).toFixed(2));
+  const firstSlice = schedules[0];
+  const feeStillOpen = firstSlice?.status === 'upcoming';
+
+  for (const slice of upcoming) {
+    const fee = feeStillOpen && slice.installment_number === 1 ? charges.admin_fees : slice.installment_number === 1 ? slice.fee_amount : 0;
+    const total = Number((monthlyPrincipal + monthlyInterest + fee).toFixed(2));
+    await db.runAsync(
+      `UPDATE installment_schedules
+       SET principal_amount = ?, interest_amount = ?, fee_amount = ?, total_amount = ?, updated_at = ?, sync_status = 'pending'
+       WHERE id = ?;`,
+      [monthlyPrincipal, monthlyInterest, fee, total, ts, slice.id]
+    );
+  }
 }
 
 export async function deleteInstallmentPlan(id: string): Promise<void> {

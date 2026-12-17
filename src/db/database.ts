@@ -303,6 +303,8 @@ async function initializeSchema(db: SQLite.SQLiteDatabase): Promise<void> {
       total_principal REAL NOT NULL DEFAULT 0,
       admin_fees REAL NOT NULL DEFAULT 0,
       total_interest REAL NOT NULL DEFAULT 0,
+      interest_rate_annual REAL NOT NULL DEFAULT 0,
+      fee_rate REAL NOT NULL DEFAULT 0,
       cashback_discount REAL NOT NULL DEFAULT 0,
       tenure_months INTEGER NOT NULL DEFAULT 12,
       start_date TEXT NOT NULL,
@@ -454,6 +456,29 @@ async function initializeSchema(db: SQLite.SQLiteDatabase): Promise<void> {
   const cardCols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(credit_cards);');
   if (!cardCols.some((c) => c.name === 'installment_balance')) {
     await db.execAsync('ALTER TABLE credit_cards ADD COLUMN installment_balance REAL NOT NULL DEFAULT 0;');
+  }
+
+  const planCols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(installment_plans);');
+  if (!planCols.some((c) => c.name === 'interest_rate_annual')) {
+    await db.execAsync('ALTER TABLE installment_plans ADD COLUMN interest_rate_annual REAL NOT NULL DEFAULT 0;');
+    await db.execAsync(`
+      UPDATE installment_plans
+      SET interest_rate_annual = CASE
+        WHEN total_principal > 0 AND tenure_months > 0
+        THEN total_interest * 1200.0 / (total_principal * tenure_months)
+        ELSE 0
+      END;
+    `);
+  }
+  if (!planCols.some((c) => c.name === 'fee_rate')) {
+    await db.execAsync('ALTER TABLE installment_plans ADD COLUMN fee_rate REAL NOT NULL DEFAULT 0;');
+    await db.execAsync(`
+      UPDATE installment_plans
+      SET fee_rate = CASE
+        WHEN total_principal > 0 THEN admin_fees * 100.0 / total_principal
+        ELSE 0
+      END;
+    `);
   }
 
   const existingCurrency = await db.getFirstAsync<{ count: number }>(
