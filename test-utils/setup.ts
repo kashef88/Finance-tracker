@@ -20,3 +20,18 @@ jest.mock('expo-crypto', () => {
     randomUUID: () => randomUUID(),
   };
 });
+
+// systemService sets these up at import time; tests don't use them.
+jest.mock('expo-notifications', () => ({
+  setNotificationHandler: () => {},
+  addNotificationResponseReceivedListener: () => ({ remove: () => {} }),
+  getPermissionsAsync: async () => ({ granted: false }),
+  requestPermissionsAsync: async () => ({ granted: false }),
+  scheduleNotificationAsync: async () => 'id',
+  cancelAllScheduledNotificationsAsync: async () => {},
+}));
+jest.mock('expo-local-authentication', () => ({
+  hasHardwareAsync: async () => false,
+  isEnrolledAsync: async () => false,
+  authenticateAsync: async () => ({ success: false }),
+}));

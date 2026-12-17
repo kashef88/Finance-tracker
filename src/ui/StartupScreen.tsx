@@ -7,31 +7,26 @@ import { Palette, space, type, usePalette, useThemedStyles } from '@/src/ui/them
 
 /** Same size and spot as the native splash image, so the hand-off doesn't jump. */
 export const STARTUP_MARK_SIZE = 88;
+/** How long the startup screen stays up before the app opens. */
+export const STARTUP_SCREEN_MS = 15000;
 const BAR_WIDTH = 120;
 // A quick open shows only the logo; the words and bar appear if it takes a moment.
 const REVEAL_DELAY_MS = 350;
 
 /**
- * Shown while the app opens its data. Picks up from the native splash
- * screen (same logo, same place), then adds the name and a progress bar.
+ * Shown when the app opens. Picks up from the native splash screen (same
+ * logo, same place), then adds the name and a bar that fills over durationMs.
  */
-export function StartupScreen() {
+export function StartupScreen({ durationMs = STARTUP_SCREEN_MS }: { durationMs?: number }) {
   const c = usePalette();
   const s = useThemedStyles(styles);
   const [reveal] = useState(() => new Animated.Value(0));
-  const [slide] = useState(() => new Animated.Value(0));
+  const [fill] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     let cancelled = false;
-    // Restarted by hand: Animated.loop stops after one pass on web.
-    const sweep = () => {
-      slide.setValue(0);
-      Animated.timing(slide, { toValue: 1, duration: 1100, easing: Easing.inOut(Easing.ease), useNativeDriver: true }).start(
-        ({ finished }) => {
-          if (finished && !cancelled) sweep();
-        }
-      );
-    };
+    // Steady fill, so the bar shows how much of the wait is left.
+    Animated.timing(fill, { toValue: 1, duration: durationMs, easing: Easing.linear, useNativeDriver: true }).start();
     AccessibilityInfo.isReduceMotionEnabled()
       .catch(() => false)
       .then((reduce) => {
@@ -42,16 +37,15 @@ export function StartupScreen() {
           delay: REVEAL_DELAY_MS,
           useNativeDriver: true,
         }).start();
-        if (!reduce) sweep();
       });
     return () => {
       cancelled = true;
-      slide.stopAnimation();
+      fill.stopAnimation();
     };
-  }, [reveal, slide]);
+  }, [reveal, fill, durationMs]);
 
-  const segment = BAR_WIDTH * 0.4;
-  const translateX = slide.interpolate({ inputRange: [0, 1], outputRange: [-segment, BAR_WIDTH] });
+  // A full-width bar slid in from the left: transform-only, so it runs on the native thread.
+  const translateX = fill.interpolate({ inputRange: [0, 1], outputRange: [-BAR_WIDTH, 0] });
 
   return (
     <View
@@ -71,7 +65,7 @@ export function StartupScreen() {
       >
         <Text style={s.name}>{t('Finance Tracker')}</Text>
         <View style={s.track}>
-          <Animated.View style={[s.segment, { width: segment, transform: [{ translateX }] }]} />
+          <Animated.View style={[s.segment, { width: BAR_WIDTH, transform: [{ translateX }] }]} />
         </View>
         <Text style={s.caption}>{t('Opening your money…')}</Text>
       </Animated.View>

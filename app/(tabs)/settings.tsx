@@ -23,6 +23,8 @@ import { confirmAction, notify } from '@/src/ui/dialog';
 import { useAppearance } from '@/src/ui/appearance';
 import { getLangPref, LangPref, setLanguagePref, t } from '@/src/i18n';
 import { exportTransactionsCSV } from '@/src/services/csvExport';
+import { File } from 'expo-file-system';
+import { AutoBackupRow } from '@/src/components/AutoBackupRow';
 
 /* Honest platform copy: the backup service writes a file and opens the share
    sheet on iOS/Android (where iCloud Drive is one destination on iOS); on web
@@ -109,6 +111,8 @@ export default function SettingsScreen() {
   const [backupPassphrase, setBackupPassphrase] = useState('');
   const [exporting, setExporting] = useState(false);
   const [showRestoreModal, setShowRestoreModal] = useState(false);
+  // A backup file picked from Files / Drive; used instead of pasted text.
+  const [pickedBackup, setPickedBackup] = useState<{ name: string; text: string } | null>(null);
   const [restoreInput, setRestoreInput] = useState('');
   const [restorePassphrase, setRestorePassphrase] = useState('');
   const [restoreError, setRestoreError] = useState<string | null>(null);
@@ -295,10 +299,23 @@ export default function SettingsScreen() {
   const closeRestore = () => {
     setShowRestoreModal(false);
     setRestoreError(null);
+    setPickedBackup(null);
+  };
+
+  const pickBackupFile = async () => {
+    try {
+      const picked = await File.pickFileAsync({ mimeTypes: ['application/json', '*/*'] });
+      if (picked.canceled) return;
+      setPickedBackup({ name: picked.result.name, text: await picked.result.text() });
+      setRestoreError(null);
+    } catch (e: any) {
+      setRestoreError(e?.message || t('Could not open that file.'));
+    }
   };
 
   const handleRestoreBackup = async () => {
-    if (!restoreInput.trim()) {
+    const backupText = pickedBackup?.text ?? restoreInput;
+    if (!backupText.trim()) {
       setRestoreError(t('Paste your backup text first.'));
       return;
     }
@@ -312,7 +329,7 @@ export default function SettingsScreen() {
     setRestoring(true);
     setRestoreError(null);
     try {
-      await restoreFromBackupJSON(restoreInput, restorePassphrase);
+      await restoreFromBackupJSON(backupText, restorePassphrase);
       setShowRestoreModal(false);
       setRestoreInput('');
       setRestorePassphrase('');
@@ -478,6 +495,7 @@ export default function SettingsScreen() {
             subtitle={t('Saves {a}', { a: friendlyActiveSpaceName })}
             onPress={() => setShowBackupSheet(true)}
           />
+          <AutoBackupRow spaceName={friendlyActiveSpaceName} />
           <Row
             leading={<KindTile kind="neutral" icon="document-text-outline" size={36} />}
             title={t('Export entries as CSV')}
@@ -831,7 +849,20 @@ export default function SettingsScreen() {
 
       {/* Restore */}
       <Sheet visible={showRestoreModal} title={t('Restore into {a}', { a: friendlyActiveSpaceName })} onClose={closeRestore}>
-        <Text style={s.sheetBody}>{t('Paste your backup below. If you locked it, enter its password too.')}</Text>
+        <Text style={s.sheetBody}>
+          {Platform.OS === 'web'
+            ? t('Paste your backup below. If you locked it, enter its password too.')
+            : t('Choose a backup file or paste its text. If it is locked, enter its password too.')}
+        </Text>
+        {Platform.OS !== 'web' ? (
+          <Button
+            variant="secondary"
+            icon="document-outline"
+            label={pickedBackup ? t('Chosen: {a}', { a: pickedBackup.name }) : t('Choose a backup file')}
+            onPress={pickBackupFile}
+            full
+          />
+        ) : null}
         <Field
           label={t('Backup password (if locked)')}
           secureTextEntry
@@ -840,19 +871,21 @@ export default function SettingsScreen() {
           autoCapitalize="none"
           autoCorrect={false}
         />
-        <Field
-          label={t('Backup text')}
-          multiline
-          value={restoreInput}
-          onChangeText={(t) => {
-            setRestoreInput(t);
-            if (restoreError) setRestoreError(null);
-          }}
-          placeholder={t('Paste your backup here')}
-          inputStyle={s.multiline}
-          autoCapitalize="none"
-          autoCorrect={false}
-        />
+        {pickedBackup ? null : (
+          <Field
+            label={t('Backup text')}
+            multiline
+            value={restoreInput}
+            onChangeText={(t) => {
+              setRestoreInput(t);
+              if (restoreError) setRestoreError(null);
+            }}
+            placeholder={t('Paste your backup here')}
+            inputStyle={s.multiline}
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+        )}
         {restoreError ? <Text style={s.error}>{restoreError}</Text> : null}
         <View style={s.sheetActions}>
           <Button variant="plain" label={t('Cancel')} onPress={closeRestore} />

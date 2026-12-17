@@ -11,6 +11,7 @@ import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import React, { useEffect, useState } from "react";
 import {
+  AppState,
   Platform,
   Pressable,
   Text,
@@ -31,9 +32,10 @@ import {
 import { Button } from "@/src/ui/kit";
 import { AppearanceProvider } from "@/src/ui/appearance";
 import { ToastProvider } from "@/src/ui/toast";
-import { StartupScreen } from "@/src/ui/StartupScreen";
+import { STARTUP_SCREEN_MS, StartupScreen } from "@/src/ui/StartupScreen";
 import { alignLayoutDirection, isRTL, t } from "@/src/i18n";
 import { subscribeToReminderTaps } from "@/src/services/systemService";
+import { runAutoBackup } from "@/src/services/autoBackup";
 
 export { ErrorBoundary } from "expo-router";
 
@@ -84,6 +86,12 @@ function RootLayoutNav() {
   const { isLoading, loadError, isLocked, unlockApp, refreshAll } =
     useFinance();
   const [unlocking, setUnlocking] = useState(false);
+  // The startup screen stays up for a fixed time, even if the data is ready sooner.
+  const [startupDone, setStartupDone] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setStartupDone(true), STARTUP_SCREEN_MS);
+    return () => clearTimeout(timer);
+  }, []);
   const [unlockFailed, setUnlockFailed] = useState(false);
 
   // Single-page web output never renders +html.tsx, so theme the browser's own
@@ -122,8 +130,8 @@ function RootLayoutNav() {
     },
   };
 
-  if (isLoading) {
-    return <StartupScreen />;
+  if (isLoading || !startupDone) {
+    return <StartupScreen durationMs={STARTUP_SCREEN_MS} />;
   }
 
   if (loadError) {
@@ -190,6 +198,7 @@ function RootLayoutNav() {
       <ThemeProvider value={navTheme}>
         <StatusBar style={c.scheme === "dark" ? "light" : "dark"} />
         <ReminderTapRouter />
+        <AutoBackupRunner />
         <Stack
           screenOptions={{
             headerStyle: { backgroundColor: c.bg },
@@ -240,6 +249,25 @@ function RootLayoutNav() {
       </ThemeProvider>
     </LocaleProvider>
   );
+}
+
+/**
+ * Makes the automatic backup when one is due: shortly after opening, and when
+ * the app goes to the background (so the day's changes are captured).
+ * Mounted only once unlocked.
+ */
+function AutoBackupRunner() {
+  useEffect(() => {
+    const first = setTimeout(() => runAutoBackup(), 3000);
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "background") runAutoBackup();
+    });
+    return () => {
+      clearTimeout(first);
+      sub.remove();
+    };
+  }, []);
+  return null;
 }
 
 /** Opens the bill a tapped reminder points at. Mounted only once unlocked. */
