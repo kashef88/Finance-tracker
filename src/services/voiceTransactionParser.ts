@@ -108,11 +108,28 @@ const AR_TENS: Record<string, number> = {
   تسعين: 90,
 };
 
+const AR_TEENS: Record<string, number> = {
+  حداشر: 11,
+  احداشر: 11,
+  اتناشر: 12,
+  اثناشر: 12,
+  تلتاشر: 13,
+  تلاتاشر: 13,
+  اربعتاشر: 14,
+  خمستاشر: 15,
+  خمسطاشر: 15,
+  ستاشر: 16,
+  سبعتاشر: 17,
+  تمنتاشر: 18,
+  تسعتاشر: 19,
+};
+
 const AR_HUNDREDS: Record<string, number> = {
   مية: 100,
   مئه: 100,
   مائة: 100,
   مئة: 100,
+  متين: 200,
   ميتين: 200,
   مئتين: 200,
   مئتان: 200,
@@ -148,6 +165,41 @@ function wordsOf(text: string): string[] {
     .trim()
     .split(/\s+/)
     .filter(Boolean);
+}
+
+function isArabicNumberWord(word: string): boolean {
+  return (
+    AR_ONES[word] != null ||
+    AR_TEENS[word] != null ||
+    AR_TENS[word] != null ||
+    AR_HUNDREDS[word] != null ||
+    word === 'الف' ||
+    word === 'ألف' ||
+    word === 'الفين' ||
+    word === 'ألفين'
+  );
+}
+
+function bareArabicNumberWord(word: string): string {
+  let current = word;
+  for (const prefix of ['وال', 'بال', 'لل', 'ال', 'و', 'ب']) {
+    if (current.startsWith(prefix) && current.length > prefix.length && isArabicNumberWord(current.slice(prefix.length))) {
+      current = current.slice(prefix.length);
+      break;
+    }
+  }
+  return current;
+}
+
+/** Splits attached Egyptian prefixes so بمية and للتوفير can be read as words. */
+export function splitArabicClitics(text: string): string {
+  return text.replace(/\S+/g, (word) => {
+    const bareNumber = bareArabicNumberWord(word);
+    if (bareNumber !== word) return `${word.slice(0, word.length - bareNumber.length)} ${bareNumber}`;
+    if (word.startsWith('لل') && word.length > 3) return `لل ${word.slice(2)}`;
+    if (word.startsWith('ال') && word.length > 3) return word;
+    return word;
+  });
 }
 
 function consumeEnglishNumber(words: string[], start: number): { value: number; next: number } | null {
@@ -241,14 +293,24 @@ function consumeArabicNumber(words: string[], start: number): { value: number; n
   let i = start;
 
   while (i < words.length) {
-    let w = words[i];
+    let w = bareArabicNumberWord(words[i]);
     if (w.startsWith('و') && w.length > 1 && used) w = w.slice(1);
-    if (w === 'و' && used) {
+    if ((w === 'و' || words[i] === 'و' || words[i] === 'ب') && used) {
+      i += 1;
+      continue;
+    }
+    if (words[i] === 'ب' && !used) {
       i += 1;
       continue;
     }
     if (AR_ONES[w] != null) {
       current += AR_ONES[w];
+      used = true;
+      i += 1;
+      continue;
+    }
+    if (AR_TEENS[w] != null) {
+      current += AR_TEENS[w];
       used = true;
       i += 1;
       continue;
@@ -288,7 +350,7 @@ function consumeArabicNumber(words: string[], start: number): { value: number; n
 
 /** Turns spoken number words into digits so amounts can be read the same way as typed numbers. */
 export function spokenNumbersToDigits(text: string): string {
-  const words = wordsOf(text);
+  const words = wordsOf(splitArabicClitics(text));
   if (!words.length) return text;
   const out: string[] = [];
   let i = 0;
@@ -321,7 +383,7 @@ function detectType(text: string): 'expense' | 'income' | 'transfer' {
   const income =
     /\b(salary|paycheck|payroll|bonus|refund|cashback|received|deposited|earned|income|got paid)\b/.test(lower) ||
     /\b(got|received)\b.+\b(salary|bonus|refund|pay|payment)\b/.test(lower) ||
-    /(راتب|مرتب|مكافأة|مكافاه|استلمت|قبضت|مرتبى|مرتبي)/.test(text);
+    /(راتب|مرتب|مكافأة|مكافاه|استلمت|قبضت|جالي|جالى|مرتبى|مرتبي)/.test(text);
   if (income && !/\b(spent|paid for|bought)\b/.test(lower)) {
     return 'income';
   }
@@ -394,6 +456,8 @@ function aliasesFor(accounts: DebitAccount[], cards: CreditCardComputed[]): Alia
       .filter((n) => n.length >= 2);
     if (acc.account_type === 'cash') names.push('cash', 'نقدي', 'كاش');
     if (acc.account_type === 'wallet') names.push('wallet', 'محفظة', 'محفظه');
+    if (acc.account_type === 'savings') names.push('savings', 'توفير', 'التوفير');
+    if (acc.account_type === 'checking') names.push('checking', 'جاري', 'الجاري');
     for (const needle of Array.from(new Set(names))) {
       list.push({ needle, type: 'debit', id: acc.id, label: acc.name, debitOnly: true });
     }
@@ -426,7 +490,30 @@ function findAlias(text: string, aliases: Alias[], debitOnly = false): Alias | n
 }
 
 function untilNextAccountMarker(text: string): string {
-  return text.split(/\b(?:to|into|from)\b|(?:إلى|الى|من)/i)[0]?.trim() || text.trim();
+  return text.split(/\b(?:to|into|from)\b|(?:إلى|الى|لل|من)|(?:^|\s)ل(?=\s)/i)[0]?.trim() || text.trim();
+}
+
+function sliceAfterTo(text: string): string | null {
+  return (
+    sliceAfter(text, /(?:^|\s)(?:إلى|الى|لل|to|into)\s+/i) ||
+    sliceAfter(text, /(?:^|\s)ل\s+/i)
+  );
+}
+
+function mentionsInOrder(text: string, aliases: Alias[], debitOnly: boolean): Alias[] {
+  const hay = stripArabicArticle(text.toLowerCase());
+  const found: { alias: Alias; index: number }[] = [];
+  const seen = new Set<string>();
+  for (const alias of aliases) {
+    if (debitOnly && !alias.debitOnly) continue;
+    if (seen.has(alias.id)) continue;
+    const needle = stripArabicArticle(alias.needle);
+    const index = hay.indexOf(needle);
+    if (index < 0) continue;
+    seen.add(alias.id);
+    found.push({ alias, index });
+  }
+  return found.sort((a, b) => a.index - b.index).map((item) => item.alias);
 }
 
 function sliceAfter(text: string, marker: RegExp): string | null {
@@ -445,7 +532,7 @@ function guessCategory(title: string, text: string, type: 'expense' | 'income' |
     if (/dividend|yield|interest|عائد|فائدة/.test(hay)) return 'Investment Return';
     return 'Other';
   }
-  if (/grocer|supermarket|carrefour|سوق|سوبر/.test(hay)) return 'Groceries';
+  if (/grocer|supermarket|carrefour|كارفور|سوق|سوبر/.test(hay)) return 'Groceries';
   if (/coffee|cafe|restaurant|lunch|dinner|breakfast|food|مطعم|قهوة|كافيه|اكل|أكل/.test(hay)) return 'Food & Dining';
   if (/uber|careem|taxi|fuel|gas|petrol|metro|bus|مواصلات|بنزين|تاكسي/.test(hay)) return 'Transport & Fuel';
   if (/electric|water|gas bill|internet|phone|bill|كهرباء|مياه|فاتورة|نت/.test(hay)) return 'Bills & Utilities';
@@ -489,8 +576,9 @@ export function parseVoiceTransaction(
   }
 ): ParsedVoiceTransaction {
   const raw = heard.trim();
-  const normalized = spokenNumbersToDigits(normalizeDigits(raw).replace(/\s+/g, ' ').trim());
-  const type = detectType(raw + ' ' + normalized);
+  const prepared = splitArabicClitics(normalizeDigits(raw).replace(/\s+/g, ' ').trim());
+  const normalized = spokenNumbersToDigits(prepared);
+  const type = detectType(raw + ' ' + prepared + ' ' + normalized);
   const { amount, currency } = extractAmountAndCurrency(normalized);
   const aliases = aliasesFor(options.debitAccounts, options.creditCards);
   const date = extractDate(raw);
@@ -502,8 +590,12 @@ export function parseVoiceTransaction(
   let toLabel: string | null = null;
 
   if (type === 'transfer') {
-    const fromPart = untilNextAccountMarker(sliceAfter(normalized, /\bfrom\b\s+/i) || sliceAfter(raw, /من\s+/) || '');
-    const toPart = untilNextAccountMarker(sliceAfter(normalized, /\b(?:to|into)\b\s+/i) || sliceAfter(raw, /(?:إلى|الى)\s+/) || '');
+    const fromPart = untilNextAccountMarker(
+      sliceAfter(normalized, /\bfrom\b\s+/i) || sliceAfter(prepared, /(?:^|\s)من\s+/) || ''
+    );
+    const toPart = untilNextAccountMarker(
+      sliceAfter(normalized, /\b(?:to|into)\b\s+/i) || sliceAfterTo(prepared) || sliceAfterTo(raw) || ''
+    );
     const fromHit = findAlias(fromPart, aliases, true);
     const toHit = findAlias(toPart, aliases, true);
     if (fromHit) {
@@ -516,8 +608,7 @@ export function parseVoiceTransaction(
       toLabel = toHit.label;
     }
     if (!fromId || !toId) {
-      const mentioned = aliases.filter((alias) => alias.debitOnly && findAlias(normalized, [alias], true));
-      const unique = Array.from(new Map(mentioned.map((alias) => [alias.id, alias])).values());
+      const unique = mentionsInOrder(prepared, aliases, true);
       if (!fromId && unique[0]) {
         fromType = 'debit';
         fromId = unique[0].id;
@@ -541,8 +632,9 @@ export function parseVoiceTransaction(
   } else {
     const paid =
       sliceAfter(normalized, /\b(?:from|with|using|on my|on the)\b\s+/i) ||
-      sliceAfter(raw, /(?:من|ب|بال)\s+/);
-    const hit = findAlias(paid || normalized, aliases, false);
+      sliceAfter(prepared, /(?:^|\s)(?:من|بال)\s+/) ||
+      sliceAfter(prepared, /(?:^|\s)ب(?=\S)/);
+    const hit = findAlias(paid || prepared, aliases, false) || findAlias(prepared, aliases, false);
     if (hit) {
       fromType = hit.type;
       fromId = hit.id;
@@ -550,8 +642,8 @@ export function parseVoiceTransaction(
     }
   }
 
-  const category = guessCategory('', raw + ' ' + normalized, type);
-  const title = extractTitle(raw, type, category);
+  const category = guessCategory('', raw + ' ' + prepared + ' ' + normalized, type);
+  const title = extractTitle(prepared, type, category);
   const needsAccount =
     type === 'transfer' ? !fromId || !toId : type === 'income' ? !toId : !fromId;
 

@@ -1,4 +1,5 @@
 import { parseVoiceTransaction, spokenNumbersToDigits } from '@/src/services/voiceTransactionParser';
+import { pickHeardTranscript, speechLocale } from '@/src/services/speechListen';
 import { restoreClock, setToday } from '@/test-utils/clock';
 
 beforeEach(() => setToday('2026-12-16T10:00:00'));
@@ -21,6 +22,9 @@ describe('spoken number words', () => {
     ['a hundred and twenty', '120'],
     ['twenty five point five', '25.5'],
     ['مية وخمسين', '150'],
+    ['متين', '200'],
+    ['خمستاشر ألف', '15000'],
+    ['بمية', '100'],
   ])('%s -> %s', (input, expected) => {
     expect(spokenNumbersToDigits(input)).toBe(expected);
   });
@@ -86,6 +90,40 @@ describe('voice transaction parser', () => {
     expect(r.from_account_id).toBe('cash');
   });
 
+  test('Egyptian amounts and wording become a transaction', () => {
+    expect(parseVoiceTransaction('دفعت متين جنيه', options)).toMatchObject({ type: 'expense', amount: 200 });
+    expect(parseVoiceTransaction('قبضت المرتب خمستاشر ألف', options)).toMatchObject({
+      type: 'income',
+      amount: 15000,
+      category: 'Salary',
+    });
+    expect(parseVoiceTransaction('اشتريت من كارفور بمية جنيه', options)).toMatchObject({
+      type: 'expense',
+      amount: 100,
+      category: 'Groceries',
+    });
+  });
+
+  test('للتوفير is the savings account', () => {
+    const r = parseVoiceTransaction('حولت ألف من الكاش للتوفير', options);
+    expect(r).toMatchObject({
+      type: 'transfer',
+      amount: 1000,
+      from_account_id: 'cash',
+      to_account_id: 'save',
+    });
+  });
+
+  test('من الكاش لل Savings keeps cash as the source', () => {
+    const r = parseVoiceTransaction('حولت 1000 من الكاش لل Savings', options);
+    expect(r).toMatchObject({
+      type: 'transfer',
+      amount: 1000,
+      from_account_id: 'cash',
+      to_account_id: 'save',
+    });
+  });
+
   test('yesterday is stored as the previous day', () => {
     const r = parseVoiceTransaction('spent 30 on coffee yesterday', options);
     expect(r.date).toBe('2026-12-15');
@@ -95,5 +133,28 @@ describe('voice transaction parser', () => {
     const r = parseVoiceTransaction('bought groceries', options);
     expect(r.amount).toBeNull();
     expect(r.heard).toBe('bought groceries');
+  });
+});
+
+describe('speech language choice', () => {
+  test('English and Egyptian Arabic locales do not follow the app language', () => {
+    expect(speechLocale('en')).toBe('en-US');
+    expect(speechLocale('ar')).toBe('ar-EG');
+  });
+
+  test('the transcript that makes a transaction wins', () => {
+    const heard = pickHeardTranscript(
+      ['spent groceries', 'صرفت متين جنيه على الأكل من الكاش'],
+      options
+    );
+    expect(heard).toContain('متين');
+  });
+
+  test('an English transcript still wins when it is the usable one', () => {
+    const heard = pickHeardTranscript(
+      ['كلام مش مفهوم', 'spent 250 on groceries from cash'],
+      options
+    );
+    expect(heard).toContain('250');
   });
 });
