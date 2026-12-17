@@ -655,6 +655,11 @@ export async function getCreditCardsComputed(): Promise<CreditCardComputed[]> {
       lockedMap[r.credit_card_id] = r.locked_principal;
     }
   }
+  // Amount marked as already on installment, and not yet covered by a Card plan.
+  for (const card of cards) {
+    const marked = Number(card.installment_balance) || 0;
+    if (marked > 0) lockedMap[card.id] = (lockedMap[card.id] || 0) + marked;
+  }
 
   const openStatements = await db.getAllAsync<{
     credit_card_id: string;
@@ -696,6 +701,54 @@ export async function getCreditCardsComputed(): Promise<CreditCardComputed[]> {
   });
 }
 
+/**
+ * The person can type the full amount the bank shows, then say how much of
+ * that is already on installment. The installment part is taken out of new
+ * purchases first, then the current bill, so it is not stored twice.
+ */
+export function splitCardOutstanding(
+  currentBill: number,
+  newPurchases: number,
+  alreadyOnInstallment: number
+): { current_statement_balance: number; unbilled_balance: number; installment_marked: number } {
+  const bill = Math.max(0, Number(currentBill) || 0);
+  const purchases = Math.max(0, Number(newPurchases) || 0);
+  const marked = Math.max(0, Number(alreadyOnInstallment) || 0);
+  if (marked - (bill + purchases) > 0.001) {
+    throw new Error(t('The installment part can’t be more than the bill and new purchases together.'));
+  }
+  const takeFromPurchases = Math.min(marked, purchases);
+  const takeFromBill = marked - takeFromPurchases;
+  return {
+    current_statement_balance: Number((bill - takeFromBill).toFixed(2)),
+    unbilled_balance: Number((purchases - takeFromPurchases).toFixed(2)),
+    installment_marked: Number(marked.toFixed(2)),
+  };
+}
+
+async function planLockedPrincipal(cardId: string): Promise<number> {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<{ locked_principal: number }>(
+    `SELECT COALESCE(SUM(s.principal_amount), 0) as locked_principal
+     FROM installment_plans p
+     JOIN installment_schedules s ON s.plan_id = p.id
+     WHERE p.credit_card_id = ?
+       AND p.deleted_at IS NULL
+       AND s.deleted_at IS NULL
+       AND p.source_type = 'credit_card'
+       AND p.status = 'active'
+       AND s.status = 'upcoming';`,
+    [cardId]
+  );
+  return Number(row?.locked_principal) || 0;
+}
+
+/** Keep only the marked installment amount that Card plans do not already hold. */
+async function installmentHoldAfterPlans(cardId: string, marked: number): Promise<number> {
+  const heldByPlans = await planLockedPrincipal(cardId);
+  return Number(Math.max(0, marked - heldByPlans).toFixed(2));
+}
+
 export async function createCreditCard(input: {
   name: string;
   bank_name: string;
@@ -706,17 +759,27 @@ export async function createCreditCard(input: {
   currency_code: string;
   current_statement_balance: number;
   unbilled_balance: number;
+  /** Full amount already on installment, included in the bill and new purchases above. */
+  already_on_installment?: number;
   color?: string;
 }): Promise<string> {
   const db = await getDatabase();
   const id = generateUUID();
   const ts = nowISO();
+  const split =
+    input.already_on_installment != null
+      ? splitCardOutstanding(input.current_statement_balance, input.unbilled_balance, input.already_on_installment)
+      : {
+          current_statement_balance: input.current_statement_balance,
+          unbilled_balance: input.unbilled_balance,
+          installment_marked: 0,
+        };
   await db.runAsync(
     `INSERT INTO credit_cards (
       id, name, bank_name, last_four, credit_limit, statement_day, due_day,
-      currency_code, current_statement_balance, unbilled_balance, color,
+      currency_code, current_statement_balance, unbilled_balance, installment_balance, color,
       created_at, updated_at, sync_status
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending');`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending');`,
     [
       id,
       input.name.trim(),
@@ -726,8 +789,9 @@ export async function createCreditCard(input: {
       input.statement_day,
       input.due_day,
       input.currency_code,
-      input.current_statement_balance,
-      input.unbilled_balance,
+      split.current_statement_balance,
+      split.unbilled_balance,
+      split.installment_marked,
       input.color || '#5E5CE6',
       ts,
       ts,
@@ -747,14 +811,25 @@ export async function updateCreditCard(
     due_day: number;
     current_statement_balance: number;
     unbilled_balance: number;
+    /** Full amount already on installment, included in the bill and new purchases above. */
+    already_on_installment?: number;
     currency_code?: string;
   }
 ): Promise<void> {
   const db = await getDatabase();
+  const split =
+    input.already_on_installment != null
+      ? splitCardOutstanding(input.current_statement_balance, input.unbilled_balance, input.already_on_installment)
+      : null;
+  const installmentBalance = split
+    ? await installmentHoldAfterPlans(id, split.installment_marked)
+    : null;
   await db.runAsync(
     `UPDATE credit_cards
      SET name = ?, bank_name = ?, last_four = ?, credit_limit = ?, statement_day = ?, due_day = ?,
-         current_statement_balance = ?, unbilled_balance = ?, currency_code = COALESCE(?, currency_code),
+         current_statement_balance = ?, unbilled_balance = ?,
+         installment_balance = COALESCE(?, installment_balance),
+         currency_code = COALESCE(?, currency_code),
          updated_at = ?, sync_status = 'pending'
      WHERE id = ?;`,
     [
@@ -764,8 +839,9 @@ export async function updateCreditCard(
       input.credit_limit,
       input.statement_day,
       input.due_day,
-      input.current_statement_balance,
-      input.unbilled_balance,
+      split ? split.current_statement_balance : input.current_statement_balance,
+      split ? split.unbilled_balance : input.unbilled_balance,
+      installmentBalance,
       input.currency_code || null,
       nowISO(),
       id,
@@ -1260,6 +1336,30 @@ export async function createInstallmentPlan(input: {
       `UPDATE installment_plans SET status = 'completed', updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
       [ts, planId]
     );
+  }
+
+  // A Card plan takes over any amount already marked as installment on that card,
+  // so the same principal is not held twice.
+  if (input.source_type === 'credit_card' && input.credit_card_id && alreadyPaid < tenure) {
+    const remainingRow = await db.getFirstAsync<{ principal: number }>(
+      `SELECT COALESCE(SUM(principal_amount), 0) as principal
+       FROM installment_schedules
+       WHERE plan_id = ? AND deleted_at IS NULL AND status = 'upcoming';`,
+      [planId]
+    );
+    const remainingPrincipal = Number(remainingRow?.principal) || 0;
+    const card = await db.getFirstAsync<{ installment_balance: number }>(
+      'SELECT installment_balance FROM credit_cards WHERE id = ?;',
+      [input.credit_card_id]
+    );
+    const held = Number(card?.installment_balance) || 0;
+    if (held > 0) {
+      const nextHold = Number(Math.max(0, held - remainingPrincipal).toFixed(2));
+      await db.runAsync(
+        `UPDATE credit_cards SET installment_balance = ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+        [nextHold, ts, input.credit_card_id]
+      );
+    }
   }
 
   // Optional immediate deduction of down payment from linked payment source

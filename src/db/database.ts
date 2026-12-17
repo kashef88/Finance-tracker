@@ -267,6 +267,7 @@ async function initializeSchema(db: SQLite.SQLiteDatabase): Promise<void> {
       currency_code TEXT NOT NULL DEFAULT 'EGP',
       current_statement_balance REAL NOT NULL DEFAULT 0,
       unbilled_balance REAL NOT NULL DEFAULT 0,
+      installment_balance REAL NOT NULL DEFAULT 0,
       color TEXT NOT NULL DEFAULT '#5E5CE6',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
@@ -448,6 +449,11 @@ async function initializeSchema(db: SQLite.SQLiteDatabase): Promise<void> {
   const txCols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(transactions);');
   if (!txCols.some((c) => c.name === 'to_amount')) {
     await db.execAsync('ALTER TABLE transactions ADD COLUMN to_amount REAL;');
+  }
+
+  const cardCols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(credit_cards);');
+  if (!cardCols.some((c) => c.name === 'installment_balance')) {
+    await db.execAsync('ALTER TABLE credit_cards ADD COLUMN installment_balance REAL NOT NULL DEFAULT 0;');
   }
 
   const existingCurrency = await db.getFirstAsync<{ count: number }>(

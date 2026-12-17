@@ -337,8 +337,8 @@ async function restoreSpaceInto(
 
     for (const row of d.credit_cards || []) {
       await db.runAsync(
-        `INSERT OR REPLACE INTO credit_cards (id, name, bank_name, last_four, credit_limit, statement_day, due_day, currency_code, current_statement_balance, unbilled_balance, color, created_at, updated_at, deleted_at, sync_status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        `INSERT OR REPLACE INTO credit_cards (id, name, bank_name, last_four, credit_limit, statement_day, due_day, currency_code, current_statement_balance, unbilled_balance, installment_balance, color, created_at, updated_at, deleted_at, sync_status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           row.id,
           row.name,
@@ -350,6 +350,7 @@ async function restoreSpaceInto(
           row.currency_code,
           row.current_statement_balance,
           row.unbilled_balance,
+          row.installment_balance || 0,
           row.color,
           row.created_at,
           row.updated_at,

@@ -54,6 +54,8 @@ export interface CreditCard extends BaseEntity {
   currency_code: string;
   current_statement_balance: number; // Closed statement unpaid amount (includes billed installment slices)
   unbilled_balance: number; // Regular card spends in current open cycle
+  /** Installment amount marked on the card that is not yet covered by a Card plan. */
+  installment_balance: number;
   color: string;
 }
 
