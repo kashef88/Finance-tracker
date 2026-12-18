@@ -502,6 +502,8 @@ export const AR: Record<string, string> = {
   'Fee rate (%)': 'نسبة الرسوم (%)',
   'Percent of the amount left after what you paid upfront.': 'نسبة من المبلغ المتبقي بعد المقدم.',
   'Each month about {a}': 'كل شهر حوالي {a}',
+  'First month about {a}, then {b}': 'الشهر الأول حوالي {a}، وبعدها {b}',
+  'and {a} in fees': 'و{a} رسوم',
   'Months': 'الشهور',
   'Length (months)': 'المدة (شهور)',
   'One-time fee': 'رسوم لمرة واحدة',

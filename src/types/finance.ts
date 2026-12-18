@@ -128,6 +128,7 @@ export interface InstallmentPlanWithSchedules extends InstallmentPlan {
   remaining_count: number;
   remaining_principal: number;
   remaining_interest: number;
+  remaining_fees: number;
   remaining_total: number;
   monthly_installment: number;
   source_label: string;

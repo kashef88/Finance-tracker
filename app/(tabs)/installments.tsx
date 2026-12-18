@@ -484,9 +484,14 @@ export default function InstallmentsAndMicrofinanceScreen() {
   const computedEarlyPayoff = (() => {
     if (!selectedPlan) return 0;
     const rebateRatio = Math.min(100, Math.max(0, Number(rebatePercent) || 0)) / 100;
-    const discountedExtra = selectedPlan.remaining_interest * (1 - rebateRatio);
+    const discountedInterest = selectedPlan.remaining_interest * (1 - rebateRatio);
     return Number(
-      (selectedPlan.remaining_principal + discountedExtra + (Number(penaltyFee) || 0)).toFixed(2)
+      (
+        selectedPlan.remaining_principal +
+        discountedInterest +
+        selectedPlan.remaining_fees +
+        (Number(penaltyFee) || 0)
+      ).toFixed(2)
     );
   })();
   const moneySaved = selectedPlan ? Math.max(0, selectedPlan.remaining_total - computedEarlyPayoff) : 0;
@@ -813,7 +818,13 @@ export default function InstallmentsAndMicrofinanceScreen() {
                     </Text>{' '}
                     left, including{' '}
                     {formatCurrency(selectedPlan.remaining_interest, selectedPlan.currency_code)} in
-                    interest and fees.
+                    interest
+                    {selectedPlan.remaining_fees > 0
+                      ? ` ${t('and {a} in fees', {
+                          a: formatCurrency(selectedPlan.remaining_fees, selectedPlan.currency_code),
+                        })}`
+                      : ''}
+                    .
                   </Text>
                   <View style={{ marginTop: space.md }}>
                     <Pairs min={130}>
@@ -1127,17 +1138,24 @@ export default function InstallmentsAndMicrofinanceScreen() {
         ) : null}
         {Number(planPrice) > 0 && planInterestRate.trim() !== '' ? (
           <Text style={s.meta}>
-            {t('Each month about {a}', {
-              a: formatCurrency(
-                planChargesFromRates({
-                  principal: Math.max(0, (Number(planPrice) || 0) - (Number(planDownPayment) || 0)),
-                  months: Math.max(1, Number(planTenure) || 12),
-                  interest_rate_annual: Math.max(0, Number(planInterestRate) || 0),
-                  fee_rate: planHasFee ? Math.max(0, Number(planFeeRate) || 0) : 0,
-                }).monthly_installment,
-                planCurrency || base
-              ),
-            })}
+            {(() => {
+              const charges = planChargesFromRates({
+                principal: Math.max(0, (Number(planPrice) || 0) - (Number(planDownPayment) || 0)),
+                months: Math.max(1, Number(planTenure) || 12),
+                interest_rate_annual: Math.max(0, Number(planInterestRate) || 0),
+                fee_rate: planHasFee ? Math.max(0, Number(planFeeRate) || 0) : 0,
+              });
+              const currency = planCurrency || base;
+              if (charges.admin_fees > 0) {
+                return t('First month about {a}, then {b}', {
+                  a: formatCurrency(charges.first_month_installment, currency),
+                  b: formatCurrency(charges.monthly_installment, currency),
+                });
+              }
+              return t('Each month about {a}', {
+                a: formatCurrency(charges.monthly_installment, currency),
+              });
+            })()}
           </Text>
         ) : null}
 

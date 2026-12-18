@@ -99,7 +99,8 @@
           "microphonePermission": "Allow Finance Tracker to use the microphone so you can add a spend, income, or transfer by voice.",
           "speechRecognitionPermission": "Allow Finance Tracker to turn what you say into a spend, income, or transfer."
         }
-      ]
+      ],
+      "expo-status-bar"
     ],
     "experiments": {
       "typedRoutes": true

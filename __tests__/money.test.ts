@@ -635,7 +635,9 @@ describe('plan interest and fee rates', () => {
     });
     expect(charges.total_interest).toBe(1440);
     expect(charges.admin_fees).toBe(240);
-    expect(charges.monthly_installment).toBe(1140);
+    // Fee lands on month 1; later months are principal + interest only.
+    expect(charges.monthly_installment).toBe(1120);
+    expect(charges.first_month_installment).toBe(1360);
   });
 
   test('a new plan uses the entered rates for each month and for early payoff', async () => {
@@ -664,7 +666,8 @@ describe('plan interest and fee rates', () => {
     expect(plan.admin_fees).toBe(240);
     expect(plan.schedules[0].total_amount).toBe(1000 + 120 + 240);
     expect(plan.schedules[1].total_amount).toBe(1000 + 120);
-    expect(plan.remaining_interest).toBe(1440 + 240);
+    expect(plan.remaining_interest).toBe(1440);
+    expect(plan.remaining_fees).toBe(240);
 
     const payoff = await s.finance.settleInstallmentPlanEarly({
       plan_id: plan.id,
@@ -708,5 +711,202 @@ describe('plan interest and fee rates', () => {
     expect(plan.monthly_installment).toBe(1120);
     expect(plan.remaining_interest).toBe(1440);
     expect(plan.remaining_total).toBe(13440);
+  });
+});
+
+describe('deep test findings F1–F7', () => {
+  test('F1: unbilled card spend is not closed before the statement day', async () => {
+    const cc = await s.finance.createCreditCard({
+      name: 'CIB Visa',
+      bank_name: 'CIB',
+      last_four: '9999',
+      credit_limit: 10000,
+      statement_day: 25,
+      due_day: 10,
+      currency_code: 'EGP',
+      current_statement_balance: 0,
+      unbilled_balance: 300,
+    });
+    setToday('2026-12-16T10:00:00');
+    await s.finance.closeDueCreditCardStatements();
+    const before = await card(cc);
+    expect(before.unbilled_balance).toBe(300);
+    expect(before.current_statement_balance).toBe(0);
+
+    setToday('2026-12-25T10:00:00');
+    await s.finance.closeDueCreditCardStatements();
+    const after = await card(cc);
+    expect(after.unbilled_balance).toBe(0);
+    expect(after.current_statement_balance).toBe(300);
+  });
+
+  test('F2: preparing a bill does not pull in a far-future installment', async () => {
+    const cc = await s.finance.createCreditCard({
+      name: 'CIB Visa',
+      bank_name: 'CIB',
+      last_four: '8888',
+      credit_limit: 50000,
+      statement_day: 25,
+      due_day: 10,
+      currency_code: 'EGP',
+      current_statement_balance: 0,
+      unbilled_balance: 500,
+    });
+    await s.finance.createInstallmentPlan({
+      title: 'TV',
+      merchant_or_lender: 'Store',
+      source_type: 'credit_card',
+      credit_card_id: cc,
+      currency_code: 'EGP',
+      purchase_price: 6000,
+      down_payment: 0,
+      admin_fees: 0,
+      total_interest: 0,
+      cashback_discount: 0,
+      tenure_months: 6,
+      start_date: '2027-06-01',
+      day_of_month_due: 10,
+      default_payment_source_type: 'debit',
+      default_payment_source_id: bank,
+    });
+    await s.finance.closeCreditCardStatementCycle(cc);
+    const plan = (await s.finance.getInstallmentPlansWithSchedules())[0];
+    expect(plan.schedules.every((slice) => slice.status === 'upcoming')).toBe(true);
+    const closed = await card(cc);
+    expect(closed.unbilled_balance).toBe(0);
+    expect(closed.current_statement_balance).toBe(500);
+  });
+
+  test('F3: selling part of a holding leaves the rest', async () => {
+    const id = await s.finance.createInvestment({
+      name: 'Gold bar',
+      asset_type: 'gold',
+      currency_code: 'EGP',
+      principal_cost: 10000,
+      current_valuation: 12000,
+      metadata: { karat: '24K', weight_grams: 4 },
+    });
+    await s.finance.sellInvestment({ investment_id: id, amount: 3000, target_debit_account_id: bank });
+    expect(await balance()).toBe(4000);
+    const left = (await s.finance.getInvestmentsComputed()).find((i) => i.id === id)!;
+    expect(left.current_valuation).toBe(9000);
+    expect(left.principal_cost).toBe(7500);
+  });
+
+  test('F4: card payment is capped at statement plus unbilled', async () => {
+    const rich = await s.finance.createDebitAccount({
+      name: 'Rich',
+      bank_name: 'NBE',
+      account_type: 'checking',
+      currency_code: 'EGP',
+      initial_balance: 20000,
+    });
+    const cc = await s.finance.createCreditCard({
+      name: 'CIB Visa',
+      bank_name: 'CIB',
+      last_four: '7777',
+      credit_limit: 10000,
+      statement_day: 25,
+      due_day: 10,
+      currency_code: 'EGP',
+      current_statement_balance: 1000,
+      unbilled_balance: 200,
+    });
+    await s.finance.payCreditCardStatement({
+      credit_card_id: cc,
+      from_debit_account_id: rich,
+      amount: 5000,
+    });
+    expect(await balance(rich)).toBe(18800);
+    const paid = await card(cc);
+    expect(paid.current_statement_balance).toBe(0);
+    expect(paid.unbilled_balance).toBe(0);
+  });
+
+  test('F5: 100% interest rebate still charges remaining admin fees', async () => {
+    await s.finance.createInstallmentPlan({
+      title: 'Phone',
+      merchant_or_lender: 'Store',
+      source_type: 'microfinance',
+      currency_code: 'EGP',
+      purchase_price: 12000,
+      down_payment: 0,
+      admin_fees: 0,
+      total_interest: 0,
+      interest_rate_annual: 12,
+      fee_rate: 2,
+      cashback_discount: 0,
+      tenure_months: 12,
+      start_date: '2026-12-16',
+      day_of_month_due: 10,
+      default_payment_source_type: 'debit',
+      default_payment_source_id: bank,
+    });
+    const plan = (await s.finance.getInstallmentPlansWithSchedules())[0];
+    const payoff = await s.finance.settleInstallmentPlanEarly({
+      plan_id: plan.id,
+      interest_rebate_percent: 100,
+      early_penalty_fee: 0,
+      payment_source_type: 'debit',
+      payment_source_id: bank,
+    });
+    expect(payoff).toBe(12240);
+  });
+
+  test('F6: slice principals sum to the plan principal', async () => {
+    await s.finance.createInstallmentPlan({
+      title: 'Gadget',
+      merchant_or_lender: 'Store',
+      source_type: 'standalone',
+      currency_code: 'EGP',
+      purchase_price: 10000,
+      down_payment: 0,
+      admin_fees: 0,
+      total_interest: 0,
+      cashback_discount: 0,
+      tenure_months: 3,
+      start_date: '2026-12-16',
+      day_of_month_due: 10,
+      default_payment_source_type: 'debit',
+      default_payment_source_id: bank,
+    });
+    const plan = (await s.finance.getInstallmentPlansWithSchedules())[0];
+    const principalSum = plan.schedules.reduce((sum, slice) => sum + slice.principal_amount, 0);
+    expect(Number(principalSum.toFixed(2))).toBe(10000);
+  });
+
+  test('F7: rate preview matches fee-on-first-month schedule', () => {
+    const charges = s.finance.planChargesFromRates({
+      principal: 12000,
+      months: 12,
+      interest_rate_annual: 12,
+      fee_rate: 2,
+    });
+    expect(charges.first_month_installment).toBe(1360);
+    expect(charges.monthly_installment).toBe(1120);
+  });
+
+  test('F8: same-currency transfer ignores a lower to_amount', async () => {
+    const savings = await s.finance.createDebitAccount({
+      name: 'Savings',
+      bank_name: 'CIB',
+      account_type: 'checking',
+      currency_code: 'EGP',
+      initial_balance: 0,
+    });
+    await s.finance.recordTransaction({
+      title: 'Move',
+      type: 'transfer',
+      amount: 300,
+      to_amount: 100,
+      currency_code: 'EGP',
+      category: 'Transfer',
+      from_account_type: 'debit',
+      from_account_id: bank,
+      to_account_type: 'debit',
+      to_account_id: savings,
+    });
+    expect(await balance()).toBe(700);
+    expect(await balance(savings)).toBe(300);
   });
 });
