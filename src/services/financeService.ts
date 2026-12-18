@@ -70,6 +70,31 @@ function dueDateAfterStatement(dueDay: number, statementDate: string): string {
   return addMonthsYMD(statementDate, 1, dueDay);
 }
 
+/** This month’s statement close date for a card (clamped to days in the month). */
+function statementDateThisMonth(statementDay: number, today = todayYMD()): string {
+  const [y, m] = today.split('-').map(Number);
+  const day = Math.min(statementDay, new Date(y, m, 0).getDate());
+  return `${y}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+/**
+ * Splits a money total into equal monthly parts. Leftover cents land on the last part
+ * so the parts always sum back to the original total.
+ */
+function splitAmountAcrossPeriods(total: number, periods: number): number[] {
+  const n = Math.max(1, Math.round(periods));
+  const cents = Math.round(Number(total) * 100);
+  const base = Math.floor(cents / n);
+  const parts: number[] = [];
+  let allocated = 0;
+  for (let i = 0; i < n - 1; i++) {
+    parts.push(base / 100);
+    allocated += base;
+  }
+  parts.push((cents - allocated) / 100);
+  return parts;
+}
+
 /** Converts an amount using each currency’s rate against the main currency. */
 export function convertMoney(
   amount: number,
@@ -876,8 +901,9 @@ export async function closeCreditCardStatementCycle(creditCardId: string): Promi
   );
   if (!card) return;
 
-  // Find the next upcoming slice for each active installment plan on this card
-  const dueSlices = await db.getAllAsync<InstallmentSchedule>(
+  // Bill installment slices due in this cycle window (this month or next).
+  // Do not fall back to a far-future first slice when nothing matches.
+  const slicesToBill = await db.getAllAsync<InstallmentSchedule>(
     `SELECT s.*
      FROM installment_schedules s
      JOIN installment_plans p ON p.id = s.plan_id
@@ -890,25 +916,6 @@ export async function closeCreditCardStatementCycle(creditCardId: string): Promi
      ORDER BY s.due_date ASC;`,
     [creditCardId, addMonthsYMD(todayYMD(), 1).slice(0, 7)]
   );
-
-  // Pick at most 1 next slice per plan if none were found in current month
-  let slicesToBill = dueSlices;
-  if (slicesToBill.length === 0) {
-    slicesToBill = await db.getAllAsync<InstallmentSchedule>(
-      `SELECT s.*
-       FROM installment_schedules s
-       JOIN installment_plans p ON p.id = s.plan_id
-       WHERE p.credit_card_id = ?
-         AND p.status = 'active'
-         AND s.status = 'upcoming'
-         AND s.installment_number = (
-           SELECT MIN(s2.installment_number)
-           FROM installment_schedules s2
-           WHERE s2.plan_id = p.id AND s2.status = 'upcoming'
-         );`,
-      [creditCardId]
-    );
-  }
 
   let installmentsTotal = 0;
   for (const slice of slicesToBill) {
@@ -958,15 +965,17 @@ export async function closeDueCreditCardStatements(): Promise<void> {
   );
   const today = todayYMD();
   for (const card of cards) {
-    const dueClose = lastDateForDay(card.statement_day, today);
-    const prevClose = addMonthsYMD(dueClose, -1, card.statement_day);
+    const thisMonthClose = statementDateThisMonth(card.statement_day, today);
+    // Unbilled spend stays as new purchases until this month’s statement day.
+    if (today < thisMonthClose) continue;
+
     const latest = await db.getFirstAsync<{ cycle_end_date: string }>(
       `SELECT cycle_end_date FROM credit_card_statements
        WHERE credit_card_id = ? AND deleted_at IS NULL
        ORDER BY cycle_end_date DESC LIMIT 1;`,
       [card.id]
     );
-    if (latest?.cycle_end_date && latest.cycle_end_date > prevClose) continue;
+    if (latest?.cycle_end_date && latest.cycle_end_date >= thisMonthClose) continue;
     const dueSlices = await db.getFirstAsync<{ count: number }>(
       `SELECT COUNT(*) as count
        FROM installment_schedules s
@@ -1002,16 +1011,21 @@ export async function payCreditCardStatement(input: {
   );
   if (!card) throw new Error(t('Credit card not found'));
 
+  // Never take more from the bank than the card still owes (statement + new purchases).
+  const maxPay = Number((card.current_statement_balance + card.unbilled_balance).toFixed(2));
+  const amount = Math.min(Math.max(0, input.amount), Math.max(0, maxPay));
+  if (!(amount > 0)) return;
+
   await db.runAsync(
     `UPDATE debit_accounts
      SET current_balance = current_balance - ?, updated_at = ?, sync_status = 'pending'
      WHERE id = ?;`,
-    [input.amount, ts, input.from_debit_account_id]
+    [amount, ts, input.from_debit_account_id]
   );
 
   // Reduce statement balance first, then unbilled balance if user overpays statement
-  const remainingAfterStatement = Math.max(0, input.amount - card.current_statement_balance);
-  const newStatementBalance = Math.max(0, card.current_statement_balance - input.amount);
+  const remainingAfterStatement = Math.max(0, amount - card.current_statement_balance);
+  const newStatementBalance = Math.max(0, card.current_statement_balance - amount);
   const newUnbilledBalance = Math.max(0, card.unbilled_balance - remainingAfterStatement);
 
   await db.runAsync(
@@ -1031,7 +1045,7 @@ export async function payCreditCardStatement(input: {
     [
       txId,
       `${card.name} Statement Payment`,
-      input.amount,
+      amount,
       card.currency_code,
       rates[card.currency_code] || 1,
       payDate,
@@ -1207,10 +1221,8 @@ export async function getInstallmentPlansWithSchedules(): Promise<
     );
 
     const remainingPrincipal = unpaidSlices.reduce((acc, s) => acc + s.principal_amount, 0);
-    const remainingInterest = unpaidSlices.reduce(
-      (acc, s) => acc + s.interest_amount + s.fee_amount,
-      0
-    );
+    const remainingInterest = unpaidSlices.reduce((acc, s) => acc + s.interest_amount, 0);
+    const remainingFees = unpaidSlices.reduce((acc, s) => acc + s.fee_amount, 0);
     const remainingTotal = unpaidSlices.reduce((acc, s) => acc + s.total_amount, 0);
     const monthlyInstallment =
       unpaidSlices[0]?.total_amount || planSchedules[0]?.total_amount || 0;
@@ -1229,6 +1241,7 @@ export async function getInstallmentPlansWithSchedules(): Promise<
       remaining_count: unpaidSlices.length,
       remaining_principal: remainingPrincipal,
       remaining_interest: remainingInterest,
+      remaining_fees: remainingFees,
       remaining_total: remainingTotal,
       monthly_installment: monthlyInstallment,
       source_label: sourceLabel,
@@ -1239,22 +1252,34 @@ export async function getInstallmentPlansWithSchedules(): Promise<
 /**
  * Turns the rates a person entered into the money a plan charges.
  * Interest is a yearly rate spread across the months. The fee is a percent
- * of the amount left to pay after the upfront payment.
+ * of the amount left to pay after the upfront payment, billed on the first month
+ * (matching the schedule), not spread evenly.
  */
 export function planChargesFromRates(input: {
   principal: number;
   months: number;
   interest_rate_annual: number;
   fee_rate: number;
-}): { total_interest: number; admin_fees: number; monthly_installment: number } {
+}): {
+  total_interest: number;
+  admin_fees: number;
+  monthly_installment: number;
+  first_month_installment: number;
+} {
   const principal = Math.max(0, Number(input.principal) || 0);
   const months = Math.max(1, Math.round(Number(input.months) || 1));
   const interestRate = Math.max(0, Number(input.interest_rate_annual) || 0);
   const feeRate = Math.max(0, Number(input.fee_rate) || 0);
   const totalInterest = Number((principal * (interestRate / 100) * (months / 12)).toFixed(2));
   const adminFees = Number((principal * (feeRate / 100)).toFixed(2));
-  const monthly = Number(((principal + totalInterest + adminFees) / months).toFixed(2));
-  return { total_interest: totalInterest, admin_fees: adminFees, monthly_installment: monthly };
+  const monthly = Number(((principal + totalInterest) / months).toFixed(2));
+  const firstMonth = Number((monthly + adminFees).toFixed(2));
+  return {
+    total_interest: totalInterest,
+    admin_fees: adminFees,
+    monthly_installment: monthly,
+    first_month_installment: firstMonth,
+  };
 }
 
 export async function createInstallmentPlan(input: {
@@ -1338,14 +1363,16 @@ export async function createInstallmentPlan(input: {
     ]
   );
 
-  const monthlyPrincipal = Number((totalPrincipal / tenure).toFixed(2));
-  const monthlyInterest = Number((totalInterest / tenure).toFixed(2));
+  const principalParts = splitAmountAcrossPeriods(totalPrincipal, tenure);
+  const interestParts = splitAmountAcrossPeriods(totalInterest, tenure);
   const alreadyPaid = Math.min(tenure, Math.max(0, Math.round(input.already_paid_months || 0)));
 
   for (let i = 1; i <= tenure; i++) {
     const dueDate = addMonthsYMD(input.start_date, i, input.day_of_month_due);
     // Admin fees are billed on the first installment slice if not paid upfront
     const sliceFee = i === 1 ? adminFees : 0;
+    const monthlyPrincipal = principalParts[i - 1];
+    const monthlyInterest = interestParts[i - 1];
     const totalSlice = Number((monthlyPrincipal + monthlyInterest + sliceFee).toFixed(2));
     const paidAlready = i <= alreadyPaid;
 
@@ -1509,13 +1536,21 @@ export async function updateInstallmentPlan(
   const remainingInterest = rebuildWholePlan
     ? charges.total_interest
     : Number((remainingPrincipal * (interestRate / 100) * (monthsLeft / 12)).toFixed(2));
-  const monthlyPrincipal = Number((remainingPrincipal / monthsLeft).toFixed(2));
-  const monthlyInterest = Number((remainingInterest / monthsLeft).toFixed(2));
+  const principalParts = splitAmountAcrossPeriods(remainingPrincipal, monthsLeft);
+  const interestParts = splitAmountAcrossPeriods(remainingInterest, monthsLeft);
   const firstSlice = schedules[0];
   const feeStillOpen = firstSlice?.status === 'upcoming';
 
-  for (const slice of upcoming) {
-    const fee = feeStillOpen && slice.installment_number === 1 ? charges.admin_fees : slice.installment_number === 1 ? slice.fee_amount : 0;
+  for (let i = 0; i < upcoming.length; i++) {
+    const slice = upcoming[i];
+    const monthlyPrincipal = principalParts[i];
+    const monthlyInterest = interestParts[i];
+    const fee =
+      feeStillOpen && slice.installment_number === 1
+        ? charges.admin_fees
+        : slice.installment_number === 1
+          ? slice.fee_amount
+          : 0;
     const total = Number((monthlyPrincipal + monthlyInterest + fee).toFixed(2));
     await db.runAsync(
       `UPDATE installment_schedules
@@ -1678,14 +1713,13 @@ export async function settleInstallmentPlanEarly(input: {
   if (unpaidSlices.length === 0) return 0;
 
   const remainingPrincipal = unpaidSlices.reduce((acc, s) => acc + s.principal_amount, 0);
-  const remainingInterest = unpaidSlices.reduce(
-    (acc, s) => acc + s.interest_amount + s.fee_amount,
-    0
-  );
+  // Interest rebate waives remaining interest only; admin fees stay unless separately waived.
+  const remainingInterest = unpaidSlices.reduce((acc, s) => acc + s.interest_amount, 0);
+  const remainingFees = unpaidSlices.reduce((acc, s) => acc + s.fee_amount, 0);
   const rebateRatio = Math.min(100, Math.max(0, input.interest_rebate_percent)) / 100;
   const discountedInterest = remainingInterest * (1 - rebateRatio);
   const finalSettlementAmount = Number(
-    (remainingPrincipal + discountedInterest + input.early_penalty_fee).toFixed(2)
+    (remainingPrincipal + discountedInterest + remainingFees + input.early_penalty_fee).toFixed(2)
   );
 
   let settleCharge = finalSettlementAmount;
@@ -1779,9 +1813,12 @@ export async function recordTransaction(input: {
       'SELECT currency_code FROM debit_accounts WHERE id = ?;',
       [input.to_account_id]
     );
-    if (input.to_amount && input.to_amount > 0) {
+    if (fromAcc && toAcc && fromAcc.currency_code === toAcc.currency_code) {
+      // Same currency: credit what was debited (ignore a mismatched to_amount).
+      credited = input.amount;
+    } else if (input.to_amount && input.to_amount > 0) {
       credited = input.to_amount;
-    } else if (fromAcc && toAcc && fromAcc.currency_code !== toAcc.currency_code) {
+    } else if (fromAcc && toAcc) {
       credited = convertMoney(input.amount, fromAcc.currency_code, toAcc.currency_code, rates);
     }
   }
@@ -2287,7 +2324,8 @@ export async function deleteInvestment(id: string, opts?: { putMoneyBack?: boole
 
 /**
  * Sells, cashes out, or takes a matured holding back into a bank or cash account.
- * The holding leaves the list and the money arrives in the chosen account.
+ * A full cash-out removes the holding; a partial amount leaves the rest at a
+ * proportionally lower value (and cost).
  */
 export async function sellInvestment(input: {
   investment_id: string;
@@ -2310,7 +2348,11 @@ export async function sellInvestment(input: {
   );
   if (!acc) throw new Error(t('Add a bank or cash account first'));
 
-  const credited = convertMoney(input.amount, inv.currency_code, acc.currency_code, rates);
+  const valuation = Math.max(0, Number(inv.current_valuation) || 0);
+  const sellAmount = Math.min(input.amount, valuation > 0 ? valuation : input.amount);
+  const fullSell = valuation <= 0 || sellAmount >= valuation - 0.005;
+
+  const credited = convertMoney(sellAmount, inv.currency_code, acc.currency_code, rates);
   await db.runAsync(
     `UPDATE debit_accounts SET current_balance = current_balance + ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
     [credited, ts, acc.id]
@@ -2334,9 +2376,33 @@ export async function sellInvestment(input: {
       ts,
     ]
   );
+
+  if (fullSell) {
+    await db.runAsync(
+      `UPDATE investments SET deleted_at = ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+      [ts, ts, inv.id]
+    );
+    return;
+  }
+
+  const ratio = valuation > 0 ? sellAmount / valuation : 1;
+  const newValuation = Number((valuation - sellAmount).toFixed(2));
+  const newPrincipal = Number((Math.max(0, inv.principal_cost) * (1 - ratio)).toFixed(2));
+  let metadataJson = inv.metadata_json;
+  try {
+    const meta = JSON.parse(inv.metadata_json || '{}') as InvestmentMetadata;
+    if (typeof meta.weight_grams === 'number' && meta.weight_grams > 0) {
+      meta.weight_grams = Number((meta.weight_grams * (1 - ratio)).toFixed(4));
+      metadataJson = JSON.stringify(meta);
+    }
+  } catch {
+    // Keep original metadata if it is not valid JSON.
+  }
   await db.runAsync(
-    `UPDATE investments SET deleted_at = ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
-    [ts, ts, inv.id]
+    `UPDATE investments
+     SET current_valuation = ?, principal_cost = ?, metadata_json = ?, updated_at = ?, sync_status = 'pending'
+     WHERE id = ?;`,
+    [newValuation, newPrincipal, metadataJson, ts, inv.id]
   );
 }
 

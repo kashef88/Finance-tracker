@@ -369,7 +369,7 @@ export default function HomeScreen() {
                 subtitle={`${item.subtitle} · ${formatDateShort(item.due_date)}`}
                 amount={`${item.is_inflow ? '+' : ''}${formatCurrency(item.amount, item.currency_code)}`}
                 amountColor={item.is_inflow ? '#34D399' : undefined}
-                actionLabel={item.is_inflow ? t('Received') : t('Mark paid')}
+                actionLabel={item.is_inflow ? t('Mark received') : t('Mark paid')}
                 actionLoading={busyId === item.id}
                 onPress={() => openSettle(item)}
                 onAction={() => handleQuickSettle(item)}
