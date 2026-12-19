@@ -1,5 +1,5 @@
 import { parseVoiceTransaction, spokenNumbersToDigits } from '@/src/services/voiceTransactionParser';
-import { pickHeardTranscript, speechLocale } from '@/src/services/speechListen';
+import { defaultSpeechChoice, pickHeardTranscript, speechLocale } from '@/src/services/speechListen';
 import { restoreClock, setToday } from '@/test-utils/clock';
 
 beforeEach(() => setToday('2026-12-16T10:00:00'));
@@ -124,6 +124,23 @@ describe('voice transaction parser', () => {
     });
   });
 
+  test('English recognition of Egyptian Arabic still finds the spend', () => {
+    const r = parseVoiceTransaction('saraft metein geneh men cash', options);
+    expect(r).toMatchObject({
+      type: 'expense',
+      amount: 200,
+      from_account_id: 'cash',
+    });
+  });
+
+  test('نقدي is the cash wallet', () => {
+    const r = parseVoiceTransaction('صرفت 80 من نقدي على الأكل', {
+      ...options,
+      debitAccounts: [{ id: 'cash', name: 'نقدي', bank_name: '', account_type: 'cash' }] as any,
+    });
+    expect(r).toMatchObject({ amount: 80, from_account_id: 'cash', category: 'Food & Dining' });
+  });
+
   test('yesterday is stored as the previous day', () => {
     const r = parseVoiceTransaction('spent 30 on coffee yesterday', options);
     expect(r.date).toBe('2026-12-15');
@@ -142,6 +159,10 @@ describe('speech language choice', () => {
     expect(speechLocale('ar')).toBe('ar-EG');
   });
 
+  test('Both is the default whenever one recording can be heard in both languages', () => {
+    expect(defaultSpeechChoice(true)).toBe('both');
+  });
+
   test('the transcript that makes a transaction wins', () => {
     const heard = pickHeardTranscript(
       ['spent groceries', 'صرفت متين جنيه على الأكل من الكاش'],
@@ -156,5 +177,13 @@ describe('speech language choice', () => {
       options
     );
     expect(heard).toContain('250');
+  });
+
+  test('a full Arabic spend beats a short English mishear of the same clip', () => {
+    const heard = pickHeardTranscript(
+      ['spent 50', 'صرفت متين جنيه على الأكل من الكاش'],
+      options
+    );
+    expect(heard).toContain('متين');
   });
 });
