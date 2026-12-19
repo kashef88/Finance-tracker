@@ -147,10 +147,70 @@ function normalizeDigits(text: string): string {
   return text.replace(/[٠-٩٫٬]/g, (ch) => ARABIC_DIGITS[ch] ?? ch);
 }
 
+/** Latin spellings English speech recognition often returns for Egyptian Arabic. */
+const ARABIZI: Record<string, string> = {
+  saraft: 'صرفت',
+  sarafti: 'صرفت',
+  asraft: 'صرفت',
+  sarraft: 'صرفت',
+  dafa3t: 'دفعت',
+  dafaet: 'دفعت',
+  dafaat: 'دفعت',
+  dafat: 'دفعت',
+  ishtareit: 'اشتريت',
+  ishtaret: 'اشتريت',
+  eshtaret: 'اشتريت',
+  gebt: 'جبت',
+  gibt: 'جبت',
+  hawelt: 'حولت',
+  hawwelt: 'حولت',
+  '7awelt': 'حولت',
+  abad: 'قبضت',
+  abadte: 'قبضت',
+  '2abad': 'قبضت',
+  abadtt: 'قبضت',
+  moratab: 'مرتب',
+  muratab: 'مرتب',
+  elmoratab: 'المرتب',
+  mia: 'مية',
+  meya: 'مية',
+  maya: 'مية',
+  meyya: 'مية',
+  metein: 'متين',
+  meten: 'متين',
+  metin: 'متين',
+  alf: 'الف',
+  alef: 'الف',
+  alfein: 'الفين',
+  khamseen: 'خمسين',
+  khamsin: 'خمسين',
+  eshreen: 'عشرين',
+  ashreen: 'عشرين',
+  talateen: 'تلاتين',
+  geneh: 'جنيه',
+  gineh: 'جنيه',
+  geneih: 'جنيه',
+  guinea: 'جنيه',
+  elkash: 'كاش',
+  elcash: 'كاش',
+  tawfeer: 'توفير',
+  tawfir: 'توفير',
+  elakl: 'الأكل',
+  akl: 'أكل',
+  men: 'من',
+  '3al': 'على',
+  '3ala': 'على',
+  ala: 'على',
+};
+
+export function expandArabizi(text: string): string {
+  return text.replace(/[A-Za-z0-9']+/g, (word) => ARABIZI[word.toLowerCase()] ?? word);
+}
+
 function detectCurrency(token?: string | null): string | null {
   if (!token) return null;
   const t = token.trim().toLowerCase();
-  if (/^(egp|le|l\.e\.?|pound|pounds|جنيه|جنيهات|ج\.?م\.?|جم)$/i.test(t)) return 'EGP';
+  if (/^(egp|le|l\.e\.?|pound|pounds|جنيه|جنيهات|ج\.?م\.?|جم|geneh|gineh|geneih|guinea)$/i.test(t)) return 'EGP';
   if (/^(usd|\$|us\$|dollar|dollars|دولار)$/i.test(t)) return 'USD';
   if (/^(eur|€|euro|euros|يورو)$/i.test(t)) return 'EUR';
   if (/^(sar|sr|riyal|riyals|ريال)$/i.test(t)) return 'SAR';
@@ -383,7 +443,7 @@ function detectType(text: string): 'expense' | 'income' | 'transfer' {
   const income =
     /\b(salary|paycheck|payroll|bonus|refund|cashback|received|deposited|earned|income|got paid)\b/.test(lower) ||
     /\b(got|received)\b.+\b(salary|bonus|refund|pay|payment)\b/.test(lower) ||
-    /(راتب|مرتب|مكافأة|مكافاه|استلمت|قبضت|جالي|جالى|مرتبى|مرتبي)/.test(text);
+    /(راتب|مرتب|مكافأة|مكافاه|استلمت|قبضت|جالي|جالى|مرتبى|مرتبي|دخلي)/.test(text);
   if (income && !/\b(spent|paid for|bought)\b/.test(lower)) {
     return 'income';
   }
@@ -454,7 +514,7 @@ function aliasesFor(accounts: DebitAccount[], cards: CreditCardComputed[]): Alia
     const names = [acc.name, acc.bank_name, acc.account_type === 'cash' ? 'cash' : '', acc.account_type === 'wallet' ? 'wallet' : '']
       .map((n) => n.trim().toLowerCase())
       .filter((n) => n.length >= 2);
-    if (acc.account_type === 'cash') names.push('cash', 'نقدي', 'كاش');
+    if (acc.account_type === 'cash') names.push('cash', 'نقدي', 'كاش', 'فلوس');
     if (acc.account_type === 'wallet') names.push('wallet', 'محفظة', 'محفظه');
     if (acc.account_type === 'savings') names.push('savings', 'توفير', 'التوفير');
     if (acc.account_type === 'checking') names.push('checking', 'جاري', 'الجاري');
@@ -532,8 +592,8 @@ function guessCategory(title: string, text: string, type: 'expense' | 'income' |
     if (/dividend|yield|interest|عائد|فائدة/.test(hay)) return 'Investment Return';
     return 'Other';
   }
-  if (/grocer|supermarket|carrefour|كارفور|سوق|سوبر/.test(hay)) return 'Groceries';
-  if (/coffee|cafe|restaurant|lunch|dinner|breakfast|food|مطعم|قهوة|كافيه|اكل|أكل/.test(hay)) return 'Food & Dining';
+  if (/grocer|supermarket|carrefour|كارفور|سوق|سوبر|طلبات البيت/.test(hay)) return 'Groceries';
+  if (/coffee|cafe|restaurant|lunch|dinner|breakfast|food|مطعم|قهوة|كافيه|اكل|أكل|فطار|غدا|عشا/.test(hay)) return 'Food & Dining';
   if (/uber|careem|taxi|fuel|gas|petrol|metro|bus|مواصلات|بنزين|تاكسي/.test(hay)) return 'Transport & Fuel';
   if (/electric|water|gas bill|internet|phone|bill|كهرباء|مياه|فاتورة|نت/.test(hay)) return 'Bills & Utilities';
   if (/netflix|spotify|subscription|اشتراك/.test(hay)) return 'Subscriptions';
@@ -576,9 +636,10 @@ export function parseVoiceTransaction(
   }
 ): ParsedVoiceTransaction {
   const raw = heard.trim();
-  const prepared = splitArabicClitics(normalizeDigits(raw).replace(/\s+/g, ' ').trim());
+  const hinted = expandArabizi(raw);
+  const prepared = splitArabicClitics(normalizeDigits(hinted).replace(/\s+/g, ' ').trim());
   const normalized = spokenNumbersToDigits(prepared);
-  const type = detectType(raw + ' ' + prepared + ' ' + normalized);
+  const type = detectType(raw + ' ' + hinted + ' ' + prepared + ' ' + normalized);
   const { amount, currency } = extractAmountAndCurrency(normalized);
   const aliases = aliasesFor(options.debitAccounts, options.creditCards);
   const date = extractDate(raw);
@@ -642,7 +703,7 @@ export function parseVoiceTransaction(
     }
   }
 
-  const category = guessCategory('', raw + ' ' + prepared + ' ' + normalized, type);
+  const category = guessCategory('', raw + ' ' + hinted + ' ' + prepared + ' ' + normalized, type);
   const title = extractTitle(prepared, type, category);
   const needsAccount =
     type === 'transfer' ? !fromId || !toId : type === 'income' ? !toId : !fromId;

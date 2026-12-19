@@ -1000,6 +1000,7 @@ export const AR: Record<string, string> = {
   'Heard: {a}. Could not find an amount. Say the amount, or type it below.': 'سمعنا: {a}. لم نجد مبلغًا. قل المبلغ أو اكتبه بالأسفل.',
   'Didn’t catch that. Try again and say the amount.': 'لم نسمع ذلك. حاول مرة أخرى واذكر المبلغ.',
   'Could not hear that. Try again.': 'تعذّر سماع ذلك. حاول مرة أخرى.',
+  'No microphone was found. Check it, then try again.': 'لم يتم العثور على ميكروفون. تأكد منه ثم حاول مرة أخرى.',
   'Allow the microphone and speech recognition in Settings to add by voice.': 'اسمح بالميكروفون والتعرّف على الكلام من الإعدادات للإضافة بالصوت.',
   'Speech recognition is not available on this device. Turn on Siri and Dictation, then try again.': 'التعرّف على الكلام غير متاح على هذا الجهاز. شغّل سيري والإملاء ثم حاول مرة أخرى.',
   'Voice entry needs a development build of this app. Expo Go cannot hear the microphone for this.': 'الإضافة بالصوت تحتاج نسخة تطوير من التطبيق. Expo Go لا يستطيع استخدام الميكروفون لهذا.',
@@ -1011,4 +1012,6 @@ export const AR: Record<string, string> = {
   'Say something like “Spent 250 on groceries from cash” or “صرفت ٢٥٠ على الأكل من الكاش”.': 'قل مثلًا: «Spent 250 on groceries from cash» أو «صرفت ٢٥٠ على الأكل من الكاش».',
   'Speak English or Egyptian Arabic. The app language does not matter. You will check it before it is saved.': 'اتكلم إنجليزي أو مصري. لغة التطبيق مش مهمة. هتراجع العملية قبل ما تتحفظ.',
   'Choose English or Egyptian Arabic, then speak. You will check it before it is saved.': 'اختار إنجليزي أو مصري، وبعدين اتكلم. هتراجع العملية قبل ما تتحفظ.',
+  'Choose English or Egyptian Arabic, then speak. The app language does not matter. You will check it before it is saved.':
+    'اختار إنجليزي أو مصري، وبعدين اتكلم. لغة التطبيق مش مهمة. هتراجع العملية قبل ما تتحفظ.',
 };
