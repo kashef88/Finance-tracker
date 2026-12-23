@@ -288,7 +288,7 @@ export default function AccountsAndCardsScreen() {
           ? updateCreditCard(target.id, {
               name: cardName,
               bank_name: cardBank.trim() || cardName.trim(),
-              last_four: cardLastFour || '0000',
+              last_four: cardLastFour.trim(),
               credit_limit: Number(cardLimit) || 0,
               statement_day: clampDay(cardStmtDay, 25),
               due_day: clampDay(cardDueDay, 15),
@@ -300,7 +300,7 @@ export default function AccountsAndCardsScreen() {
           : createCreditCard({
               name: cardName,
               bank_name: cardBank.trim() || cardName.trim(),
-              last_four: cardLastFour || '0000',
+              last_four: cardLastFour.trim(),
               credit_limit: Number(cardLimit) || 0,
               statement_day: clampDay(cardStmtDay, 25),
               due_day: clampDay(cardDueDay, 15),
@@ -678,8 +678,8 @@ export default function AccountsAndCardsScreen() {
               recurringIncomes.map((inc, i) => {
                 const payday = computeNextPayday(inc.day_of_month, settings.custom_holidays);
                 const dateNote = payday.shifted
-                  ? t('Next: {a} ({b})', { a: formatPaydayShort(payday.adjustedDate), b: payday.reason })
-                  : t('Next: {a}', { a: formatPaydayShort(payday.adjustedDate) });
+                  ? t('Next: {a} ({b})', { a: formatDateShort(payday.adjustedDate), b: payday.reason })
+                  : t('Next: {a}', { a: formatDateShort(payday.adjustedDate) });
                 return (
                   <ListRow
                     key={inc.id}
@@ -692,14 +692,6 @@ export default function AccountsAndCardsScreen() {
                     onPress={() => openEditIncome(inc)}
                     action={
                       <View style={{ flexDirection: 'row', gap: 4 }}>
-                        <Button
-                          size="sm"
-                          variant="plain"
-                          icon="create-outline"
-                          label={t('Edit')}
-                          onPress={() => openEditIncome(inc)}
-                          accessibilityLabel={t('Edit {a}', { a: inc.title })}
-                        />
                         <Button
                           size="sm"
                           variant="secondary"
@@ -1092,7 +1084,14 @@ function CreditCardPanel({
 
   return (
     <Card style={{ gap: space.md }}>
-      <View style={s.art} accessibilityLabel={t('{a} {b} ending {c}', { a: card.bank_name, b: card.name, c: card.last_four })}>
+      <View
+        style={s.art}
+        accessibilityLabel={
+          card.last_four
+            ? t('{a} {b} ending {c}', { a: card.bank_name, b: card.name, c: card.last_four })
+            : `${card.bank_name} ${card.name}`
+        }
+      >
         <View style={[s.artTop, { justifyContent: 'flex-end' }]}>
           <View style={s.artBadge}>
             <Text style={[s.artBadgeText, tabular]}>{card.utilization_percent}% used</Text>
@@ -1102,7 +1101,7 @@ function CreditCardPanel({
           {card.name}
         </Text>
         <View style={s.artBottom}>
-          <Text style={[s.artPan, tabular]}>•••• {card.last_four}</Text>
+          {card.last_four ? <Text style={[s.artPan, tabular]}>•••• {card.last_four}</Text> : <View />}
           <View style={s.artLeft}>
             <Text style={s.artLeftLabel}>{t('Left to spend')}</Text>
             <Text style={[s.artLeftValue, tabular]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>

@@ -1059,6 +1059,7 @@ export const AR: Record<string, string> = {
   'Open Money, add the card, then come back to this plan.': 'افتح المال، أضف البطاقة، ثم ارجع لهذا القسط.',
   'Monthly payments come out of a bank or cash account.': 'الأقساط الشهرية تُخصم من حساب بنكي أو نقدي.',
   'Add the pay-later app first, then come back to this plan.': 'أضف تطبيق التقسيط أولًا، ثم ارجع لهذا القسط.',
+  'Add the pay-later app first. After you save it, this plan comes back.': 'أضف تطبيق التقسيط أولًا. بعد الحفظ يرجع نموذج هذا القسط.',
   'Add a credit card on Money first.': 'أضف بطاقة ائتمان من تبويب المال أولًا.',
   'Add a bank or cash account on Money first.': 'أضف حسابًا بنكيًا أو نقديًا من تبويب المال أولًا.',
   'Add an account': 'أضف حسابًا',

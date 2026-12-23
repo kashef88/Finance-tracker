@@ -32,7 +32,7 @@ import {
   MicrofinanceProviderComputed,
   PaymentSourceType,
 } from '@/src/types/finance';
-import { formatCurrency, formatDateShort, formatMonthShort, todayYMD } from '@/src/utils/format';
+import { daysBetweenTodayAnd, formatCurrency, formatDateShort, formatMonthShort, todayYMD } from '@/src/utils/format';
 import {
   Button,
   Card,
@@ -1021,7 +1021,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
               />
             ) : (
               <View style={{ gap: space.sm }}>
-                <Text style={s.meta}>{t('Add the pay-later app first, then come back to this plan.')}</Text>
+                <Text style={s.meta}>{t('Add the pay-later app first. After you save it, this plan comes back.')}</Text>
                 <Button
                   icon="add"
                   label={t('Add a pay-later service')}
@@ -1402,13 +1402,18 @@ export default function InstallmentsAndMicrofinanceScreen() {
         }
       >
         {payingSlice ? (
-          <FormGroup label={t('Pay from')}>
-            <ChoiceChips
-              value={slicePayFrom}
-              onChange={setSlicePayFrom}
-              options={slicePayOptions(payingSlice.plan)}
-            />
-          </FormGroup>
+          <>
+            {daysBetweenTodayAnd(payingSlice.slice.due_date) > 0 ? (
+              <Text style={s.meta}>{t('This is not due yet. Pay it now only if the money already left.')}</Text>
+            ) : null}
+            <FormGroup label={t('Pay from')}>
+              <ChoiceChips
+                value={slicePayFrom}
+                onChange={setSlicePayFrom}
+                options={slicePayOptions(payingSlice.plan)}
+              />
+            </FormGroup>
+          </>
         ) : null}
       </Sheet>
     </>

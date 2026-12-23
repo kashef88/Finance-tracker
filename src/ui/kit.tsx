@@ -62,11 +62,11 @@ export function Screen({
 
   return (
     <ScrollView
-      style={{ flex: 1, backgroundColor: c.bg }}
+      style={{ flex: 1, backgroundColor: c.bg, marginBottom: hasSidebar ? 0 : 80 }}
       contentContainerStyle={{
         paddingHorizontal: gutter,
         paddingTop: space.md,
-        paddingBottom: hasSidebar ? space.xxl + 56 : space.xxl + 120,
+        paddingBottom: space.xxl,
         alignItems: 'center',
       }}
       keyboardShouldPersistTaps="handled"

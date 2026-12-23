@@ -621,17 +621,6 @@ export function InvestmentsSection() {
           </View>
         ) : null}
 
-        {currencies.length > 1 ? (
-          <View style={{ gap: 6 }}>
-            <Text style={s.fieldLabel}>{t('Currency')}</Text>
-            <ChoiceChips
-              value={invCurrency}
-              onChange={setInvCurrency}
-              options={currencies.map((cur) => ({ value: cur.code, label: cur.code }))}
-            />
-          </View>
-        ) : null}
-
         <Field
           label={t('Name')}
           value={invName}
@@ -672,6 +661,17 @@ export function InvestmentsSection() {
           ) : null}
         </FieldRow>
 
+        {currencies.length > 1 ? (
+          <View style={{ gap: 6 }}>
+            <Text style={s.fieldLabel}>{t('Currency')}</Text>
+            <ChoiceChips
+              value={invCurrency}
+              onChange={setInvCurrency}
+              options={currencies.map((cur) => ({ value: cur.code, label: cur.code }))}
+            />
+          </View>
+        ) : null}
+
         {!editingFullInv ? (
           <>
             <View style={{ gap: 6 }}>
@@ -704,7 +704,6 @@ export function InvestmentsSection() {
 
         {assetType === 'cd_tbill' ? (
           <>
-            <Field label={t('Bank (optional)')} value={cdBank} onChangeText={setCdBank} placeholder={t('e.g. NBE')} />
             <FieldRow>
               <Field
                 style={s.rowField}
@@ -725,6 +724,7 @@ export function InvestmentsSection() {
                 onChangeText={setCdMonths}
               />
             </FieldRow>
+            <Field label={t('Bank (optional)')} value={cdBank} onChangeText={setCdBank} placeholder={t('e.g. NBE')} />
             <Field
               label={t('Started on')}
               hint={t('Year-month-day, for example 2026-03-15')}
