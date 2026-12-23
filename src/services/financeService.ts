@@ -2694,7 +2694,7 @@ export async function getUpcomingObligations(daysHorizon = 45): Promise<
       id: `bill-${bill.id}`,
       kind: 'recurring_bill',
       title: bill.title,
-      subtitle: t('{a} · every month on day {b}', { a: t(bill.category), b: bill.day_of_month }),
+      subtitle: t('{a} · day {b}', { a: t(bill.category), b: bill.day_of_month }),
       due_date: bill.next_due_date,
       days_until_due: daysUntil,
       amount: bill.amount,

@@ -45,6 +45,7 @@ export default function QuickEntryModal() {
   const incomingSms = typeof params.sms === 'string' ? params.sms.trim() : '';
   const shouldAutoSave = params.autoSave === '1' || params.autoSave === 'true';
   const startVoice = params.voice === '1' || params.voice === 'true';
+  const [voiceOpen, setVoiceOpen] = useState(startVoice);
 
   const initialParsed = incomingSms
     ? parseBankSms(incomingSms, {
@@ -367,6 +368,12 @@ export default function QuickEntryModal() {
     const numAmount = evaluateAmountExpression(amount) ?? 0;
     const next: Errors = {};
     if (!numAmount || numAmount <= 0) next.amount = t('Enter an amount above zero.');
+    if (mode === 'expense' && debitAccounts.length + creditCards.length === 0) {
+      next.accounts = t('Add a bank account or card first.');
+    }
+    if ((mode === 'income' || mode === 'transfer') && debitAccounts.length === 0) {
+      next.accounts = t('Add a bank or cash account first.');
+    }
     if (mode === 'transfer') {
       const from = fromId || debitAccounts[0]?.id;
       const to = toDebitId || debitAccounts[1]?.id;
@@ -488,74 +495,6 @@ export default function QuickEntryModal() {
             ]}
           />
 
-          <VoiceEntry
-            ref={voiceRef}
-            autoStart={startVoice && !incomingSms}
-            creditCards={creditCards}
-            debitAccounts={debitAccounts}
-            baseCurrency={settings.base_currency}
-            onParsed={applyVoice}
-          />
-
-          {voiceConfirm?.amount ? (
-            <View style={s.voiceConfirm}>
-              <Text style={s.voiceConfirmTitle}>{t('Check this before saving')}</Text>
-              <Text style={s.voiceConfirmBody}>
-                {[
-                  voiceConfirm.type === 'expense' ? t('Expense') : voiceConfirm.type === 'income' ? t('Income') : t('Transfer'),
-                  formatCurrency(voiceConfirm.amount, voiceConfirm.currency_code || settings.base_currency),
-                  voiceConfirm.title,
-                  voiceConfirm.type === 'income'
-                    ? voiceConfirm.to_account_label
-                    : voiceConfirm.type === 'transfer'
-                    ? [voiceConfirm.from_account_label, voiceConfirm.to_account_label].filter(Boolean).join(' → ')
-                    : voiceConfirm.from_account_label,
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </Text>
-              <Text style={s.hint}>{t('Heard: {a}', { a: voiceConfirm.heard })}</Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
-                <Button
-                  size="sm"
-                  icon="checkmark"
-                  label={
-                    voiceConfirm.type === 'expense'
-                      ? t('Save expense')
-                      : voiceConfirm.type === 'income'
-                      ? t('Save income')
-                      : t('Save transfer')
-                  }
-                  loading={saving}
-                  onPress={handleSave}
-                />
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  label={t('Change details')}
-                  onPress={() => setVoiceConfirm(null)}
-                />
-                <Button
-                  size="sm"
-                  variant="plain"
-                  icon="mic-outline"
-                  label={t('Say it again')}
-                  onPress={() => {
-                    setVoiceConfirm(null);
-                    voiceRef.current?.start();
-                  }}
-                />
-              </View>
-            </View>
-          ) : null}
-
-          {smsStatus ? (
-            <View style={s.smsBanner}>
-              <Text style={s.smsBannerText}>{smsStatus}</Text>
-            </View>
-          ) : null}
-
-          {/* Amount */}
           <View style={{ gap: 6 }}>
             <View style={[s.amountBox, errors.amount ? { borderColor: c.due } : null]}>
               <View style={s.amountHead}>
@@ -676,6 +615,83 @@ export default function QuickEntryModal() {
             {errors.amount ? <Text style={s.error}>{errors.amount}</Text> : null}
           </View>
 
+          {voiceOpen ? (
+            <VoiceEntry
+              ref={voiceRef}
+              autoStart={!incomingSms}
+              creditCards={creditCards}
+              debitAccounts={debitAccounts}
+              baseCurrency={settings.base_currency}
+              onParsed={applyVoice}
+            />
+          ) : (
+            <Button
+              variant="secondary"
+              icon="mic-outline"
+              label={t('Add by voice')}
+              onPress={() => setVoiceOpen(true)}
+              full
+            />
+          )}
+
+          {voiceConfirm?.amount ? (
+            <View style={s.voiceConfirm}>
+              <Text style={s.voiceConfirmTitle}>{t('Check this before saving')}</Text>
+              <Text style={s.voiceConfirmBody}>
+                {[
+                  voiceConfirm.type === 'expense' ? t('Expense') : voiceConfirm.type === 'income' ? t('Income') : t('Transfer'),
+                  formatCurrency(voiceConfirm.amount, voiceConfirm.currency_code || settings.base_currency),
+                  voiceConfirm.title,
+                  voiceConfirm.type === 'income'
+                    ? voiceConfirm.to_account_label
+                    : voiceConfirm.type === 'transfer'
+                    ? [voiceConfirm.from_account_label, voiceConfirm.to_account_label].filter(Boolean).join(' → ')
+                    : voiceConfirm.from_account_label,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
+              <Text style={s.hint}>{t('Heard: {a}', { a: voiceConfirm.heard })}</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                <Button
+                  size="sm"
+                  icon="checkmark"
+                  label={
+                    voiceConfirm.type === 'expense'
+                      ? t('Save expense')
+                      : voiceConfirm.type === 'income'
+                      ? t('Save income')
+                      : t('Save transfer')
+                  }
+                  loading={saving}
+                  onPress={handleSave}
+                />
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  label={t('Change details')}
+                  onPress={() => setVoiceConfirm(null)}
+                />
+                <Button
+                  size="sm"
+                  variant="plain"
+                  icon="mic-outline"
+                  label={t('Say it again')}
+                  onPress={() => {
+                    setVoiceConfirm(null);
+                    voiceRef.current?.start();
+                  }}
+                />
+              </View>
+            </View>
+          ) : null}
+
+          {smsStatus ? (
+            <View style={s.smsBanner}>
+              <Text style={s.smsBannerText}>{smsStatus}</Text>
+            </View>
+          ) : null}
+
           {mode === 'expense' || mode === 'income' ? (
             <Group label={t('Category')}>
               <ChoiceChips
@@ -744,8 +760,16 @@ export default function QuickEntryModal() {
                   options={paidWithOptions}
                 />
               ) : (
-                <Text style={s.hint}>{t('Add a bank account or card to choose where it was paid from.')}</Text>
+                <View style={{ gap: space.sm }}>
+                  <Text style={s.hint}>{t('Add a bank account or card before you save a spend.')}</Text>
+                  <Button
+                    icon="add"
+                    label={t('Add an account')}
+                    onPress={() => router.replace({ pathname: '/accounts', params: { add: 'debit' } })}
+                  />
+                </View>
               )}
+              {errors.accounts && mode === 'expense' ? <Text style={s.error}>{errors.accounts}</Text> : null}
             </Group>
           ) : null}
 
@@ -779,7 +803,15 @@ export default function QuickEntryModal() {
           ) : null}
 
           {(mode === 'income' || mode === 'transfer') && debitOptions.length === 0 ? (
-            <Text style={s.hint}>{t('Add a bank or cash account first.')}</Text>
+            <View style={{ gap: space.sm }}>
+              <Text style={s.hint}>{t('Add a bank or cash account first.')}</Text>
+              <Button
+                icon="add"
+                label={t('Add an account')}
+                onPress={() => router.replace({ pathname: '/accounts', params: { add: 'debit' } })}
+              />
+              {errors.accounts ? <Text style={s.error}>{errors.accounts}</Text> : null}
+            </View>
           ) : null}
 
           <View style={{ alignItems: 'flex-start' }}>

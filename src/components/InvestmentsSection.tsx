@@ -102,8 +102,8 @@ export function InvestmentsSection() {
   const [invName, setInvName] = useState('');
   const [invPrincipal, setInvPrincipal] = useState('');
   const [invValuation, setInvValuation] = useState('');
-  const [cdBank, setCdBank] = useState('NBE');
-  const [cdRate, setCdRate] = useState('27');
+  const [cdBank, setCdBank] = useState('');
+  const [cdRate, setCdRate] = useState('');
   const [cdMonths, setCdMonths] = useState('12');
   const [goldKarat, setGoldKarat] = useState<'24K' | '21K' | '18K'>('24K');
   const [goldGrams, setGoldGrams] = useState('');
@@ -193,6 +193,8 @@ export function InvestmentsSection() {
     setCdFrequency('monthly');
     setPayoutAccountId(debitAccounts[0]?.id || '');
     setCdMonths('12');
+    setCdBank('');
+    setCdRate('');
   };
 
   const openAddInvestment = () => {
@@ -208,7 +210,7 @@ export function InvestmentsSection() {
     setInvPrincipal(String(inv.principal_cost));
     setInvValuation(String(inv.current_valuation));
     setCdBank(inv.metadata.bank_name || '');
-    setCdRate(String(inv.metadata.interest_rate_annual ?? '20'));
+    setCdRate(String(inv.metadata.interest_rate_annual ?? ''));
     const start = inv.metadata.start_date || todayYMD();
     const end = inv.metadata.maturity_date;
     let months = 12;
@@ -238,7 +240,7 @@ export function InvestmentsSection() {
       t('Delete {a}?', { a: editingFullInv.name }),
       editingFullInv.metadata.paid_from_debit_account_id
         ? t('This removes it and puts the original amount back into the account it came from.')
-        : t('This removes this holding from your portfolio.'),
+        : t('This removes this item from your savings and gold list.'),
       'Delete',
       true
     );
@@ -271,7 +273,11 @@ export function InvestmentsSection() {
         notify(t('Add the amount'), t('Enter how much you put into this certificate.'));
         return;
       }
-      const rate = Number(cdRate) || 20;
+      if (!(Number(cdRate) > 0)) {
+        notify(t('Add the yearly return'), t('Enter the yearly rate the bank pays, for example 27.'));
+        return;
+      }
+      const rate = Number(cdRate);
       const start = /^\d{4}-\d{2}-\d{2}$/.test(cdStart) ? cdStart : todayYMD();
       const payout =
         cdFrequency === 'quarterly'
@@ -291,6 +297,10 @@ export function InvestmentsSection() {
       currentVal = cost;
     } else if (assetType === 'gold') {
       const grams = Number(goldGrams) || 0;
+      if (!(grams > 0)) {
+        notify(t('Add the weight'), t('Enter how many grams of gold you have.'));
+        return;
+      }
       const priceInBase = goldPrice(goldKarat);
       const pricePerGram = convertMoney(priceInBase, base, invCurrency, Object.fromEntries(currencies.map((c) => [c.code, c.is_base ? 1 : c.exchange_rate_to_base])));
       if (!cost && grams > 0) cost = grams * pricePerGram;
@@ -312,6 +322,25 @@ export function InvestmentsSection() {
     if (cost <= 0 && currentVal <= 0) {
       notify(t('Add the amount'), t('Enter what you paid or what it is worth today.'));
       return;
+    }
+
+    if (!editingFullInv && !alreadyOwned) {
+      const paid = debitAccounts.find((a) => a.id === (paidFromId || debitAccounts[0]?.id));
+      if (paid && cost > 0) {
+        const rateMap = Object.fromEntries(currencies.map((cur) => [cur.code, cur.is_base ? 1 : cur.exchange_rate_to_base]));
+        const costInAccount = convertMoney(cost, invCurrency || base, paid.currency_code, rateMap);
+        if (costInAccount > paid.current_balance) {
+          const ok = await confirmAction(
+            t('This is more than {a} has', { a: paid.name }),
+            t('{a} has {b}. Saving will make that balance negative.', {
+              a: paid.name,
+              b: formatCurrency(paid.current_balance, paid.currency_code),
+            }),
+            t('Save anyway')
+          );
+          if (!ok) return;
+        }
+      }
     }
 
     setBusy('create');
@@ -575,7 +604,7 @@ export function InvestmentsSection() {
           setShowAddModal(false);
           setEditingFullInv(null);
         }}
-        title={editingFullInv ? t('Edit holding') : t('Add savings, gold or property')}
+        title={editingFullInv ? t('Edit this item') : t('Add savings, gold or property')}
         primaryLabel={editingFullInv ? t('Save changes') : t('Save item')}
         onPrimary={handleCreateInvestment}
         onDelete={editingFullInv ? handleDeleteInvestment : undefined}
@@ -602,6 +631,46 @@ export function InvestmentsSection() {
             />
           </View>
         ) : null}
+
+        <Field
+          label={t('Name')}
+          value={invName}
+          onChangeText={setInvName}
+          placeholder={
+            assetType === 'cd_tbill'
+              ? t('e.g. NBE 27% certificate')
+              : assetType === 'gold'
+              ? t('e.g. 24K gold bar 20g')
+              : assetType === 'stock_fund'
+              ? t('e.g. Azimut gold fund')
+              : t('e.g. New Cairo apartment')
+          }
+        />
+
+        <FieldRow>
+          <Field
+            style={s.rowField}
+            label={t('Amount paid')}
+            hint={assetType === 'gold' ? t('Leave empty to pay today’s gold price from the account.') : undefined}
+            keyboardType="decimal-pad"
+            inputStyle={tabular}
+            value={invPrincipal}
+            onChangeText={setInvPrincipal}
+            placeholder="0.00"
+          />
+          {assetType !== 'cd_tbill' && assetType !== 'gold' ? (
+            <Field
+              style={s.rowField}
+              label={t('Worth today')}
+              hint={t('Leave empty if the same')}
+              keyboardType="decimal-pad"
+              inputStyle={tabular}
+              value={invValuation}
+              onChangeText={setInvValuation}
+              placeholder="0.00"
+            />
+          ) : null}
+        </FieldRow>
 
         {!editingFullInv ? (
           <>
@@ -633,57 +702,19 @@ export function InvestmentsSection() {
           </>
         ) : null}
 
-        <Field
-          label={t('Name')}
-          value={invName}
-          onChangeText={setInvName}
-          placeholder={
-            assetType === 'cd_tbill'
-              ? t('e.g. NBE 27% certificate')
-              : assetType === 'gold'
-              ? t('e.g. 24K gold bar 20g')
-              : assetType === 'stock_fund'
-              ? t('e.g. Azimut gold fund')
-              : t('e.g. New Cairo apartment')
-          }
-        />
-
-        <FieldRow>
-          <Field
-            style={s.rowField}
-            label={t('Amount paid')}
-            hint={assetType === 'gold' ? t('Leave empty to use today’s price') : undefined}
-            keyboardType="decimal-pad"
-            inputStyle={tabular}
-            value={invPrincipal}
-            onChangeText={setInvPrincipal}
-            placeholder="0.00"
-          />
-          {assetType !== 'cd_tbill' && assetType !== 'gold' ? (
-            <Field
-              style={s.rowField}
-              label={t('Worth today')}
-              hint={t('Leave empty if the same')}
-              keyboardType="decimal-pad"
-              inputStyle={tabular}
-              value={invValuation}
-              onChangeText={setInvValuation}
-              placeholder="0.00"
-            />
-          ) : null}
-        </FieldRow>
-
         {assetType === 'cd_tbill' ? (
           <>
-            <Field label={t('Bank')} value={cdBank} onChangeText={setCdBank} />
+            <Field label={t('Bank (optional)')} value={cdBank} onChangeText={setCdBank} placeholder={t('e.g. NBE')} />
             <FieldRow>
               <Field
                 style={s.rowField}
                 label={t('Yearly return (%)')}
+                hint={t('The yearly rate the bank pays.')}
                 keyboardType="decimal-pad"
                 inputStyle={tabular}
                 value={cdRate}
                 onChangeText={setCdRate}
+                placeholder={t('e.g. 27')}
               />
               <Field
                 style={s.rowField}
@@ -725,15 +756,15 @@ export function InvestmentsSection() {
                 />
               </View>
             ) : null}
-            {Number(invPrincipal) > 0 && cdFrequency !== 'maturity' ? (
+            {Number(invPrincipal) > 0 && Number(cdRate) > 0 && cdFrequency !== 'maturity' ? (
               <Text style={s.preview}>
                 Pays about{' '}
                 {formatCurrency(
                   cdFrequency === 'quarterly'
-                    ? Number((((Number(invPrincipal) || 0) * ((Number(cdRate) || 20) / 100)) / 4).toFixed(2))
+                    ? Number((((Number(invPrincipal) || 0) * ((Number(cdRate) || 0) / 100)) / 4).toFixed(2))
                     : cdFrequency === 'annually'
-                    ? Number((((Number(invPrincipal) || 0) * ((Number(cdRate) || 20) / 100))).toFixed(2))
-                    : Number((((Number(invPrincipal) || 0) * ((Number(cdRate) || 20) / 100)) / 12).toFixed(2)),
+                    ? Number((((Number(invPrincipal) || 0) * ((Number(cdRate) || 0) / 100))).toFixed(2))
+                    : Number((((Number(invPrincipal) || 0) * ((Number(cdRate) || 0) / 100)) / 12).toFixed(2)),
                   invCurrency
                 )}{' '}
                 {cdFrequency === 'quarterly' ? t('every 3 months') : cdFrequency === 'annually' ? t('a year') : t('a month')}
@@ -761,7 +792,8 @@ export function InvestmentsSection() {
               />
             </View>
             <Field
-              label={t('Weight (grams)')}
+              label={t('Weight in grams')}
+              hint={t('How many grams you have.')}
               keyboardType="decimal-pad"
               inputStyle={tabular}
               value={goldGrams}

@@ -125,8 +125,8 @@ export function OnboardingFlow() {
           s.scroll,
           {
             paddingHorizontal: gutter,
-            paddingTop: Math.max(insets.top, space.xl) + space.md,
-            paddingBottom: Math.max(insets.bottom, space.xl) + space.md,
+            paddingTop: Math.max(insets.top, space.md) + space.sm,
+            paddingBottom: Math.max(insets.bottom, space.md) + space.sm,
           },
         ]}
         keyboardShouldPersistTaps="handled"
@@ -209,12 +209,13 @@ export function OnboardingFlow() {
                   full
                 />
                 <Button
-                  variant="plain"
+                  variant="secondary"
                   label={t('Skip for now')}
                   disabled={busy}
                   onPress={skipAll}
                   full
                 />
+                <Text style={s.skipHint}>{t('You can add an account later on Money.')}</Text>
               </View>
             </Card>
           ) : (
@@ -237,7 +238,8 @@ export function OnboardingFlow() {
               />
 
               <Field
-                label={t('Payday of month (1-28)')}
+                label={t('Payday')}
+                hint={t('Day of the month, from 1 to 28.')}
                 keyboardType="number-pad"
                 value={salaryDay}
                 onChangeText={setSalaryDay}
@@ -255,12 +257,13 @@ export function OnboardingFlow() {
                   full
                 />
                 <Button
-                  variant="plain"
-                  label={t('Skip')}
+                  variant="secondary"
+                  label={t('Skip salary')}
                   disabled={busy}
                   onPress={skipAll}
                   full
                 />
+                <Text style={s.skipHint}>{t('You can add salary later on Money.')}</Text>
               </View>
             </Card>
           )}
@@ -272,12 +275,12 @@ export function OnboardingFlow() {
 
 const styles = (c: Palette) => ({
   screen: { flex: 1, backgroundColor: c.bg },
-  scroll: { flexGrow: 1, justifyContent: 'center' as const, alignItems: 'center' as const },
-  wrap: { width: '100%' as const, maxWidth: 460, gap: space.lg },
+  scroll: { flexGrow: 1, justifyContent: 'flex-start' as const, alignItems: 'center' as const },
+  wrap: { width: '100%' as const, maxWidth: 460, gap: space.md },
   header: { alignItems: 'center' as const, gap: space.xs },
   badge: {
-    width: 60,
-    height: 60,
+    width: 48,
+    height: 48,
     borderRadius: radius.xl,
     backgroundColor: c.tintSoft,
     alignItems: 'center' as const,
@@ -297,4 +300,5 @@ const styles = (c: Palette) => ({
   fieldGroup: { gap: 6 },
   label: { ...type.footnote, fontWeight: '600' as const, color: c.ink2 },
   actions: { gap: space.xs, marginTop: space.xs },
+  skipHint: { ...type.footnote, color: c.ink3, textAlign: 'center' as const },
 });
