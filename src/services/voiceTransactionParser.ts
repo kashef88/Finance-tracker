@@ -124,6 +124,13 @@ const AR_TEENS: Record<string, number> = {
   تسعتاشر: 19,
 };
 
+/** Egyptian colloquial fractions: نص = half, ربع = quarter. */
+const AR_FRACTIONS: Record<string, number> = {
+  نص: 0.5,
+  نصف: 0.5,
+  ربع: 0.25,
+};
+
 const AR_HUNDREDS: Record<string, number> = {
   مية: 100,
   مئه: 100,
@@ -179,6 +186,12 @@ const ARABIZI: Record<string, string> = {
   metein: 'متين',
   meten: 'متين',
   metin: 'متين',
+  nos: 'نص',
+  nuss: 'نص',
+  ness: 'نص',
+  rob3: 'ربع',
+  rob: 'ربع',
+  reba: 'ربع',
   alf: 'الف',
   alef: 'الف',
   alfein: 'الفين',
@@ -233,6 +246,7 @@ function isArabicNumberWord(word: string): boolean {
     AR_TEENS[word] != null ||
     AR_TENS[word] != null ||
     AR_HUNDREDS[word] != null ||
+    AR_FRACTIONS[word] != null ||
     word === 'الف' ||
     word === 'ألف' ||
     word === 'الفين' ||
@@ -346,11 +360,26 @@ function consumeEnglishNumber(words: string[], start: number): { value: number; 
   return { value, next: i };
 }
 
+function arabicScaleValue(word: string): number | null {
+  if (AR_HUNDREDS[word] != null) return AR_HUNDREDS[word];
+  if (word === 'الف' || word === 'ألف') return 1000;
+  if (word === 'الفين' || word === 'ألفين') return 2000;
+  return null;
+}
+
 function consumeArabicNumber(words: string[], start: number): { value: number; next: number } | null {
   let total = 0;
   let current = 0;
   let used = false;
+  let lastScale = 1;
   let i = start;
+
+  const peekBare = (index: number) => {
+    if (index >= words.length) return '';
+    let w = bareArabicNumberWord(words[index]);
+    if (w.startsWith('و') && w.length > 1) w = w.slice(1);
+    return w;
+  };
 
   while (i < words.length) {
     let w = bareArabicNumberWord(words[i]);
@@ -363,26 +392,46 @@ function consumeArabicNumber(words: string[], start: number): { value: number; n
       i += 1;
       continue;
     }
+    if (AR_FRACTIONS[w] != null) {
+      const fraction = AR_FRACTIONS[w];
+      if (!used) {
+        const nextScale = arabicScaleValue(peekBare(i + 1));
+        current += nextScale != null ? fraction * nextScale : fraction;
+        used = true;
+        lastScale = nextScale != null ? nextScale : 1;
+        i += nextScale != null ? 2 : 1;
+        continue;
+      }
+      // After a scale, ونص / وربع is half or a quarter of that scale: ألف ونص = 1500.
+      current += fraction * lastScale;
+      used = true;
+      i += 1;
+      continue;
+    }
     if (AR_ONES[w] != null) {
       current += AR_ONES[w];
+      lastScale = 1;
       used = true;
       i += 1;
       continue;
     }
     if (AR_TEENS[w] != null) {
       current += AR_TEENS[w];
+      lastScale = 1;
       used = true;
       i += 1;
       continue;
     }
     if (AR_TENS[w] != null) {
       current += AR_TENS[w];
+      lastScale = 1;
       used = true;
       i += 1;
       continue;
     }
     if (AR_HUNDREDS[w] != null) {
       current += AR_HUNDREDS[w];
+      lastScale = 100;
       used = true;
       i += 1;
       continue;
@@ -390,6 +439,7 @@ function consumeArabicNumber(words: string[], start: number): { value: number; n
     if (w === 'الف' || w === 'ألف') {
       total += (current || 1) * 1000;
       current = 0;
+      lastScale = 1000;
       used = true;
       i += 1;
       continue;
@@ -397,6 +447,7 @@ function consumeArabicNumber(words: string[], start: number): { value: number; n
     if (w === 'الفين' || w === 'ألفين') {
       total += 2000;
       current = 0;
+      lastScale = 1000;
       used = true;
       i += 1;
       continue;

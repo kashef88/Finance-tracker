@@ -204,6 +204,7 @@ export default function HomeScreen() {
             investment_id: item.investment_id,
             amount: item.amount,
             target_debit_account_id: sourceId,
+            payout_date: item.due_date,
           });
         }
       } else if (item.kind === 'recurring_income') {

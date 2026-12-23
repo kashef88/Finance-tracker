@@ -14,6 +14,7 @@ import {
   convertMoney,
   createInvestment,
   deleteInvestment,
+  nextCertificatePayoutDate,
   sellInvestment,
   updateGoldAndMarketPrices,
   updateInvestment,
@@ -24,7 +25,7 @@ import {
   InvestmentComputed,
   InvestmentMetadata,
 } from '@/src/types/finance';
-import { addMonthsYMD, formatCurrency, formatDateShort, todayYMD } from '@/src/utils/format';
+import { addMonthsYMD, daysBetweenTodayAnd, formatCurrency, formatDateShort, todayYMD } from '@/src/utils/format';
 import {
   Button,
   Card,
@@ -320,6 +321,7 @@ export function InvestmentsSection() {
           name: invName,
           principal_cost: cost,
           current_valuation: currentVal,
+          currency_code: invCurrency || base,
           metadata: { ...editingFullInv.metadata, ...metadata },
         });
       } else {
@@ -352,7 +354,8 @@ export function InvestmentsSection() {
       return;
     }
     const yieldAmt = inv.metadata.expected_monthly_yield || 0;
-    if (yieldAmt <= 0) return;
+    const due = nextCertificatePayoutDate(inv);
+    if (yieldAmt <= 0 || !due) return;
 
     const ok = await confirmAction(
       t('Record this payout?'),
@@ -367,6 +370,7 @@ export function InvestmentsSection() {
         investment_id: inv.id,
         amount: yieldAmt,
         target_debit_account_id: destId,
+        payout_date: due,
       });
       await refreshAll();
     } catch (e: any) {
@@ -896,7 +900,12 @@ function HoldingCard({
   const up = inv.unrealized_pnl >= 0;
   const monthly = m.expected_monthly_yield || 0;
   const ended = Boolean(m.maturity_date && m.maturity_date < todayYMD());
-  const paysNow = inv.asset_type === 'cd_tbill' && monthly > 0 && !ended;
+  const nextPayout = inv.asset_type === 'cd_tbill' ? nextCertificatePayoutDate(inv) : null;
+  const paysNow =
+    inv.asset_type === 'cd_tbill' &&
+    monthly > 0 &&
+    !ended &&
+    Boolean(nextPayout && daysBetweenTodayAnd(nextPayout) <= 45);
 
   const subtitle =
     inv.asset_type === 'cd_tbill' && m.bank_name

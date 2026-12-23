@@ -910,3 +910,175 @@ describe('deep test findings F1–F7', () => {
     expect(await balance(savings)).toBe(300);
   });
 });
+
+describe('remaining money gaps', () => {
+  test('a certificate payout is remembered, and a missed payout stays overdue', async () => {
+    const id = await s.finance.createInvestment({
+      name: 'NBE CD',
+      asset_type: 'cd_tbill',
+      currency_code: 'EGP',
+      principal_cost: 10000,
+      current_valuation: 10000,
+      metadata: {
+        payout_frequency: 'monthly',
+        start_date: '2026-10-16',
+        maturity_date: '2027-10-16',
+        expected_monthly_yield: 200,
+        linked_debit_account_id: bank,
+      },
+    });
+
+    let upcoming = await s.finance.getUpcomingObligations(45);
+    const missed = upcoming.find((o) => o.investment_id === id && o.id.startsWith('cd-yield-'));
+    expect(missed).toBeTruthy();
+    expect(missed!.due_date).toBe('2026-11-16');
+    expect(missed!.days_until_due).toBeLessThan(0);
+
+    await s.finance.collectInvestmentYield({
+      investment_id: id,
+      amount: 200,
+      target_debit_account_id: bank,
+      payout_date: '2026-11-16',
+    });
+    expect(await balance()).toBe(1200);
+
+    await expect(
+      s.finance.collectInvestmentYield({
+        investment_id: id,
+        amount: 200,
+        target_debit_account_id: bank,
+        payout_date: '2026-11-16',
+      })
+    ).rejects.toThrow(/already added/);
+    expect(await balance()).toBe(1200);
+
+    upcoming = await s.finance.getUpcomingObligations(45);
+    const next = upcoming.find((o) => o.investment_id === id && o.id.startsWith('cd-yield-'));
+    expect(next?.due_date).toBe('2026-12-16');
+  });
+
+  test('a certificate that pays when it ends adds the yearly return', async () => {
+    const id = await s.finance.createInvestment({
+      name: 'T-bill',
+      asset_type: 'cd_tbill',
+      currency_code: 'EGP',
+      principal_cost: 10000,
+      current_valuation: 10000,
+      metadata: {
+        payout_frequency: 'maturity',
+        start_date: '2025-12-16',
+        maturity_date: '2026-12-16',
+        interest_rate_annual: 20,
+        expected_monthly_yield: 0,
+      },
+    });
+    const holding = (await s.finance.getInvestmentsComputed()).find((inv) => inv.id === id)!;
+    expect(holding.current_valuation).toBe(12000);
+
+    await s.finance.sellInvestment({
+      investment_id: id,
+      amount: holding.current_valuation,
+      target_debit_account_id: bank,
+    });
+    expect(await balance()).toBe(13000);
+  });
+
+  test('paying a card bill from another currency converts the bank amount', async () => {
+    const rich = await s.finance.createDebitAccount({
+      name: 'Payroll',
+      bank_name: 'NBE',
+      account_type: 'checking',
+      currency_code: 'EGP',
+      initial_balance: 10000,
+    });
+    const cc = await s.finance.createCreditCard({
+      name: 'USD Visa',
+      bank_name: 'CIB',
+      last_four: '9999',
+      credit_limit: 5000,
+      statement_day: 25,
+      due_day: 10,
+      currency_code: 'USD',
+      current_statement_balance: 100,
+      unbilled_balance: 0,
+    });
+    await s.finance.payCreditCardStatement({
+      credit_card_id: cc,
+      from_debit_account_id: rich,
+      amount: 100,
+    });
+    expect(await balance(rich)).toBe(5050);
+    expect((await card(cc)).current_statement_balance).toBe(0);
+  });
+
+  test('editing a plan payment day moves unpaid months and leaves paid ones', async () => {
+    const id = await s.finance.createInstallmentPlan({
+      title: 'Phone',
+      merchant_or_lender: 'Store',
+      source_type: 'standalone',
+      currency_code: 'EGP',
+      purchase_price: 1200,
+      down_payment: 0,
+      admin_fees: 0,
+      total_interest: 0,
+      cashback_discount: 0,
+      tenure_months: 4,
+      start_date: '2026-09-10',
+      day_of_month_due: 10,
+      default_payment_source_type: 'debit',
+      default_payment_source_id: bank,
+      already_paid_months: 1,
+    });
+    await s.finance.updateInstallmentPlan(id, {
+      title: 'Phone',
+      merchant_or_lender: 'Store',
+      day_of_month_due: 15,
+      default_payment_source_type: 'debit',
+      default_payment_source_id: bank,
+    });
+    const plan = (await s.finance.getInstallmentPlansWithSchedules()).find((p) => p.id === id)!;
+    expect(plan.day_of_month_due).toBe(15);
+    expect(plan.schedules[0].due_date).toBe('2026-10-10');
+    expect(plan.schedules[0].status).toBe('paid');
+    expect(plan.schedules.slice(1).map((slice) => slice.due_date)).toEqual([
+      '2026-11-15',
+      '2026-12-15',
+      '2027-01-15',
+    ]);
+  });
+
+  test('salary in another currency converts into the receiving account', async () => {
+    const txId = await s.finance.recordTransaction({
+      title: 'Salary',
+      type: 'income',
+      amount: 100,
+      currency_code: 'USD',
+      category: 'Salary',
+      to_account_type: 'debit',
+      to_account_id: bank,
+    });
+    expect(await balance()).toBe(5950);
+    await s.finance.deleteTransaction(txId);
+    expect(await balance()).toBe(1000);
+  });
+
+  test('editing a holding saves the new currency', async () => {
+    const id = await s.finance.createInvestment({
+      name: 'Fund',
+      asset_type: 'stock_fund',
+      currency_code: 'EGP',
+      principal_cost: 500,
+      current_valuation: 500,
+      metadata: { ticker: 'FUND' },
+    });
+    await s.finance.updateInvestment(id, {
+      name: 'Fund',
+      principal_cost: 500,
+      current_valuation: 500,
+      currency_code: 'USD',
+      metadata: { ticker: 'FUND' },
+    });
+    const holding = (await s.finance.getInvestmentsComputed()).find((inv) => inv.id === id)!;
+    expect(holding.currency_code).toBe('USD');
+  });
+});
