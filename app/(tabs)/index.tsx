@@ -42,6 +42,12 @@ import { TransactionEditSheet } from '@/src/components/TransactionEditSheet';
 import { BudgetRow, BudgetsSheet } from '@/src/components/Budgets';
 import { displayName, t, tDayCount } from '@/src/i18n';
 
+function upcomingCountLabel(count: number): string {
+  if (count === 1) return t('1 upcoming');
+  if (count === 2) return t('2 upcoming');
+  return t('{a} UPCOMING', { a: count });
+}
+
 function countdownPill(days: number, isInflow: boolean): { label: string; tone: 'urgent' | 'soon' | 'normal' | 'income' } {
   if (isInflow) {
     return { label: days <= 0 ? t('TODAY') : tDayCount(days, 'in'), tone: 'income' };
@@ -326,7 +332,7 @@ export default function HomeScreen() {
         title={t('Coming up')}
         countLabel={
           upcomingObligations.length
-            ? t('{a} UPCOMING', { a: upcomingObligations.length })
+            ? upcomingCountLabel(upcomingObligations.length)
             : t('CLEAR')
         }
         footer={

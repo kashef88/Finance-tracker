@@ -33,6 +33,7 @@ import {
   nowISO,
   todayYMD,
   formatDateShort,
+  isolateIfLatin,
 } from '@/src/utils/format';
 import { computeThisMonthPayday, computeUnpaidPayday } from '@/src/utils/payday';
 import { t } from '@/src/i18n';
@@ -3303,8 +3304,10 @@ export async function getUpcomingObligations(daysHorizon = 45): Promise<
         items.push({
           id: `cc-stmt-${card.id}`,
           kind: 'cc_statement',
-          title: t('{a} bill', { a: card.name }),
-          subtitle: card.last_four ? `${card.bank_name} •••• ${card.last_four}` : card.bank_name,
+          title: t('{a} bill', { a: isolateIfLatin(card.name) }),
+          subtitle: card.last_four
+            ? `${isolateIfLatin(card.bank_name)} •••• ${card.last_four}`
+            : isolateIfLatin(card.bank_name),
           due_date: card.next_due_date,
           days_until_due: daysUntil,
           amount: card.current_statement_balance,
@@ -3337,8 +3340,15 @@ export async function getUpcomingObligations(daysHorizon = 45): Promise<
         items.push({
           id: `slice-${slice.id}`,
           kind,
-          title: `${plan.title} (${slice.installment_number}/${plan.tenure_months})`,
-          subtitle: `${plan.source_label.replace(/^CC:\s*/, t('Card') + ' · ').replace(/^BNPL:\s*/, '').replace('Direct / Standalone Loan', t('Personal loan'))} • ${plan.merchant_or_lender}`,
+          title: t('{a}, payment {b} of {c}', {
+            a: isolateIfLatin(plan.title),
+            b: slice.installment_number,
+            c: plan.tenure_months,
+          }),
+          subtitle: t('{a} · {b}', {
+            a: plan.source_label.replace(/^CC:\s*/, t('Card') + ' · ').replace(/^BNPL:\s*/, '').replace('Direct / Standalone Loan', t('Personal loan')),
+            b: isolateIfLatin(plan.merchant_or_lender),
+          }),
           due_date: slice.due_date,
           days_until_due: daysUntil,
           amount: slice.total_amount,

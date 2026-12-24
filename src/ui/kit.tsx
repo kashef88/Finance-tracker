@@ -51,7 +51,9 @@ export function Screen({
   const c = usePalette();
   const { gutter, contentWidth, hasSidebar } = useLayout();
   const [refreshing, setRefreshing] = useState(false);
-  const tabReserve = !hasSidebar && clearFabs ? 96 : 0;
+  // The tab scene already ends above the tab bar. Extra margin is applied twice
+  // on web and leaves a dead strip that cuts the last row.
+  const fabPad = !hasSidebar && clearFabs ? 96 : 0;
 
   const handleRefresh = onRefresh
     ? async () => {
@@ -66,11 +68,11 @@ export function Screen({
 
   return (
     <ScrollView
-      style={{ flex: 1, backgroundColor: c.bg, marginBottom: tabReserve }}
+      style={{ flex: 1, backgroundColor: c.bg }}
       contentContainerStyle={{
         paddingHorizontal: gutter,
         paddingTop: space.md,
-        paddingBottom: space.xxl + (clearFabs && !hasSidebar ? 72 : 0),
+        paddingBottom: space.xxl + fabPad,
         alignItems: 'center',
       }}
       keyboardShouldPersistTaps="handled"
@@ -448,51 +450,65 @@ export function DepartureRow({
 
   return (
     <View style={[s.row, !first && s.rule]}>
-      <Pressable
-        onPress={onPress}
-        disabled={!onPress}
-        accessibilityRole={onPress ? 'button' : undefined}
-        style={({ pressed }) => [s.rowMain, onPress && pressed && { opacity: 0.72 }]}
-      >
-        <View style={[s.badge, { backgroundColor: badgeBg }]}>
-          <Text style={[s.badgeText, { color: badgeFg }]} numberOfLines={1}>
-            {badgeLabel}
-          </Text>
-        </View>
-        <View style={s.mid}>
-          <Text style={s.rowTitle} numberOfLines={2}>
+      <View style={s.rowTop}>
+        <Pressable
+          onPress={onPress}
+          disabled={!onPress}
+          accessibilityRole={onPress ? 'button' : undefined}
+          style={({ pressed }) => [s.rowMain, onPress && pressed && { opacity: 0.72 }]}
+        >
+          <View style={[s.badge, { backgroundColor: badgeBg }]}>
+            <Text style={[s.badgeText, { color: badgeFg }]} numberOfLines={1}>
+              {badgeLabel}
+            </Text>
+          </View>
+          <Text
+            style={[s.rowTitle, s.mid, isRTL() ? { writingDirection: 'rtl', textAlign: 'right' } : null]}
+            numberOfLines={2}
+          >
             {title}
           </Text>
-          <Text style={s.rowSub} numberOfLines={3}>
+        </Pressable>
+      </View>
+      <View style={s.rowBottom}>
+        <Pressable
+          onPress={onPress}
+          disabled={!onPress}
+          style={({ pressed }) => [s.mid, onPress && pressed && { opacity: 0.72 }]}
+        >
+          <Text
+            style={[s.rowSub, isRTL() ? { writingDirection: 'rtl', textAlign: 'right' } : null]}
+            numberOfLines={2}
+          >
             {subtitle}
           </Text>
+        </Pressable>
+        <View style={s.right}>
+          <Text style={[s.amount, amountColor ? { color: amountColor } : null]} numberOfLines={1}>
+            {amount}
+          </Text>
+          {onAction && actionLabel ? (
+            <Pressable
+              onPress={onAction}
+              disabled={actionLoading}
+              accessibilityRole="button"
+              hitSlop={6}
+              style={({ pressed }) => [
+                s.payBtn,
+                badgeTone === 'income' && { backgroundColor: 'rgba(52,211,153,0.18)' },
+                pressed && { opacity: 0.72 },
+              ]}
+            >
+              {actionLoading ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Text style={[s.payBtnText, badgeTone === 'income' && { color: '#6EE7B7' }]}>
+                  {actionLabel}
+                </Text>
+              )}
+            </Pressable>
+          ) : null}
         </View>
-      </Pressable>
-      <View style={s.right}>
-        <Text style={[s.amount, amountColor ? { color: amountColor } : null]} numberOfLines={1}>
-          {amount}
-        </Text>
-        {onAction && actionLabel ? (
-          <Pressable
-            onPress={onAction}
-            disabled={actionLoading}
-            accessibilityRole="button"
-            hitSlop={6}
-            style={({ pressed }) => [
-              s.payBtn,
-              badgeTone === 'income' && { backgroundColor: 'rgba(52,211,153,0.18)' },
-              pressed && { opacity: 0.72 },
-            ]}
-          >
-            {actionLoading ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
-            ) : (
-              <Text style={[s.payBtnText, badgeTone === 'income' && { color: '#6EE7B7' }]}>
-                {actionLabel}
-              </Text>
-            )}
-          </Pressable>
-        ) : null}
       </View>
     </View>
   );
@@ -514,11 +530,19 @@ const boardStyles = (c: Palette) => ({
   title: { ...type.title3, color: c.boardInk },
   count: { ...type.caption, ...tabular, color: c.boardInk2, letterSpacing: 0.4 },
   row: {
+    gap: 6,
+    paddingVertical: 12,
+    minHeight: 60,
+  },
+  rowTop: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     gap: space.sm,
-    paddingVertical: 12,
-    minHeight: 60,
+  },
+  rowBottom: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: space.sm,
   },
   rowMain: {
     flex: 1,
@@ -541,8 +565,8 @@ const boardStyles = (c: Palette) => ({
   mid: { flex: 1, minWidth: 0 },
   rowTitle: { ...type.bodyStrong, color: c.boardInk },
   rowSub: { ...type.caption, ...tabular, color: c.boardInk2, marginTop: 2, fontWeight: '400' as const },
-  right: { alignItems: 'flex-end' as const, gap: 6, flexShrink: 0 },
-  amount: { ...type.bodyStrong, ...tabular, fontWeight: '700' as const, color: c.boardInk },
+  right: { alignItems: 'flex-end' as const, gap: 6, flexShrink: 0, maxWidth: '46%' as const },
+  amount: { ...type.bodyStrong, ...tabular, fontWeight: '700' as const, color: c.boardInk, flexShrink: 0 },
   payBtn: {
     backgroundColor: c.boardSurface,
     paddingHorizontal: 10,
@@ -609,11 +633,21 @@ export function Row({
     <View style={[s.row, !first && s.rule]}>
       {leading}
       <View style={s.center}>
-        <Text style={s.title} numberOfLines={2}>
+        <Text
+          style={[s.title, isRTL() ? { writingDirection: 'rtl', textAlign: 'right' } : null]}
+          numberOfLines={2}
+        >
           {title}
         </Text>
         {subtitle ? (
-          <Text style={[s.subtitle, subtitleColor ? { color: subtitleColor } : null]} numberOfLines={2}>
+          <Text
+            style={[
+              s.subtitle,
+              subtitleColor ? { color: subtitleColor } : null,
+              isRTL() ? { writingDirection: 'rtl', textAlign: 'right' } : null,
+            ]}
+            numberOfLines={2}
+          >
             {subtitle}
           </Text>
         ) : null}
@@ -732,7 +766,7 @@ export function Button({
           gap: 6,
           opacity: disabled ? 0.45 : pressed ? 0.75 : 1,
         },
-        full && { alignSelf: 'stretch' },
+        full && { alignSelf: 'stretch', width: '100%' },
         style,
       ]}
     >
@@ -999,8 +1033,9 @@ export function Field({
   hint,
   style,
   inputStyle,
+  labelLines,
   ...props
-}: TextInputProps & { label?: string; hint?: string; inputStyle?: StyleProp<TextStyle> }) {
+}: TextInputProps & { label?: string; hint?: string; inputStyle?: StyleProp<TextStyle>; labelLines?: number }) {
   const c = usePalette();
   const rtl = isRTL();
   const numeric =
@@ -1011,7 +1046,17 @@ export function Field({
   return (
     <View style={[{ gap: 6 }, style as StyleProp<ViewStyle>]}>
       {label ? (
-        <Text style={{ ...type.footnote, fontWeight: '600', color: c.ink2, textAlign: rtl ? 'right' : 'left' }}>{label}</Text>
+        <Text
+          style={{
+            ...type.footnote,
+            fontWeight: '600',
+            color: c.ink2,
+            textAlign: rtl ? 'right' : 'left',
+          }}
+          numberOfLines={labelLines}
+        >
+          {label}
+        </Text>
       ) : null}
       <TextInput
         placeholderTextColor={c.ink3}

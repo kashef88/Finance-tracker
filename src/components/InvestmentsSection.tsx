@@ -4,7 +4,6 @@ import {
   Modal,
   Platform,
   Pressable,
-  ScrollView,
   Text,
   View,
 } from 'react-native';
@@ -53,8 +52,9 @@ import {
 } from '@/src/ui/theme';
 import { useLayout } from '@/src/ui/layout';
 import { confirmAction, notify } from '@/src/ui/dialog';
-import { displayName, t } from '@/src/i18n';
+import { displayName, isRTL, t } from '@/src/i18n';
 import { useHideFabsWhileVisible } from '@/src/ui/overlay';
+import { SheetScroll } from '@/src/ui/sheetScroll';
 import { GoalsSection } from '@/src/components/GoalsSection';
 
 type IconName = React.ComponentProps<typeof KindTile>['icon'];
@@ -614,11 +614,43 @@ export function InvestmentsSection() {
         {!editingFullInv ? (
           <View style={{ gap: 6 }}>
             <Text style={s.fieldLabel}>{t('Type')}</Text>
-            <ChoiceChips
-              value={assetType}
-              onChange={setAssetType}
-              options={ASSET_TYPES.map((item) => ({ value: item, label: ASSET_META[item].label }))}
-            />
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {ASSET_TYPES.map((item) => {
+                const on = assetType === item;
+                return (
+                  <Pressable
+                    key={item}
+                    onPress={() => setAssetType(item)}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: on }}
+                    style={{
+                      width: '48.5%',
+                      flexGrow: 1,
+                      minHeight: 44,
+                      paddingHorizontal: 10,
+                      paddingVertical: 8,
+                      borderRadius: radius.md,
+                      borderWidth: 1.5,
+                      borderColor: on ? c.tint : c.border,
+                      backgroundColor: on ? c.tintSoft : c.surface,
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Text
+                      style={{
+                        ...type.subhead,
+                        fontWeight: '600',
+                        color: on ? c.tint : c.ink,
+                        textAlign: isRTL() ? 'right' : 'left',
+                      }}
+                      numberOfLines={2}
+                    >
+                      {ASSET_META[item].label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
           </View>
         ) : null}
 
@@ -688,14 +720,40 @@ export function InvestmentsSection() {
           <>
             <View style={{ gap: 6 }}>
               <Text style={s.fieldLabel}>{t('Where did the money come from?')}</Text>
-              <ChoiceChips
-                value={alreadyOwned ? 'owned' : 'account'}
-                onChange={(v) => setAlreadyOwned(v === 'owned')}
-                options={[
-                  { value: 'account', label: t('Take it from an account') },
-                  { value: 'owned', label: t('I already have this') },
-                ]}
-              />
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                {([
+                  { owned: false, label: t('Take it from an account') },
+                  { owned: true, label: t('I already have this') },
+                ] as const).map((opt) => {
+                  const on = alreadyOwned === opt.owned;
+                  return (
+                    <Pressable
+                      key={opt.label}
+                      onPress={() => setAlreadyOwned(opt.owned)}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: on }}
+                      style={{
+                        flex: 1,
+                        minHeight: 44,
+                        paddingHorizontal: 8,
+                        paddingVertical: 8,
+                        borderRadius: radius.md,
+                        borderWidth: 1.5,
+                        borderColor: on ? c.tint : c.border,
+                        backgroundColor: on ? c.tintSoft : c.surface,
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Text
+                        style={{ ...type.subhead, fontWeight: '600', color: on ? c.tint : c.ink, textAlign: 'center' }}
+                        numberOfLines={2}
+                      >
+                        {opt.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
             </View>
             {!alreadyOwned && debitAccounts.length > 0 ? (
               <View style={{ gap: 6 }}>
@@ -720,7 +778,6 @@ export function InvestmentsSection() {
               <Field
                 style={s.rowField}
                 label={t('Yearly return (%)')}
-                hint={t('The yearly rate the bank pays.')}
                 keyboardType="decimal-pad"
                 inputStyle={tabular}
                 value={cdRate}
@@ -736,15 +793,25 @@ export function InvestmentsSection() {
                 onChangeText={setCdMonths}
               />
             </FieldRow>
-            <Field label={t('Bank (optional)')} value={cdBank} onChangeText={setCdBank} placeholder={t('e.g. NBE')} />
-            <Field
-              label={t('Started on')}
-              hint={t('Year-month-day, for example 2026-03-15')}
-              value={cdStart}
-              onChangeText={setCdStart}
-              placeholder="2026-03-15"
-              autoCapitalize="none"
-            />
+            <Text style={s.hint}>{t('The yearly rate the bank pays.')}</Text>
+            <FieldRow>
+              <Field
+                style={s.rowField}
+                label={t('Bank (optional)')}
+                value={cdBank}
+                onChangeText={setCdBank}
+                placeholder={t('e.g. NBE')}
+              />
+              <Field
+                style={s.rowField}
+                label={t('Started on')}
+                value={cdStart}
+                onChangeText={setCdStart}
+                placeholder="2026-03-15"
+                autoCapitalize="none"
+              />
+            </FieldRow>
+            <Text style={s.hint}>{t('Year-month-day, for example 2026-03-15')}</Text>
             <View style={{ gap: 6 }}>
               <Text style={s.fieldLabel}>{t('How often it pays')}</Text>
               <ChoiceChips
@@ -793,15 +860,41 @@ export function InvestmentsSection() {
           <>
             <View style={{ gap: 6 }}>
               <Text style={s.fieldLabel}>{t('Karat')}</Text>
-              <ChoiceChips
-                value={goldKarat}
-                onChange={setGoldKarat}
-                options={[
-                  { value: '24K', label: '24K', sub: `${formatCurrency(settings.gold_24k_price_base, base)}/g` },
-                  { value: '21K', label: '21K', sub: `${formatCurrency(settings.gold_21k_price_base, base)}/g` },
-                  { value: '18K', label: '18K', sub: `${formatCurrency(gold18k, base)}/g` },
-                ]}
-              />
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                {([
+                  { value: '24K' as const, price: settings.gold_24k_price_base },
+                  { value: '21K' as const, price: settings.gold_21k_price_base },
+                  { value: '18K' as const, price: gold18k },
+                ]).map((opt) => {
+                  const on = goldKarat === opt.value;
+                  return (
+                    <Pressable
+                      key={opt.value}
+                      onPress={() => setGoldKarat(opt.value)}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: on }}
+                      style={{
+                        flex: 1,
+                        minHeight: 44,
+                        paddingHorizontal: 8,
+                        paddingVertical: 8,
+                        borderRadius: radius.md,
+                        borderWidth: 1.5,
+                        borderColor: on ? c.tint : c.border,
+                        backgroundColor: on ? c.tintSoft : c.surface,
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Text style={{ ...type.subhead, fontWeight: '600', color: on ? c.tint : c.ink }} numberOfLines={1}>
+                        {opt.value}
+                      </Text>
+                      <Text style={{ ...type.caption, ...tabular, color: on ? c.tint : c.ink3 }} numberOfLines={1}>
+                        {formatCurrency(opt.price, base)}/g
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
             </View>
             <Field
               label={t('Weight in grams')}
@@ -1116,6 +1209,14 @@ function Sheet({
   const s = useThemedStyles(styles);
   const { gutter, height, hasSidebar } = useLayout();
   useHideFabsWhileVisible(visible);
+  const [headH, setHeadH] = useState(52);
+  const [footH, setFootH] = useState(onDelete && !hasSidebar ? 120 : 64);
+  const pad = space.xs;
+  // Use nearly the full phone height so karat chips, weight, and certificate fields stay above the actions.
+  const sheetMax = Math.max(320, height - 2);
+  // Padding and the gaps around the scroll area sit outside the scroll view.
+  // Size from the sheet max, not the rendered height, so a short first layout cannot collapse the form.
+  const scrollMax = Math.max(160, sheetMax - headH - footH - pad * 2 - 2);
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <KeyboardAvoidingView
@@ -1123,18 +1224,30 @@ function Sheet({
         style={{ flex: 1, backgroundColor: c.overlay, alignItems: 'center' }}
       >
         <Pressable style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} onPress={onClose} accessibilityLabel={t('Close')} />
-        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: gutter, paddingVertical: space.xl }}>
-          <View style={[s.sheet, softShadow(c), { maxHeight: Math.round(height * 0.92), flexDirection: 'column' }]}>
-            <View style={{ gap: 4 }}>
+        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: gutter, paddingVertical: 2 }}>
+          <View style={[s.sheet, softShadow(c), { maxHeight: sheetMax, flexDirection: 'column', padding: pad }]}>
+            <View
+              style={{ gap: 4, flexShrink: 0 }}
+              onLayout={(e) => {
+                const h = Math.round(e.nativeEvent.layout.height);
+                if (h > 0 && h !== headH) setHeadH(h);
+              }}
+            >
               <Text style={s.sheetTitle} accessibilityRole="header">
                 {title}
               </Text>
               {subtitle ? <Text style={s.sheetSub}>{subtitle}</Text> : null}
             </View>
-            <ScrollView style={{ flexGrow: 1, flexShrink: 1, minHeight: 0 }} contentContainerStyle={{ gap: space.md, paddingBottom: space.xl }} keyboardShouldPersistTaps="handled">
+            <SheetScroll maxHeight={scrollMax} contentContainerStyle={{ gap: 6, paddingBottom: space.md }}>
               {children}
-            </ScrollView>
-            <View style={[s.sheetActions, !hasSidebar && onDelete ? s.sheetActionsStack : null]}>
+            </SheetScroll>
+            <View
+              style={[s.sheetActions, { flexShrink: 0 }, !hasSidebar && onDelete ? s.sheetActionsStack : null]}
+              onLayout={(e) => {
+                const h = Math.round(e.nativeEvent.layout.height);
+                if (h > 0 && h !== footH) setFootH(h);
+              }}
+            >
               {!hasSidebar && onDelete ? (
                 <>
                   <Button label={primaryLabel} onPress={onPrimary} loading={loading} full />
@@ -1226,7 +1339,7 @@ const styles = (c: Palette) => ({
     borderWidth: 1,
     borderColor: c.separator,
     padding: space.lg,
-    gap: space.md,
+    gap: space.xs,
     overflow: 'hidden' as const,
   },
   sheetTitle: { ...type.title3, color: c.ink },
@@ -1236,7 +1349,9 @@ const styles = (c: Palette) => ({
     justifyContent: 'flex-end' as const,
     flexWrap: 'wrap' as const,
     gap: space.xs,
-    marginTop: space.xs,
+    marginTop: 0,
+    paddingTop: space.xs,
+    backgroundColor: c.surface,
   },
   sheetActionsStack: {
     flexDirection: 'column' as const,

@@ -6,7 +6,6 @@ import {
   Modal,
   Platform,
   Pressable,
-  ScrollView,
   Text,
   View,
 } from 'react-native';
@@ -31,7 +30,7 @@ import {
   MicrofinanceProviderComputed,
   PaymentSourceType,
 } from '@/src/types/finance';
-import { daysBetweenTodayAnd, formatCurrency, formatDateShort, formatMonthShort, todayYMD } from '@/src/utils/format';
+import { daysBetweenTodayAnd, formatCurrency, formatDateShort, formatMonthShort, isolateIfLatin, todayYMD } from '@/src/utils/format';
 import {
   Button,
   Card,
@@ -71,6 +70,7 @@ import { confirmAction, notify } from '@/src/ui/dialog';
 import { dirIcon, displayName, t } from '@/src/i18n';
 import { AppSwitch } from '@/src/ui/appSwitch';
 import { useHideFabsWhileVisible } from '@/src/ui/overlay';
+import { SheetScroll } from '@/src/ui/sheetScroll';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 type Filter = 'all' | InstallmentSourceType;
@@ -607,12 +607,12 @@ export default function InstallmentsAndMicrofinanceScreen() {
               detail={t('What your monthly plans take each month')}
               action={
                 <Segmented
-                  style={{ width: 112 }}
+                  style={{ width: 132 }}
                   value={horizon}
                   onChange={setHorizon}
                   options={[
-                    { value: 6, label: '6M' },
-                    { value: 12, label: '12M' },
+                    { value: 6, label: t('6 mo') },
+                    { value: 12, label: t('12 mo') },
                   ]}
                 />
               }
@@ -796,7 +796,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
         title={selectedPlan?.title ?? ''}
         subtitle={
           selectedPlan
-            ? t('{a} · {b} of {c} months paid', { a: selectedPlan.merchant_or_lender, b: selectedPlan.paid_count, c: selectedPlan.tenure_months })
+            ? t('{a} · {b} of {c} months paid', { a: isolateIfLatin(selectedPlan.merchant_or_lender), b: selectedPlan.paid_count, c: selectedPlan.tenure_months })
             : undefined
         }
       >
@@ -1004,15 +1004,41 @@ export default function InstallmentsAndMicrofinanceScreen() {
         }
       >
         <FormGroup label={t('How are you paying?')}>
-          <ChoiceChips<InstallmentSourceType>
-            value={planSourceType}
-            onChange={changeSourceType}
-            options={[
-              { value: 'microfinance', label: t('Pay-later app') },
-              { value: 'credit_card', label: t('Card plan') },
-              { value: 'standalone', label: t('Personal or auto loan') },
-            ]}
-          />
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            {([
+              { value: 'microfinance' as const, label: t('Pay-later app') },
+              { value: 'credit_card' as const, label: t('Card plan') },
+              { value: 'standalone' as const, label: t('Personal or auto loan') },
+            ]).map((opt) => {
+              const on = planSourceType === opt.value;
+              return (
+                <Pressable
+                  key={opt.value}
+                  onPress={() => changeSourceType(opt.value)}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: on }}
+                  style={{
+                    flex: 1,
+                    minHeight: 44,
+                    paddingHorizontal: 6,
+                    paddingVertical: 8,
+                    borderRadius: radius.md,
+                    borderWidth: 1.5,
+                    borderColor: on ? c.tint : c.border,
+                    backgroundColor: on ? c.tintSoft : c.surface,
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Text
+                    style={{ ...type.footnote, fontWeight: '600', color: on ? c.tint : c.ink, textAlign: 'center' }}
+                    numberOfLines={2}
+                  >
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
         </FormGroup>
 
         {planSourceType === 'microfinance' ? (
@@ -1137,13 +1163,15 @@ export default function InstallmentsAndMicrofinanceScreen() {
         </Pairs>
 
         {currencies.length > 1 ? (
-          <FormGroup label={t('Currency')}>
-            <ChoiceChips
-              value={planCurrency}
-              onChange={setPlanCurrency}
-              options={currencies.map((cur) => ({ value: cur.code, label: cur.code }))}
-            />
-          </FormGroup>
+          <View style={{ marginTop: 28 }}>
+            <FormGroup label={t('Currency')}>
+              <ChoiceChips
+                value={planCurrency}
+                onChange={setPlanCurrency}
+                options={currencies.map((cur) => ({ value: cur.code, label: cur.code }))}
+              />
+            </FormGroup>
+          </View>
         ) : null}
 
         <FormGroup label={t('Pay each month from')}>
@@ -1565,6 +1593,11 @@ function Sheet({
   const insets = useSafeAreaInsets();
   const wide = width >= 640;
   useHideFabsWhileVisible(visible);
+  const [headH, setHeadH] = useState(68);
+  const [footH, setFootH] = useState(footer ? 76 : 0);
+  // Use nearly the full phone height so the last fields are not sliced by the actions.
+  const sheetMax = wide ? Math.round(height * 0.88) : Math.max(320, height - 2);
+  const scrollMax = Math.max(160, sheetMax - headH - (footer ? footH : 0) - 6);
 
   return (
     <Modal
@@ -1582,17 +1615,23 @@ function Sheet({
         <View
           style={[
             s.sheet,
+            { flexDirection: 'column', maxHeight: sheetMax },
             wide
-              ? { width: Math.min(560, width - 48), borderRadius: radius.xl, maxHeight: height * 0.88 }
+              ? { width: Math.min(560, width - 48), borderRadius: radius.xl }
               : {
                   width: '100%',
                   borderTopLeftRadius: radius.xl,
                   borderTopRightRadius: radius.xl,
-                  maxHeight: height * 0.96,
                 },
           ]}
         >
-          <View style={s.sheetHead}>
+          <View
+            style={[s.sheetHead, { flexShrink: 0 }]}
+            onLayout={(e) => {
+              const h = Math.round(e.nativeEvent.layout.height);
+              if (h > 0 && h !== headH) setHeadH(h);
+            }}
+          >
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={s.sheetTitle} numberOfLines={2} accessibilityRole="header">
                 {title}
@@ -1601,20 +1640,27 @@ function Sheet({
             </View>
             <IconButton icon="close" variant="plain" label={t('Close')} onPress={onClose} />
           </View>
-          <ScrollView
-            style={{ flexGrow: 1, flexShrink: 1, minHeight: 0 }}
+          <SheetScroll
+            maxHeight={scrollMax}
             contentContainerStyle={{
               padding: space.md,
-              paddingTop: space.xs,
-              gap: space.md,
-              paddingBottom: footer ? space.xxl : space.md + (wide ? 0 : insets.bottom),
+              paddingTop: 2,
+              gap: 6,
+              paddingBottom: footer ? space.xxl + 24 : space.md + (wide ? 0 : insets.bottom),
             }}
-            keyboardShouldPersistTaps="handled"
           >
             {children}
-          </ScrollView>
+          </SheetScroll>
           {footer ? (
-            <View style={[s.sheetFoot, { paddingBottom: space.sm + (wide ? 0 : insets.bottom) }]}>{footer}</View>
+            <View
+              style={[s.sheetFoot, { flexShrink: 0, paddingBottom: space.sm + (wide ? 0 : insets.bottom) }]}
+              onLayout={(e) => {
+                const h = Math.round(e.nativeEvent.layout.height);
+                if (h > 0 && h !== footH) setFootH(h);
+              }}
+            >
+              {footer}
+            </View>
           ) : null}
         </View>
       </KeyboardAvoidingView>
@@ -1634,12 +1680,12 @@ function Pairs({ min, children }: { min: number; children: React.ReactNode }) {
   const rows: React.ReactNode[][] = [];
   for (let i = 0; i < items.length; i += two ? 2 : 1) rows.push(items.slice(i, i + (two ? 2 : 1)));
   return (
-    <View onLayout={(e) => setW(e.nativeEvent.layout.width)} style={{ gap: space.sm }}>
+    <View onLayout={(e) => setW(e.nativeEvent.layout.width)} style={{ gap: space.xs }}>
       {rows.map((row, r) => (
-        <View key={r} style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }}>
+        <View key={r} style={{ flexDirection: 'row', gap: space.sm, alignItems: 'stretch' }}>
           {row.map((child, i) => (
             <View key={i} style={{ flex: 1, minWidth: 0 }}>
-              {child}
+              {React.isValidElement(child) ? React.cloneElement(child as React.ReactElement<{ labelLines?: number }>, { labelLines: two ? 2 : undefined }) : child}
             </View>
           ))}
         </View>
@@ -1760,8 +1806,8 @@ const styles = (c: Palette) => ({
     alignItems: 'flex-start' as const,
     gap: space.sm,
     paddingHorizontal: space.md,
-    paddingTop: space.md,
-    paddingBottom: space.sm,
+    paddingTop: space.sm,
+    paddingBottom: space.xs,
   },
   sheetTitle: { ...type.title2, color: c.ink },
   sheetFoot: {

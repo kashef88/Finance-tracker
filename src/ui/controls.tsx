@@ -1,11 +1,12 @@
-import React from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { formatDayLabel, shiftDaysYMD, todayYMD } from '@/src/utils/format';
 import { IconButton } from '@/src/ui/kit';
 import { Palette, radius, space, tabular, type, usePalette, useThemedStyles } from '@/src/ui/theme';
 import { dirIcon, t } from '@/src/i18n';
 import { useHideFabsWhileVisible } from '@/src/ui/overlay';
+import { SheetScroll } from '@/src/ui/sheetScroll';
 import { useLayout } from '@/src/ui/layout';
 
 /** Centered dialog sheet with a title and close button. */
@@ -25,12 +26,24 @@ export function Sheet({
   const s = useThemedStyles(styles);
   const { height } = useLayout();
   useHideFabsWhileVisible(visible);
+  const [headH, setHeadH] = useState(64);
+  const [footH, setFootH] = useState(footer ? 72 : 0);
+  const sheetMax = Math.min(Math.round(height * 0.96), Math.max(320, height - space.md * 2));
+  // Keep the scroll area inside the sheet's max height, above the pinned actions.
+  // Do not size it from the sheet's current height: that height shrinks with the scroll area.
+  const scrollMax = Math.max(160, sheetMax - headH - (footer ? footH : 0) - 6);
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={s.backdrop}>
         <Pressable style={s.fill} onPress={onClose} accessibilityLabel={t('Close')} />
-        <View style={[s.sheet, { maxHeight: Math.round(height * 0.94), flexDirection: 'column' }]}>
-          <View style={s.headPad}>
+        <View style={[s.sheet, { maxHeight: sheetMax, flexDirection: 'column' }]}>
+          <View
+            style={[s.headPad, { flexShrink: 0 }]}
+            onLayout={(e) => {
+              const h = Math.round(e.nativeEvent.layout.height);
+              if (h > 0 && h !== headH) setHeadH(h);
+            }}
+          >
             <View style={s.head}>
               <Text style={s.title} accessibilityRole="header" numberOfLines={2}>
                 {title}
@@ -38,14 +51,23 @@ export function Sheet({
               <IconButton icon="close" variant="plain" label={t('Close')} onPress={onClose} />
             </View>
           </View>
-          <ScrollView
-            style={{ flexGrow: 1, flexShrink: 1, minHeight: 0 }}
-            contentContainerStyle={s.inner}
-            keyboardShouldPersistTaps="handled"
+          <SheetScroll
+            maxHeight={scrollMax}
+            contentContainerStyle={[s.inner, footer ? { paddingBottom: space.xxl } : null]}
           >
             {children}
-          </ScrollView>
-          {footer ? <View style={s.foot}>{footer}</View> : null}
+          </SheetScroll>
+          {footer ? (
+            <View
+              style={[s.foot, { flexShrink: 0 }]}
+              onLayout={(e) => {
+                const h = Math.round(e.nativeEvent.layout.height);
+                if (h > 0 && h !== footH) setFootH(h);
+              }}
+            >
+              {footer}
+            </View>
+          ) : null}
         </View>
       </KeyboardAvoidingView>
     </Modal>

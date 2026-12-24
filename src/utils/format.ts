@@ -48,6 +48,16 @@ export function daysBetweenTodayAnd(targetYMD: string): number {
 }
 
 /**
+ * Keep a Latin name in left-to-right order inside an Arabic sentence.
+ * Without this, a merchant such as "Store" can pull nearby day numbers out of
+ * an Arabic date, so "Store · 31 يناير 2027" reads in the wrong order.
+ */
+export function isolateIfLatin(value: string): string {
+  if (!isAr || !value) return value;
+  return /[A-Za-z]/.test(value) ? `\u2066${value}\u2069` : value;
+}
+
+/**
  * In Arabic, amounts are wrapped in a left-to-right isolate so "-1,250.00 EGP"
  * keeps its order inside right-to-left sentences.
  */
@@ -87,6 +97,8 @@ export function formatDateShort(ymd: string): string {
   const [y, m, d] = ymd.slice(0, 10).split('-').map(Number);
   if (!y || !m || !d) return ymd;
   const label = isAr ? `${d} ${MONTHS[(m - 1 + 12) % 12]}` : `${MONTHS[(m - 1 + 12) % 12]} ${d}`;
+  // Arabic month names are already RTL, so the surrounding Arabic sentence
+  // keeps "31 يناير 2027" in day-month-year order. An LTR isolate would not.
   return y === new Date().getFullYear() ? label : isAr ? `${label} ${y}` : `${label}, ${y}`;
 }
 

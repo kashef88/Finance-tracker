@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useFinance } from '@/src/context/FinanceContext';
 import {
@@ -41,6 +41,7 @@ import { confirmAction, notify } from '@/src/ui/dialog';
 import { useLayout } from '@/src/ui/layout';
 import { displayName, t } from '@/src/i18n';
 import { useHideFabsWhileVisible } from '@/src/ui/overlay';
+import { SheetScroll } from '@/src/ui/sheetScroll';
 import { useToast } from '@/src/ui/toast';
 import { InvestmentsSection } from '@/src/components/InvestmentsSection';
 
@@ -1196,25 +1197,38 @@ function FormSheet({
   const s = useThemedStyles(styles);
   const { hasSidebar, isCompact, height } = useLayout();
   useHideFabsWhileVisible(visible);
+  const [headH, setHeadH] = useState(36);
+  const [footH, setFootH] = useState(onDelete ? 120 : 64);
+  const sheetMax = Math.min(Math.round(height * 0.94), Math.max(320, height - space.xl * 2));
+  const pad = isCompact ? space.md : space.lg;
+  const scrollMax = Math.max(160, sheetMax - headH - footH - pad * 2 - space.md * 2 - 6);
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={s.backdrop}>
         <Pressable style={s.backdropTap} onPress={onCancel} accessibilityLabel={t('Close')} />
-        <View style={[s.sheet, isCompact && { padding: space.md }, { maxHeight: Math.round(height * 0.94), flexDirection: 'column' }]}>
-          <View style={{ gap: 4 }}>
+        <View style={[s.sheet, isCompact && { padding: space.md }, { maxHeight: sheetMax, flexDirection: 'column' }]}>
+          <View
+            style={{ gap: 4, flexShrink: 0 }}
+            onLayout={(e) => {
+              const h = Math.round(e.nativeEvent.layout.height);
+              if (h > 0 && h !== headH) setHeadH(h);
+            }}
+          >
             <Text style={s.sheetTitle} accessibilityRole="header">
               {title}
             </Text>
             {subtitle ? <Text style={s.sheetSub}>{subtitle}</Text> : null}
           </View>
-          <ScrollView
-            style={{ flexGrow: 1, flexShrink: 1, minHeight: 0 }}
-            contentContainerStyle={{ gap: space.md, paddingBottom: space.md }}
-            keyboardShouldPersistTaps="handled"
-          >
+          <SheetScroll maxHeight={scrollMax} contentContainerStyle={{ gap: space.md, paddingBottom: space.xl }}>
             {children}
-          </ScrollView>
-          <View style={[s.sheetActions, !hasSidebar && onDelete ? s.sheetActionsStack : null]}>
+          </SheetScroll>
+          <View
+            style={[s.sheetActions, { flexShrink: 0 }, !hasSidebar && onDelete ? s.sheetActionsStack : null]}
+            onLayout={(e) => {
+              const h = Math.round(e.nativeEvent.layout.height);
+              if (h > 0 && h !== footH) setFootH(h);
+            }}
+          >
             {!hasSidebar && onDelete ? (
               <>
                 <Button label={confirmLabel} onPress={onConfirm} loading={saving} full />
@@ -1416,6 +1430,8 @@ const styles = (c: Palette) => ({
     flexWrap: 'wrap' as const,
     gap: space.xs,
     marginTop: space.xs,
+    paddingTop: space.sm,
+    backgroundColor: c.bg,
   },
   sheetActionsStack: {
     flexDirection: 'column' as const,
