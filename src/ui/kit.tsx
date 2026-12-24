@@ -28,7 +28,7 @@ import {
   useThemedStyles,
 } from './theme';
 import { columnsFor, useLayout } from './layout';
-import { dirIcon } from '@/src/i18n';
+import { dirIcon, isRTL } from '@/src/i18n';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -40,14 +40,18 @@ export function Screen({
   children,
   onRefresh,
   contentStyle,
+  clearFabs = false,
 }: {
   children: React.ReactNode;
   onRefresh?: () => Promise<void>;
   contentStyle?: StyleProp<ViewStyle>;
+  /** Tab screens keep the last row above the tab bar and floating buttons. */
+  clearFabs?: boolean;
 }) {
   const c = usePalette();
   const { gutter, contentWidth, hasSidebar } = useLayout();
   const [refreshing, setRefreshing] = useState(false);
+  const tabReserve = !hasSidebar && clearFabs ? 96 : 0;
 
   const handleRefresh = onRefresh
     ? async () => {
@@ -62,11 +66,11 @@ export function Screen({
 
   return (
     <ScrollView
-      style={{ flex: 1, backgroundColor: c.bg, marginBottom: hasSidebar ? 0 : 80 }}
+      style={{ flex: 1, backgroundColor: c.bg, marginBottom: tabReserve }}
       contentContainerStyle={{
         paddingHorizontal: gutter,
         paddingTop: space.md,
-        paddingBottom: space.xxl,
+        paddingBottom: space.xxl + (clearFabs && !hasSidebar ? 72 : 0),
         alignItems: 'center',
       }}
       keyboardShouldPersistTaps="handled"
@@ -324,7 +328,8 @@ export function NoteStat({ label, value, color }: { label: string; value: string
     <View
       style={{
         flexGrow: 1,
-        flexBasis: 96,
+        flexBasis: 88,
+        minWidth: 0,
         backgroundColor: c.well,
         borderRadius: radius.md - 2,
         paddingHorizontal: 8,
@@ -335,10 +340,17 @@ export function NoteStat({ label, value, color }: { label: string; value: string
         {label}
       </Text>
       <Text
-        style={{ ...type.bodyStrong, ...tabular, fontWeight: '700', color: color ?? c.ink, marginTop: 2 }}
+        style={{
+          ...type.bodyStrong,
+          ...tabular,
+          fontWeight: '700',
+          color: color ?? c.ink,
+          marginTop: 2,
+          fontSize: value.length > 11 ? 12 : 15,
+        }}
         numberOfLines={1}
         adjustsFontSizeToFit
-        minimumFontScale={0.55}
+        minimumFontScale={0.5}
       >
         {value}
       </Text>
@@ -451,7 +463,7 @@ export function DepartureRow({
           <Text style={s.rowTitle} numberOfLines={2}>
             {title}
           </Text>
-          <Text style={s.rowSub} numberOfLines={2}>
+          <Text style={s.rowSub} numberOfLines={3}>
             {subtitle}
           </Text>
         </View>
@@ -727,7 +739,7 @@ export function Button({
       {loading ? (
         <ActivityIndicator size="small" color={fg} />
       ) : icon ? (
-        <Ionicons name={icon} size={size === 'sm' ? 16 : 19} color={fg} />
+        <Ionicons name={dirIcon(icon)} size={size === 'sm' ? 16 : 19} color={fg} />
       ) : null}
       <Text style={[font, { color: fg }]} numberOfLines={1}>
         {label}
@@ -823,9 +835,7 @@ export function Segmented<T extends string | number>({
           >
             <Text
               style={{ ...type.subhead, fontWeight: on ? '600' : '500', color: on ? c.ink : c.ink2 }}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.8}
+              numberOfLines={2}
             >
               {o.label}
             </Text>
@@ -836,7 +846,7 @@ export function Segmented<T extends string | number>({
   );
 }
 
-/** Horizontally scrolling filter chips; bleeds to the screen edge so nothing looks clipped. */
+/** Filter chips wrap onto the next line so the last chip stays fully visible. */
 export function ChipRow<T extends string>({
   options,
   value,
@@ -847,14 +857,8 @@ export function ChipRow<T extends string>({
   onChange: (v: T) => void;
 }) {
   const c = usePalette();
-  const { gutter } = useLayout();
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      style={{ marginHorizontal: -gutter, flexGrow: 0 }}
-      contentContainerStyle={{ paddingHorizontal: gutter, gap: space.xs }}
-    >
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
       {options.map((o) => {
         const on = o.value === value;
         return (
@@ -885,7 +889,7 @@ export function ChipRow<T extends string>({
           </Pressable>
         );
       })}
-    </ScrollView>
+    </View>
   );
 }
 
@@ -998,9 +1002,17 @@ export function Field({
   ...props
 }: TextInputProps & { label?: string; hint?: string; inputStyle?: StyleProp<TextStyle> }) {
   const c = usePalette();
+  const rtl = isRTL();
+  const numeric =
+    props.keyboardType === 'numeric' ||
+    props.keyboardType === 'number-pad' ||
+    props.keyboardType === 'decimal-pad' ||
+    props.keyboardType === 'phone-pad';
   return (
     <View style={[{ gap: 6 }, style as StyleProp<ViewStyle>]}>
-      {label ? <Text style={{ ...type.footnote, fontWeight: '600', color: c.ink2 }}>{label}</Text> : null}
+      {label ? (
+        <Text style={{ ...type.footnote, fontWeight: '600', color: c.ink2, textAlign: rtl ? 'right' : 'left' }}>{label}</Text>
+      ) : null}
       <TextInput
         placeholderTextColor={c.ink3}
         selectionColor={c.tint}
@@ -1015,19 +1027,25 @@ export function Field({
             paddingHorizontal: 14,
             paddingVertical: 12,
             minHeight: 48,
-            ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : null),
+            textAlign: rtl && !numeric ? 'right' : 'left',
+            writingDirection: rtl && !numeric ? 'rtl' : 'ltr',
+            ...(Platform.OS === 'web' ? ({ outlineStyle: 'none', direction: rtl && !numeric ? 'rtl' : 'ltr' } as object) : null),
           },
           inputStyle,
         ]}
         {...props}
       />
-      {hint ? <Text style={{ ...type.caption, color: c.ink3 }}>{hint}</Text> : null}
+      {hint ? (
+        <Text style={{ ...type.caption, color: c.ink3, textAlign: rtl ? 'right' : 'left', writingDirection: rtl ? 'rtl' : 'ltr' }}>
+          {hint}
+        </Text>
+      ) : null}
     </View>
   );
 }
 
 /** Wrapping choice chips (category, account, provider pickers). */
-export function ChoiceChips<T extends string>({
+export function ChoiceChips<T extends string | number>({
   options,
   value,
   onChange,
@@ -1038,7 +1056,7 @@ export function ChoiceChips<T extends string>({
 }) {
   const c = usePalette();
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
       {options.map((o) => {
         const on = o.value === value;
         return (
@@ -1049,7 +1067,7 @@ export function ChoiceChips<T extends string>({
             accessibilityState={{ checked: on }}
             style={{
               minHeight: 44,
-              paddingHorizontal: 14,
+              paddingHorizontal: 10,
               paddingVertical: 8,
               borderRadius: radius.md,
               borderWidth: 1.5,

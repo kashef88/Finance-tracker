@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Platform, Switch, Text, View } from 'react-native';
+import { Platform, Text, View } from 'react-native';
+import { AppSwitch } from '@/src/ui/appSwitch';
 import { useFinance } from '@/src/context/FinanceContext';
 import {
   AutoBackupConfig,
@@ -204,7 +205,7 @@ export function AutoBackupRow({ spaceName: _spaceName }: { spaceName: string }) 
                 <Text style={s.strong}>{t('Back up automatically')}</Text>
                 {!hasPassword ? <Text style={s.hint}>{t('Set a backup password first.')}</Text> : null}
               </View>
-              <Switch
+              <AppSwitch
                 value={!!config?.enabled}
                 onValueChange={toggle}
                 disabled={!hasPassword || busy === 'toggle'}

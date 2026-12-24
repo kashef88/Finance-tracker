@@ -39,7 +39,8 @@ import {
 import { MoneyKind, Palette, noteArt, radius, space, tabular, type, usePalette, useThemedStyles } from '@/src/ui/theme';
 import { confirmAction, notify } from '@/src/ui/dialog';
 import { useLayout } from '@/src/ui/layout';
-import { t } from '@/src/i18n';
+import { displayName, t } from '@/src/i18n';
+import { useHideFabsWhileVisible } from '@/src/ui/overlay';
 import { useToast } from '@/src/ui/toast';
 import { InvestmentsSection } from '@/src/components/InvestmentsSection';
 
@@ -113,7 +114,7 @@ export default function AccountsAndCardsScreen() {
   // Add / edit income form
   const [incTitle, setIncTitle] = useState('');
   const [incAmount, setIncAmount] = useState('');
-  const [incDay, setIncDay] = useState('28');
+  const [incDay, setIncDay] = useState('31');
   const [incTargetDebitId, setIncTargetDebitId] = useState('');
 
   // Pay card bill form
@@ -351,7 +352,7 @@ export default function AccountsAndCardsScreen() {
     setEditingIncome(null);
     setIncTitle('');
     setIncAmount('');
-    setIncDay('28');
+    setIncDay('31');
     setIncTargetDebitId(debitAccounts[0]?.id || '');
     setIncCurrency(debitAccounts[0]?.currency_code || settings.base_currency);
     setShowAddIncome(true);
@@ -359,7 +360,7 @@ export default function AccountsAndCardsScreen() {
 
   const openEditIncome = (inc: RecurringIncome) => {
     setEditingIncome(inc);
-    setIncTitle(inc.title);
+    setIncTitle(displayName(inc.title));
     setIncAmount(String(inc.amount));
     setIncDay(String(inc.day_of_month));
     setIncTargetDebitId(inc.target_debit_account_id || debitAccounts[0]?.id || '');
@@ -380,7 +381,7 @@ export default function AccountsAndCardsScreen() {
           ? updateRecurringIncome(target.id, {
               title: incTitle,
               amount: Number(incAmount) || 0,
-              day_of_month: clampDay(incDay, 1, 31),
+              day_of_month: clampDay(incDay, 31, 31),
               target_debit_account_id: destId,
               currency_code: incCurrency || settings.base_currency,
             })
@@ -389,7 +390,7 @@ export default function AccountsAndCardsScreen() {
               source_category: 'salary',
               amount: Number(incAmount) || 0,
               currency_code: incCurrency || settings.base_currency,
-              day_of_month: clampDay(incDay, 1, 31),
+              day_of_month: clampDay(incDay, 31, 31),
               target_debit_account_id: destId,
             }).then(() => undefined),
       () => {
@@ -538,7 +539,7 @@ export default function AccountsAndCardsScreen() {
 
   return (
     <>
-      <Screen onRefresh={refreshAll}>
+      <Screen onRefresh={refreshAll} clearFabs>
         <NoteHero
           label={t('Net worth')}
           value={heroAmount(netWorthBase, base)}
@@ -553,7 +554,9 @@ export default function AccountsAndCardsScreen() {
           title={t('Cash & Banks')}
           detail={
             debitAccounts.length
-              ? `${formatCurrency(cashBase, base, true)} · ${debitAccounts.length} ${debitAccounts.length === 1 ? 'account' : 'accounts'}`
+              ? `${formatCurrency(cashBase, base, true)} · ${
+                  debitAccounts.length === 1 ? t('1 account') : t('{a} accounts', { a: debitAccounts.length })
+                }`
               : t('Bank accounts, cash and mobile wallets')
           }
           action={<Button variant="secondary" icon="add" label={t('Add account')} onPress={openAddDebit} />}
@@ -574,7 +577,7 @@ export default function AccountsAndCardsScreen() {
                     key={acc.id}
                     first={i === 0}
                     leading={<KindTile kind={info.kind} icon={info.icon} />}
-                    title={acc.name}
+                    title={displayName(acc.name)}
                     subtitle={`${acc.bank_name ? `${acc.bank_name} · ` : ''}${info.label}`}
                     trailing={formatCurrency(acc.current_balance, acc.currency_code)}
                     trailingColor={acc.current_balance < 0 ? c.due : undefined}
@@ -617,7 +620,9 @@ export default function AccountsAndCardsScreen() {
           title={t('Credit cards')}
           detail={
             creditCards.length
-              ? `${creditCards.length} ${creditCards.length === 1 ? 'card' : 'cards'}`
+              ? creditCards.length === 1
+                ? t('1 card')
+                : t('{a} cards', { a: creditCards.length })
               : undefined
           }
           action={<Button variant="secondary" icon="add" label={t('Add card')} onPress={openAddCard} />}
@@ -651,7 +656,9 @@ export default function AccountsAndCardsScreen() {
           title={t('Monthly Income')}
           detail={
             recurringIncomes.length
-              ? `${recurringIncomes.length} ${recurringIncomes.length === 1 ? 'source' : 'sources'}`
+              ? recurringIncomes.length === 1
+                ? t('1 source')
+                : t('{a} sources', { a: recurringIncomes.length })
               : undefined
           }
           action={
@@ -685,7 +692,7 @@ export default function AccountsAndCardsScreen() {
                     key={inc.id}
                     first={i === 0}
                     leading={<KindTile kind="income" icon="arrow-down" />}
-                    title={inc.title}
+                    title={displayName(inc.title)}
                     subtitle={dateNote}
                     trailing={`+${formatCurrency(inc.amount, inc.currency_code)}`}
                     trailingColor={c.income}
@@ -800,7 +807,7 @@ export default function AccountsAndCardsScreen() {
                   onChange={setSelectedDebitId}
                   options={debitAccounts.map((acc) => ({
                     value: acc.id,
-                    label: acc.name,
+                    label: displayName(acc.name),
                     sub: formatCurrency(acc.current_balance, acc.currency_code, true),
                   }))}
                 />
@@ -992,7 +999,7 @@ export default function AccountsAndCardsScreen() {
         }}
         onConfirm={handleSaveIncome}
         onDelete={editingIncome ? handleDeleteIncome : undefined}
-        deleteLabel="Delete income"
+        deleteLabel={t('Delete income')}
       >
         <Field label={t('Name')} value={incTitle} onChangeText={setIncTitle} placeholder={t('e.g. Monthly salary')} />
         <FieldPair>
@@ -1009,19 +1016,19 @@ export default function AccountsAndCardsScreen() {
             keyboardType="numeric"
             value={incDay}
             onChangeText={setIncDay}
-            placeholder="28"
+            placeholder="31"
             maxLength={2}
             inputStyle={tabular}
           />
         </FieldPair>
         {(() => {
-          const preview = computeNextPayday(clampDay(incDay, 28, 31), settings.custom_holidays);
+          const preview = computeNextPayday(clampDay(incDay, 31, 31), settings.custom_holidays);
           return (
             <Text style={s.help}>
-              Next payday: {formatPaydayShort(preview.adjustedDate)}
+              {t('Next payday: {a}', { a: formatPaydayShort(preview.adjustedDate) })}
               {preview.shifted
-                ? ` ${t('(moved earlier from day {a} due to {b})', { a: clampDay(incDay, 28, 31), b: preview.reason })}`
-                : ' · Fri–Sat weekends & holidays roll back to the previous working day.'}
+                ? ` ${t('(moved earlier from day {a} due to {b})', { a: clampDay(incDay, 31, 31), b: preview.reason })}`
+                : ` · ${t('Fri–Sat weekends and fixed public holidays automatically move salary to the previous working day.')}`}
             </Text>
           );
         })()}
@@ -1035,7 +1042,7 @@ export default function AccountsAndCardsScreen() {
                 const acc = debitAccounts.find((a) => a.id === id);
                 if (acc) setIncCurrency(acc.currency_code);
               }}
-              options={debitAccounts.map((acc) => ({ value: acc.id, label: acc.name }))}
+              options={debitAccounts.map((acc) => ({ value: acc.id, label: displayName(acc.name) }))}
             />
           </View>
         ) : null}
@@ -1187,39 +1194,57 @@ function FormSheet({
   children: React.ReactNode;
 }) {
   const s = useThemedStyles(styles);
-  const { isCompact } = useLayout();
+  const { hasSidebar, isCompact, height } = useLayout();
+  useHideFabsWhileVisible(visible);
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={s.backdrop}>
         <Pressable style={s.backdropTap} onPress={onCancel} accessibilityLabel={t('Close')} />
-        <ScrollView
-          style={{ width: '100%', flexGrow: 0 }}
-          contentContainerStyle={[s.sheetScroll, isCompact && { padding: space.xs }]}
-          keyboardShouldPersistTaps="handled"
-        >
-          <View style={[s.sheet, isCompact && { padding: space.md }]}>
-            <View style={{ gap: 4 }}>
-              <Text style={s.sheetTitle} accessibilityRole="header">
-                {title}
-              </Text>
-              {subtitle ? <Text style={s.sheetSub}>{subtitle}</Text> : null}
-            </View>
-            {children}
-            <View style={s.sheetActions}>
-              {onDelete ? (
-                <Button
-                  variant="danger"
-                  icon="trash-outline"
-                  label={deleteLabel || 'Delete'}
-                  onPress={onDelete}
-                  style={{ marginRight: 'auto' }}
-                />
-              ) : null}
-              <Button variant="plain" label={t('Cancel')} onPress={onCancel} />
-              <Button label={confirmLabel} onPress={onConfirm} loading={saving} />
-            </View>
+        <View style={[s.sheet, isCompact && { padding: space.md }, { maxHeight: Math.round(height * 0.94), flexDirection: 'column' }]}>
+          <View style={{ gap: 4 }}>
+            <Text style={s.sheetTitle} accessibilityRole="header">
+              {title}
+            </Text>
+            {subtitle ? <Text style={s.sheetSub}>{subtitle}</Text> : null}
           </View>
-        </ScrollView>
+          <ScrollView
+            style={{ flexGrow: 1, flexShrink: 1, minHeight: 0 }}
+            contentContainerStyle={{ gap: space.md, paddingBottom: space.md }}
+            keyboardShouldPersistTaps="handled"
+          >
+            {children}
+          </ScrollView>
+          <View style={[s.sheetActions, !hasSidebar && onDelete ? s.sheetActionsStack : null]}>
+            {!hasSidebar && onDelete ? (
+              <>
+                <Button label={confirmLabel} onPress={onConfirm} loading={saving} full />
+                <View style={s.sheetActionsRow}>
+                  <Button
+                    variant="danger"
+                    icon="trash-outline"
+                    label={deleteLabel || t('Delete')}
+                    onPress={onDelete}
+                  />
+                  <Button variant="plain" label={t('Cancel')} onPress={onCancel} />
+                </View>
+              </>
+            ) : (
+              <>
+                {onDelete ? (
+                  <Button
+                    variant="danger"
+                    icon="trash-outline"
+                    label={deleteLabel || t('Delete')}
+                    onPress={onDelete}
+                    style={{ marginRight: 'auto' }}
+                  />
+                ) : null}
+                <Button variant="plain" label={t('Cancel')} onPress={onCancel} />
+                <Button label={confirmLabel} onPress={onConfirm} loading={saving} />
+              </>
+            )}
+          </View>
+        </View>
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -1249,17 +1274,21 @@ function ListRow({
   const s = useThemedStyles(styles);
   const inner = (
     <View style={[s.row, !first && s.rowRule]}>
-      {leading}
-      <View style={s.rowCenter}>
-        <Text style={s.rowTitle}>{title}</Text>
-        {subtitle ? <Text style={s.rowSub}>{subtitle}</Text> : null}
-      </View>
-      <View style={s.rowRight}>
+      <View style={s.rowMain}>
+        {leading}
+        <View style={s.rowCenter}>
+          <Text style={s.rowTitle}>{title}</Text>
+          {subtitle ? (
+            <Text style={s.rowSub} numberOfLines={2}>
+              {subtitle}
+            </Text>
+          ) : null}
+        </View>
         <Text style={[s.rowAmount, { color: trailingColor ?? c.ink }]} numberOfLines={1}>
           {trailing}
         </Text>
-        {action}
       </View>
+      {action ? <View style={s.rowActions}>{action}</View> : null}
     </View>
   );
   if (!onPress) return inner;
@@ -1328,19 +1357,22 @@ const styles = (c: Palette) => ({
 
   /* list rows */
   row: {
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
     gap: space.sm,
     paddingHorizontal: space.md,
     paddingVertical: space.sm,
     minHeight: 64,
   },
+  rowMain: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: space.sm,
+  },
   rowRule: { borderTopWidth: 1, borderTopColor: c.separator },
   rowCenter: { flex: 1, minWidth: 0 },
   rowTitle: { ...type.bodyStrong, color: c.ink },
   rowSub: { ...type.footnote, ...tabular, color: c.ink3, marginTop: 2 },
-  rowRight: { alignItems: 'flex-end' as const, gap: 6, flexShrink: 0 },
-  rowAmount: { ...type.bodyStrong, ...tabular },
+  rowAmount: { ...type.bodyStrong, ...tabular, flexShrink: 0 },
+  rowActions: { flexDirection: 'row' as const, justifyContent: 'flex-end' as const, flexWrap: 'wrap' as const, gap: 4 },
 
   actions: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, gap: space.xs },
   action: { flexGrow: 1, flexBasis: 140 },
@@ -1367,12 +1399,14 @@ const styles = (c: Palette) => ({
   sheet: {
     width: '100%' as const,
     maxWidth: 520,
+    maxHeight: '94%' as const,
     backgroundColor: c.bg,
     borderRadius: radius.xl,
     padding: space.lg,
     gap: space.md,
     borderWidth: 1,
     borderColor: c.separator,
+    overflow: 'hidden' as const,
   },
   sheetTitle: { ...type.title2, color: c.ink },
   sheetSub: { ...type.subhead, color: c.ink3 },
@@ -1382,5 +1416,15 @@ const styles = (c: Palette) => ({
     flexWrap: 'wrap' as const,
     gap: space.xs,
     marginTop: space.xs,
+  },
+  sheetActionsStack: {
+    flexDirection: 'column' as const,
+    alignItems: 'stretch' as const,
+  },
+  sheetActionsRow: {
+    flexDirection: 'row' as const,
+    justifyContent: 'flex-end' as const,
+    flexWrap: 'wrap' as const,
+    gap: space.xs,
   },
 });

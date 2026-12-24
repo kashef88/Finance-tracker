@@ -203,6 +203,7 @@ export default function HistoryScreen() {
           ) : (
             byCategory.map(([name, value], i) => {
               const on = category === name;
+              const shareOf = Math.max(...byCategory.map(([, spent]) => spent), 0);
               return (
                 <BudgetRow
                   key={name}
@@ -210,6 +211,7 @@ export default function HistoryScreen() {
                   name={name}
                   spent={value}
                   limit={budgets[name]}
+                  shareOf={shareOf}
                   currency={base}
                   selected={on}
                   onPress={() => {
@@ -339,10 +341,10 @@ function Total({ label, value, color }: { label: string; value: string; color?: 
     <View style={{ flex: 1, minWidth: 0 }}>
       <Text style={{ ...type.footnote, color: c.ink3 }}>{label}</Text>
       <Text
-        style={{ ...type.title3, ...tabular, color: color ?? c.ink, marginTop: 2 }}
+        style={{ ...type.title3, ...tabular, color: color ?? c.ink, marginTop: 2, fontSize: value.length > 10 ? 13 : 17 }}
         numberOfLines={1}
         adjustsFontSizeToFit
-        minimumFontScale={0.7}
+        minimumFontScale={0.45}
       >
         {value}
       </Text>

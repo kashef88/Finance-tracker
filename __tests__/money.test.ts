@@ -1126,6 +1126,41 @@ describe('remaining gaps after merge', () => {
     expect(upcoming.some((o) => o.recurring_income_id === inc && o.due_date === '2027-01-10')).toBe(true);
   });
 
+  test('plan payment day can be 31 and uses the last day of a short month', async () => {
+    const id = await s.finance.createInstallmentPlan({
+      title: 'Phone',
+      merchant_or_lender: 'Store',
+      source_type: 'standalone',
+      currency_code: 'EGP',
+      purchase_price: 900,
+      down_payment: 0,
+      admin_fees: 0,
+      total_interest: 0,
+      cashback_discount: 0,
+      tenure_months: 3,
+      start_date: '2026-12-24',
+      day_of_month_due: 31,
+      default_payment_source_type: 'debit',
+      default_payment_source_id: bank,
+    });
+    const created = (await s.finance.getInstallmentPlansWithSchedules()).find((p) => p.id === id)!;
+    expect(created.day_of_month_due).toBe(31);
+    expect(created.schedules.map((slice) => slice.due_date)).toEqual([
+      '2027-01-31',
+      '2027-02-28',
+      '2027-03-31',
+    ]);
+    await s.finance.updateInstallmentPlan(id, {
+      title: 'Phone',
+      merchant_or_lender: 'Store',
+      day_of_month_due: 31,
+      default_payment_source_type: 'debit',
+      default_payment_source_id: bank,
+    });
+    const updated = (await s.finance.getInstallmentPlansWithSchedules()).find((p) => p.id === id)!;
+    expect(updated.day_of_month_due).toBe(31);
+  });
+
   test('salary payday can be day 31 and uses the last day of a short month', async () => {
     const inc = await s.finance.createRecurringIncome({
       title: 'Salary',

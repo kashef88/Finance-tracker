@@ -87,6 +87,31 @@ export function t(text: string, params?: Record<string, string | number | null |
   return out.replace(/\{(\w+)\}/g, (m, k) => (params[k] != null ? String(params[k]) : m));
 }
 
+/** Day-count label for badges. Arabic uses the dual and the 11+ singular. */
+export function tDayCount(days: number, kind: 'badge' | 'in' = 'badge'): string {
+  if (currentLang !== 'ar') {
+    if (kind === 'in') return days === 1 ? t('in 1 day') : t('in {a} days', { a: days });
+    return days === 1 ? t('1 DAY') : t('{a} DAYS', { a: days });
+  }
+  if (kind === 'in') {
+    if (days === 1) return 'بعد يوم';
+    if (days === 2) return 'بعد يومين';
+    if (days >= 3 && days <= 10) return `بعد ${days} أيام`;
+    return `بعد ${days} يومًا`;
+  }
+  if (days === 1) return t('1 DAY');
+  if (days === 2) return 'يومان';
+  if (days >= 3 && days <= 10) return `${days} أيام`;
+  return `${days} يومًا`;
+}
+
+/** Show stored default names in the current language. Custom names stay as typed. */
+export function displayName(name: string): string {
+  const cleaned = name.replace(/\s*Vault$/i, '').trim();
+  if (cleaned === 'Personal' || cleaned === 'Cash' || cleaned === 'Salary') return t(cleaned);
+  return cleaned || name;
+}
+
 /** Icons that point "forward" or "back" swap sides in Arabic. */
 export function dirIcon<T extends string>(name: T): T {
   if (currentLang !== 'ar') return name;

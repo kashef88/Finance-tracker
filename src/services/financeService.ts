@@ -194,6 +194,7 @@ export function nextCertificatePayoutDate(inv: {
 }
 
 const clampPayday = (day: number) => Math.min(31, Math.max(1, Math.round(day) || 1));
+const clampPlanDay = (day: number) => Math.min(31, Math.max(1, Math.round(day) || 1));
 
 function previousCertificatePayoutDate(meta: InvestmentMetadata, collected: string): string | null {
   const freq = meta.payout_frequency || 'monthly';
@@ -1451,6 +1452,7 @@ export async function createInstallmentPlan(input: {
   const rates = await getRateMap();
 
   const totalPrincipal = Math.max(0, input.purchase_price - input.down_payment);
+  const dueDay = clampPlanDay(input.day_of_month_due);
   const tenure = Math.max(1, Math.round(input.tenure_months));
   const interestRate = Math.max(0, Number(input.interest_rate_annual) || 0);
   const feeRate = Math.max(0, Number(input.fee_rate) || 0);
@@ -1493,7 +1495,7 @@ export async function createInstallmentPlan(input: {
       input.cashback_discount,
       tenure,
       input.start_date,
-      input.day_of_month_due,
+      dueDay,
       input.default_payment_source_type,
       input.default_payment_source_id,
       ts,
@@ -1506,7 +1508,7 @@ export async function createInstallmentPlan(input: {
   const alreadyPaid = Math.min(tenure, Math.max(0, Math.round(input.already_paid_months || 0)));
 
   for (let i = 1; i <= tenure; i++) {
-    const dueDate = addMonthsYMD(input.start_date, i, input.day_of_month_due);
+    const dueDate = addMonthsYMD(input.start_date, i, dueDay);
     // Admin fees are billed on the first installment slice if not paid upfront
     const sliceFee = i === 1 ? adminFees : 0;
     const monthlyPrincipal = principalParts[i - 1];
@@ -1635,7 +1637,7 @@ export async function updateInstallmentPlan(
 ): Promise<void> {
   const db = await getDatabase();
   const ts = nowISO();
-  const dueDay = Math.min(28, Math.max(1, Math.round(input.day_of_month_due) || 1));
+  const dueDay = clampPlanDay(input.day_of_month_due);
   const existing = await db.getFirstAsync<InstallmentPlan>(
     'SELECT * FROM installment_plans WHERE id = ? AND deleted_at IS NULL;',
     [id]
@@ -3412,7 +3414,7 @@ export async function getUpcomingObligations(daysHorizon = 45): Promise<
         title: inc.title,
         subtitle: payday.shifted
           ? t('Moved early from day {a} ({b})', { a: inc.day_of_month, b: payday.reason })
-          : t('Monthly payday (day {a})', { a: inc.day_of_month }),
+          : t('Payday on day {a}', { a: inc.day_of_month }),
         due_date: payday.adjustedDate,
         days_until_due: daysUntil,
         amount: inc.amount,

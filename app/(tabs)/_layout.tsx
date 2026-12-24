@@ -8,7 +8,8 @@ import { Palette, radius, softShadow, space, type, usePalette, useThemedStyles }
 import { SIDEBAR_WIDTH, useLayout } from '@/src/ui/layout';
 import { Button, IconButton } from '@/src/ui/kit';
 import { Sheet } from '@/src/ui/controls';
-import { t } from '@/src/i18n';
+import { useOverlayOpen } from '@/src/ui/overlay';
+import { displayName, t } from '@/src/i18n';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -27,7 +28,7 @@ const NAV: {
 ];
 
 function cleanSpaceName(name?: string) {
-  return (name || 'Personal').replace(/\s*Vault$/i, '');
+  return displayName(name || 'Personal');
 }
 
 export default function TabLayout() {
@@ -38,6 +39,7 @@ export default function TabLayout() {
   const router = useRouter();
   const pathname = usePathname();
   const { activeVault, vaultProfiles, switchVault } = useFinance();
+  const overlayOpen = useOverlayOpen();
   const spaceName = cleanSpaceName(activeVault?.name);
   const showSpaceSwitcher = vaultProfiles.length > 1;
   const [showSpaces, setShowSpaces] = useState(false);
@@ -60,7 +62,8 @@ export default function TabLayout() {
     </Pressable>
   ) : null;
 
-  const fabBottom = (Platform.OS === 'web' ? 70 : 54 + insets.bottom) + space.md;
+  const tabBarHeight = (Platform.OS === 'web' ? 92 : 68 + insets.bottom);
+  const fabBottom = tabBarHeight + space.md;
 
   return (
     <View style={[s.root, { flexDirection: hasSidebar ? 'row' : 'column' }]}>
@@ -149,14 +152,18 @@ export default function TabLayout() {
             sceneStyle: { backgroundColor: c.bg },
             tabBarActiveTintColor: c.tint,
             tabBarInactiveTintColor: c.ink3,
-            tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
+            tabBarLabelStyle: { fontSize: 11, fontWeight: '600', lineHeight: 18, marginTop: 2, marginBottom: 0 },
+            tabBarItemStyle: { paddingTop: 6, paddingBottom: 10, overflow: 'visible' },
             tabBarStyle: hasSidebar
               ? { display: 'none' }
               : {
                   backgroundColor: c.surface,
                   borderTopColor: c.separator,
                   borderTopWidth: 1,
-                  ...(Platform.OS === 'web' ? { height: 70, paddingTop: 6, paddingBottom: 12 } : null),
+                  height: tabBarHeight,
+                  paddingTop: 6,
+                  paddingBottom: Math.max(insets.bottom, Platform.OS === 'web' ? 14 : 8),
+                  overflow: 'visible',
                 },
             headerStyle: {
               backgroundColor: c.bg,
@@ -186,7 +193,11 @@ export default function TabLayout() {
               name={item.name}
               options={{
                 title: hasSidebar ? item.title : item.tab,
-                tabBarLabel: item.tab,
+                tabBarLabel: ({ color }) => (
+                  <Text style={{ color, fontSize: 11, fontWeight: '600', lineHeight: 18, textAlign: 'center' }} numberOfLines={1}>
+                    {item.tab}
+                  </Text>
+                ),
                 tabBarIcon: ({ color, focused }) => (
                   <Ionicons name={focused ? item.iconOn : item.icon} size={23} color={String(color)} />
                 ),
@@ -195,7 +206,7 @@ export default function TabLayout() {
           ))}
         </Tabs>
 
-        {!hasSidebar ? (
+        {!hasSidebar && !overlayOpen ? (
           <>
             <Pressable
               onPress={() => router.push({ pathname: '/modal', params: { voice: '1' } })}

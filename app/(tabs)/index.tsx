@@ -40,18 +40,18 @@ import { useToast } from '@/src/ui/toast';
 import { Sheet } from '@/src/ui/controls';
 import { TransactionEditSheet } from '@/src/components/TransactionEditSheet';
 import { BudgetRow, BudgetsSheet } from '@/src/components/Budgets';
-import { t } from '@/src/i18n';
+import { displayName, t, tDayCount } from '@/src/i18n';
 
 function countdownPill(days: number, isInflow: boolean): { label: string; tone: 'urgent' | 'soon' | 'normal' | 'income' } {
   if (isInflow) {
-    return { label: days <= 0 ? 'TODAY' : `+${days}D`, tone: 'income' };
+    return { label: days <= 0 ? t('TODAY') : tDayCount(days, 'in'), tone: 'income' };
   }
   if (days < 0) return { label: t('{a}D LATE', { a: Math.abs(days) }), tone: 'urgent' };
   if (days === 0) return { label: t('TODAY'), tone: 'urgent' };
-  if (days === 1) return { label: '1 DAY', tone: 'urgent' };
-  if (days <= 3) return { label: t('{a} DAYS', { a: days }), tone: 'urgent' };
-  if (days <= 10) return { label: t('{a} DAYS', { a: days }), tone: 'soon' };
-  return { label: t('{a} DAYS', { a: days }), tone: 'normal' };
+  if (days === 1) return { label: tDayCount(1), tone: 'urgent' };
+  if (days <= 3) return { label: tDayCount(days), tone: 'urgent' };
+  if (days <= 10) return { label: tDayCount(days), tone: 'soon' };
+  return { label: tDayCount(days), tone: 'normal' };
 }
 
 export default function HomeScreen() {
@@ -102,7 +102,7 @@ export default function HomeScreen() {
   const payOptions = (item: UpcomingObligationItem) => {
     const opts = debitAccounts.map((a) => ({
       value: `debit:${a.id}`,
-      label: a.name,
+      label: displayName(a.name),
       sub: formatCurrency(a.current_balance, a.currency_code, true),
     }));
     if (item.kind === 'recurring_bill') {
@@ -310,7 +310,7 @@ export default function HomeScreen() {
     .slice(0, 4);
 
   return (
-    <Screen onRefresh={refreshAll}>
+    <Screen onRefresh={refreshAll} clearFabs>
       <NoteHero
         label={t('Left to spend this month')}
         value={formatCurrency(metrics.safe_to_spend_base, base)}
@@ -323,11 +323,11 @@ export default function HomeScreen() {
       </NoteHero>
 
       <DepartureBoard
-        title={t('Next bills due')}
+        title={t('Coming up')}
         countLabel={
           upcomingObligations.length
             ? t('{a} UPCOMING', { a: upcomingObligations.length })
-            : 'CLEAR'
+            : t('CLEAR')
         }
         footer={
           upcomingObligations.length > 3 ? (
@@ -385,7 +385,7 @@ export default function HomeScreen() {
                 first={i === 0}
                 badgeLabel={pill.label}
                 badgeTone={pill.tone}
-                title={item.title}
+                title={displayName(item.title)}
                 subtitle={`${item.subtitle} · ${formatDateShort(item.due_date)}`}
                 amount={`${item.is_inflow ? '+' : ''}${formatCurrency(item.amount, item.currency_code)}`}
                 amountColor={item.is_inflow ? '#34D399' : undefined}

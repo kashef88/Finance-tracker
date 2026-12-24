@@ -16,15 +16,15 @@ import { DateStepper } from '@/src/ui/controls';
 import { useToast } from '@/src/ui/toast';
 import { Palette, radius, space, tabular, type, usePalette, useThemedStyles } from '@/src/ui/theme';
 import { useLayout } from '@/src/ui/layout';
-import { t } from '@/src/i18n';
+import { displayName, isRTL, t } from '@/src/i18n';
 
 type Mode = 'expense' | 'income' | 'transfer';
 type Errors = { amount?: string; title?: string; accounts?: string; save?: string };
 
 function accountPrefix(type: AccountType) {
-  if (type === 'cash') return 'Cash';
-  if (type === 'wallet') return 'Wallet';
-  return 'Bank';
+  if (type === 'cash') return t('Cash');
+  if (type === 'wallet') return t('Wallet');
+  return t('Bank');
 }
 
 export default function QuickEntryModal() {
@@ -452,14 +452,14 @@ export default function QuickEntryModal() {
 
   const debitOptions = debitAccounts.map((acc) => ({
     value: acc.id,
-    label: acc.name,
+    label: displayName(acc.name),
     sub: `${accountPrefix(acc.account_type)} · ${formatCurrency(acc.current_balance, acc.currency_code, true)}`,
   }));
 
   const paidWithOptions = [
     ...debitAccounts.map((acc) => ({
       value: `debit:${acc.id}`,
-      label: acc.name,
+      label: displayName(acc.name),
       sub: `${accountPrefix(acc.account_type)} · ${formatCurrency(acc.current_balance, acc.currency_code, true)}`,
     })),
     ...creditCards.map((card) => ({
@@ -524,7 +524,7 @@ export default function QuickEntryModal() {
                 <TextInput
                   style={[
                     s.amountInput,
-                    { color: mode === 'income' ? c.income : c.ink },
+                    { color: mode === 'income' ? c.income : c.ink, textAlign: isRTL() ? 'right' : 'left' },
                   ]}
                   keyboardType="decimal-pad"
                   value={amount}
@@ -721,7 +721,7 @@ export default function QuickEntryModal() {
                     style={{ flex: 1 }}
                     value={newCategoryName}
                     onChangeText={setNewCategoryName}
-                    placeholder={mode === 'income' ? 'e.g. Consulting' : 'e.g. Gym, Pets, Kids'}
+                    placeholder={mode === 'income' ? t('e.g. Consulting') : t('e.g. Gym, Pets, Kids')}
                     autoFocus
                     returnKeyType="done"
                     onSubmitEditing={handleAddCategory}

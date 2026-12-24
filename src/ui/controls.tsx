@@ -5,6 +5,8 @@ import { formatDayLabel, shiftDaysYMD, todayYMD } from '@/src/utils/format';
 import { IconButton } from '@/src/ui/kit';
 import { Palette, radius, space, tabular, type, usePalette, useThemedStyles } from '@/src/ui/theme';
 import { dirIcon, t } from '@/src/i18n';
+import { useHideFabsWhileVisible } from '@/src/ui/overlay';
+import { useLayout } from '@/src/ui/layout';
 
 /** Centered dialog sheet with a title and close button. */
 export function Sheet({
@@ -12,27 +14,38 @@ export function Sheet({
   title,
   onClose,
   children,
+  footer,
 }: {
   visible: boolean;
   title: string;
   onClose: () => void;
   children: React.ReactNode;
+  footer?: React.ReactNode;
 }) {
   const s = useThemedStyles(styles);
+  const { height } = useLayout();
+  useHideFabsWhileVisible(visible);
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={s.backdrop}>
         <Pressable style={s.fill} onPress={onClose} accessibilityLabel={t('Close')} />
-        <View style={s.sheet}>
-          <ScrollView contentContainerStyle={s.inner} keyboardShouldPersistTaps="handled">
+        <View style={[s.sheet, { maxHeight: Math.round(height * 0.94), flexDirection: 'column' }]}>
+          <View style={s.headPad}>
             <View style={s.head}>
               <Text style={s.title} accessibilityRole="header" numberOfLines={2}>
                 {title}
               </Text>
               <IconButton icon="close" variant="plain" label={t('Close')} onPress={onClose} />
             </View>
+          </View>
+          <ScrollView
+            style={{ flexGrow: 1, flexShrink: 1, minHeight: 0 }}
+            contentContainerStyle={s.inner}
+            keyboardShouldPersistTaps="handled"
+          >
             {children}
           </ScrollView>
+          {footer ? <View style={s.foot}>{footer}</View> : null}
         </View>
       </KeyboardAvoidingView>
     </Modal>
@@ -114,14 +127,21 @@ const styles = (c: Palette) => ({
   sheet: {
     width: '100%' as const,
     maxWidth: 520,
-    maxHeight: '90%' as const,
+    maxHeight: '94%' as const,
     backgroundColor: c.surface,
     borderRadius: radius.xl,
     borderWidth: 1,
     borderColor: c.separator,
     overflow: 'hidden' as const,
   },
-  inner: { padding: space.lg, gap: space.md },
+  inner: { paddingHorizontal: space.lg, paddingBottom: space.xl, gap: space.md },
+  headPad: { paddingHorizontal: space.lg, paddingTop: space.lg, paddingBottom: space.sm },
+  foot: {
+    paddingHorizontal: space.lg,
+    paddingVertical: space.sm,
+    borderTopWidth: 1,
+    borderTopColor: c.separator,
+  },
   head: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,

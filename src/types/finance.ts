@@ -103,7 +103,7 @@ export interface InstallmentPlan extends BaseEntity {
   cashback_discount: number;
   tenure_months: number;
   start_date: string; // YYYY-MM-DD
-  day_of_month_due: number; // 1 - 28
+  day_of_month_due: number; // 1 - 31; a short month uses its last day
   default_payment_source_type: PaymentSourceType;
   default_payment_source_id: string | null;
   status: InstallmentPlanStatus;

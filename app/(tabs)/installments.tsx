@@ -7,7 +7,6 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  Switch,
   Text,
   View,
 } from 'react-native';
@@ -69,7 +68,9 @@ import {
 } from '@/src/ui/theme';
 import { useLayout } from '@/src/ui/layout';
 import { confirmAction, notify } from '@/src/ui/dialog';
-import { dirIcon, t } from '@/src/i18n';
+import { dirIcon, displayName, t } from '@/src/i18n';
+import { AppSwitch } from '@/src/ui/appSwitch';
+import { useHideFabsWhileVisible } from '@/src/ui/overlay';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 type Filter = 'all' | InstallmentSourceType;
@@ -349,7 +350,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
       await updateInstallmentPlan(editingPlan.id, {
         title: planTitle.trim(),
         merchant_or_lender: planMerchant.trim() || 'Store',
-        day_of_month_due: Math.min(28, Math.max(1, Number(planDueDay) || 10)),
+        day_of_month_due: Math.min(31, Math.max(1, Number(planDueDay) || 10)),
         default_payment_source_type: planPaySourceType,
         default_payment_source_id: effPaySourceId || null,
         interest_rate_annual: Math.max(0, Number(planInterestRate) || 0),
@@ -432,7 +433,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
         cashback_discount: Number(planCashback) || 0,
         tenure_months: Math.max(1, Number(planTenure) || 12),
         start_date: /^\d{4}-\d{2}-\d{2}$/.test(planStart) ? planStart : todayYMD(),
-        day_of_month_due: Math.min(28, Math.max(1, Number(planDueDay) || 10)),
+        day_of_month_due: Math.min(31, Math.max(1, Number(planDueDay) || 10)),
         default_payment_source_type: planPaySourceType,
         default_payment_source_id: effPaySourceId || null,
         deduct_down_payment_now: deductDownNow && Number(planAlreadyPaid) <= 0,
@@ -460,7 +461,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
   const slicePayOptions = (plan: InstallmentPlanWithSchedules) => {
     const opts = debitAccounts.map((a) => ({
       value: `debit:${a.id}`,
-      label: a.name,
+      label: displayName(a.name),
       sub: formatCurrency(a.current_balance, a.currency_code, true),
     }));
     if (plan.default_payment_source_type === 'credit_card' || plan.source_type === 'microfinance') {
@@ -571,7 +572,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
   /* ---------------- render ---------------- */
   return (
     <>
-      <Screen onRefresh={refreshAll}>
+      <Screen onRefresh={refreshAll} clearFabs>
         <NoteHero
           bg={noteArt.payLater}
           label={t('Paid each month for plans')}
@@ -843,19 +844,16 @@ export default function InstallmentsAndMicrofinanceScreen() {
                 <Text style={s.sheetHeading}>{t('Pay off early')}</Text>
                 <Card>
                   <Text style={s.body}>
-                    Paying monthly, you have{' '}
-                    <Text style={s.bodyStrong}>
-                      {formatCurrency(selectedPlan.remaining_total, selectedPlan.currency_code)}
-                    </Text>{' '}
-                    left, including{' '}
-                    {formatCurrency(selectedPlan.remaining_interest, selectedPlan.currency_code)} in
-                    interest
-                    {selectedPlan.remaining_fees > 0
-                      ? ` ${t('and {a} in fees', {
-                          a: formatCurrency(selectedPlan.remaining_fees, selectedPlan.currency_code),
-                        })}`
-                      : ''}
-                    .
+                    {t('Paying monthly, you have {a} left, including {b} in interest{c}.', {
+                      a: formatCurrency(selectedPlan.remaining_total, selectedPlan.currency_code),
+                      b: formatCurrency(selectedPlan.remaining_interest, selectedPlan.currency_code),
+                      c:
+                        selectedPlan.remaining_fees > 0
+                          ? ` ${t('and {a} in fees', {
+                              a: formatCurrency(selectedPlan.remaining_fees, selectedPlan.currency_code),
+                            })}`
+                          : '',
+                    })}
                   </Text>
                   <View style={{ marginTop: space.md }}>
                     <Pairs min={130}>
@@ -888,7 +886,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
                         options={[
                           ...debitAccounts.map((a) => ({
                             value: `debit:${a.id}`,
-                            label: a.name,
+                            label: displayName(a.name),
                             sub: formatCurrency(a.current_balance, a.currency_code, true),
                           })),
                           ...(selectedPlan.source_type === 'microfinance' || selectedPlan.default_payment_source_type === 'credit_card'
@@ -917,7 +915,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
                       </Text>
                       {moneySaved > 0 ? (
                         <Text style={[s.meta, { color: c.income, fontWeight: '600' }]}>
-                          You save {formatCurrency(moneySaved, selectedPlan.currency_code)}
+                          {t('You save {a}', { a: formatCurrency(moneySaved, selectedPlan.currency_code) })}
                         </Text>
                       ) : null}
                     </View>
@@ -1112,7 +1110,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
           />
           <Field
             label={t('Payment day')}
-            hint={t('Day of the month, from 1 to 28.')}
+            hint={t('Day of the month, from 1 to 31. A short month uses its last day.')}
             keyboardType="numeric"
             value={planDueDay}
             onChangeText={setPlanDueDay}
@@ -1158,9 +1156,9 @@ export default function InstallmentsAndMicrofinanceScreen() {
                 setPlanPaySourceId(id);
               }}
               options={[
-                ...debitAccounts.map((a) => ({ value: `debit:${a.id}`, label: a.name })),
+                ...debitAccounts.map((a) => ({ value: `debit:${a.id}`, label: displayName(a.name) })),
                 ...(planSourceType === 'microfinance'
-                  ? creditCards.map((cc) => ({ value: `credit_card:${cc.id}`, label: `Card · ${cc.name}` }))
+                  ? creditCards.map((cc) => ({ value: `credit_card:${cc.id}`, label: `${t('Card')} · ${cc.name}` }))
                   : []),
               ]}
             />
@@ -1181,7 +1179,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
 
         <View style={s.switchRow}>
           <Text style={[s.body, { flex: 1 }]}>{t('This plan has a fee')}</Text>
-          <Switch
+          <AppSwitch
             value={planHasFee}
             onValueChange={setPlanHasFee}
             trackColor={{ true: c.tint, false: c.border }}
@@ -1225,7 +1223,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
         {Number(planDownPayment) > 0 ? (
           <View style={s.switchRow}>
             <Text style={[s.body, { flex: 1 }]}>{t('Take the upfront payment from my balance now')}</Text>
-            <Switch
+            <AppSwitch
               value={deductDownNow}
               onValueChange={setDeductDownNow}
               trackColor={{ true: c.tint, false: c.border }}
@@ -1294,7 +1292,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
           />
           <Field
             label={t('Payment day')}
-            hint={t('Day of the month, from 1 to 28.')}
+            hint={t('Day of the month, from 1 to 31. A short month uses its last day.')}
             keyboardType="numeric"
             value={planDueDay}
             onChangeText={setPlanDueDay}
@@ -1313,7 +1311,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
         </Pairs>
         <View style={s.switchRow}>
           <Text style={[s.body, { flex: 1 }]}>{t('This plan has a fee')}</Text>
-          <Switch
+          <AppSwitch
             value={planHasFee}
             onValueChange={setPlanHasFee}
             trackColor={{ true: c.tint, false: c.border }}
@@ -1341,9 +1339,9 @@ export default function InstallmentsAndMicrofinanceScreen() {
                 setPlanPaySourceId(id);
               }}
               options={[
-                ...debitAccounts.map((a) => ({ value: `debit:${a.id}`, label: a.name })),
+                ...debitAccounts.map((a) => ({ value: `debit:${a.id}`, label: displayName(a.name) })),
                 ...(editingPlan?.source_type === 'microfinance'
-                  ? creditCards.map((cc) => ({ value: `credit_card:${cc.id}`, label: `Card · ${cc.name}` }))
+                  ? creditCards.map((cc) => ({ value: `credit_card:${cc.id}`, label: `${t('Card')} · ${cc.name}` }))
                   : []),
               ]}
             />
@@ -1514,11 +1512,11 @@ function PlanCard({
             <Meter value={progress} color={active ? k.fg : c.income} span={plan.tenure_months} maxSpan={maxTenure} />
             <View style={s.between}>
               <Text style={s.meta}>
-                {plan.paid_count} of {plan.tenure_months} paid
+                {t('{a} of {b} paid', { a: plan.paid_count, b: plan.tenure_months })}
                 {onCardBill > 0 ? ` ${t('· {a} on card bill', { a: onCardBill })}` : ''}
               </Text>
               <Text style={[s.meta, { color: c.ink2, fontWeight: '600' }]} numberOfLines={1}>
-                {formatCurrency(plan.remaining_total, plan.currency_code)} left
+                {t('{a} left', { a: formatCurrency(plan.remaining_total, plan.currency_code) })}
               </Text>
             </View>
           </View>
@@ -1529,10 +1527,10 @@ function PlanCard({
               next.due_date < todayYMD() ? (
                 <Text style={{ color: c.due, fontWeight: '600' }}>{`${t('Overdue since {a} ·', { a: formatDateShort(next.due_date) })} `}</Text>
               ) : (
-                `Next: ${formatDateShort(next.due_date)} · `
+                `${t('Next: {a}', { a: formatDateShort(next.due_date) })} · `
               )
             ) : (
-              'All paid · '
+              `${t('All paid')} · `
             )}
             <Text style={{ color: c.tint }}>{active ? t('Schedule & early payoff') : t('View schedule')}</Text>
           </Text>
@@ -1566,6 +1564,7 @@ function Sheet({
   const { width, height } = useLayout();
   const insets = useSafeAreaInsets();
   const wide = width >= 640;
+  useHideFabsWhileVisible(visible);
 
   return (
     <Modal
@@ -1589,7 +1588,7 @@ function Sheet({
                   width: '100%',
                   borderTopLeftRadius: radius.xl,
                   borderTopRightRadius: radius.xl,
-                  maxHeight: height * 0.92,
+                  maxHeight: height * 0.96,
                 },
           ]}
         >
@@ -1603,12 +1602,12 @@ function Sheet({
             <IconButton icon="close" variant="plain" label={t('Close')} onPress={onClose} />
           </View>
           <ScrollView
-            style={{ flexGrow: 0, flexShrink: 1 }}
+            style={{ flexGrow: 1, flexShrink: 1, minHeight: 0 }}
             contentContainerStyle={{
               padding: space.md,
               paddingTop: space.xs,
               gap: space.md,
-              paddingBottom: footer ? space.md : space.md + (wide ? 0 : insets.bottom),
+              paddingBottom: footer ? space.xxl : space.md + (wide ? 0 : insets.bottom),
             }}
             keyboardShouldPersistTaps="handled"
           >
@@ -1637,7 +1636,7 @@ function Pairs({ min, children }: { min: number; children: React.ReactNode }) {
   return (
     <View onLayout={(e) => setW(e.nativeEvent.layout.width)} style={{ gap: space.sm }}>
       {rows.map((row, r) => (
-        <View key={r} style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-end' }}>
+        <View key={r} style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }}>
           {row.map((child, i) => (
             <View key={i} style={{ flex: 1, minWidth: 0 }}>
               {child}

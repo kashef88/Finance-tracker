@@ -34,6 +34,7 @@ export function BudgetRow({
   currency,
   first,
   selected,
+  shareOf,
   onPress,
 }: {
   name: string;
@@ -42,13 +43,16 @@ export function BudgetRow({
   currency: string;
   first?: boolean;
   selected?: boolean;
+  /** Largest category spend this month, so History bars stay proportional. */
+  shareOf?: number;
   onPress?: () => void;
 }) {
   const c = usePalette();
   const s = useThemedStyles(styles);
   const status = limit ? budgetStatus(spent, limit, currency) : null;
   const barColor = status?.over ? c.due : status?.warn ? c.warn : selected ? c.tint : c.ink2;
-  const width = status ? Math.min(100, Math.max(3, status.pct * 100)) : 100;
+  const share = !status && shareOf && shareOf > 0 ? spent / shareOf : 1;
+  const width = status ? Math.min(100, Math.max(3, status.pct * 100)) : Math.min(100, Math.max(spent > 0 ? 3 : 0, share * 100));
 
   const body = (
     <>

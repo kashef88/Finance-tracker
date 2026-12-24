@@ -53,7 +53,8 @@ import {
 } from '@/src/ui/theme';
 import { useLayout } from '@/src/ui/layout';
 import { confirmAction, notify } from '@/src/ui/dialog';
-import { t } from '@/src/i18n';
+import { displayName, t } from '@/src/i18n';
+import { useHideFabsWhileVisible } from '@/src/ui/overlay';
 import { GoalsSection } from '@/src/components/GoalsSection';
 
 type IconName = React.ComponentProps<typeof KindTile>['icon'];
@@ -704,7 +705,7 @@ export function InvestmentsSection() {
                   onChange={setPaidFromId}
                   options={debitAccounts.map((a) => ({
                     value: a.id,
-                    label: a.name,
+                    label: displayName(a.name),
                     sub: formatCurrency(a.current_balance, a.currency_code, true),
                   }))}
                 />
@@ -763,7 +764,7 @@ export function InvestmentsSection() {
                 <ChoiceChips
                   value={payoutAccountId || debitAccounts[0]?.id || ''}
                   onChange={setPayoutAccountId}
-                  options={debitAccounts.map((a) => ({ value: a.id, label: a.name }))}
+                  options={debitAccounts.map((a) => ({ value: a.id, label: displayName(a.name) }))}
                 />
               </View>
             ) : null}
@@ -903,7 +904,7 @@ export function InvestmentsSection() {
               onChange={setSellAccountId}
               options={debitAccounts.map((a) => ({
                 value: a.id,
-                label: a.name,
+                label: displayName(a.name),
                 sub: formatCurrency(a.current_balance, a.currency_code, true),
               }))}
             />
@@ -1113,47 +1114,53 @@ function Sheet({
 }) {
   const c = usePalette();
   const s = useThemedStyles(styles);
-  const { gutter } = useLayout();
+  const { gutter, height, hasSidebar } = useLayout();
+  useHideFabsWhileVisible(visible);
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={{ flex: 1, backgroundColor: c.overlay }}
+        style={{ flex: 1, backgroundColor: c.overlay, alignItems: 'center' }}
       >
         <Pressable style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} onPress={onClose} accessibilityLabel={t('Close')} />
-        <ScrollView
-          contentContainerStyle={{
-            flexGrow: 1,
-            justifyContent: 'center',
-            alignItems: 'center',
-            padding: gutter,
-            paddingVertical: space.xl,
-          }}
-          keyboardShouldPersistTaps="handled"
-        >
-          <View style={[s.sheet, softShadow(c)]}>
+        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: gutter, paddingVertical: space.xl }}>
+          <View style={[s.sheet, softShadow(c), { maxHeight: Math.round(height * 0.92), flexDirection: 'column' }]}>
             <View style={{ gap: 4 }}>
               <Text style={s.sheetTitle} accessibilityRole="header">
                 {title}
               </Text>
               {subtitle ? <Text style={s.sheetSub}>{subtitle}</Text> : null}
             </View>
-            {children}
-            <View style={s.sheetActions}>
-              {onDelete ? (
-                <Button
-                  variant="danger"
-                  icon="trash-outline"
-                  label={t('Delete')}
-                  onPress={onDelete}
-                  style={{ marginRight: 'auto' }}
-                />
-              ) : null}
-              <Button variant="plain" label={t('Cancel')} onPress={onClose} />
-              <Button label={primaryLabel} onPress={onPrimary} loading={loading} />
+            <ScrollView style={{ flexGrow: 1, flexShrink: 1, minHeight: 0 }} contentContainerStyle={{ gap: space.md, paddingBottom: space.xl }} keyboardShouldPersistTaps="handled">
+              {children}
+            </ScrollView>
+            <View style={[s.sheetActions, !hasSidebar && onDelete ? s.sheetActionsStack : null]}>
+              {!hasSidebar && onDelete ? (
+                <>
+                  <Button label={primaryLabel} onPress={onPrimary} loading={loading} full />
+                  <View style={s.sheetActionsRow}>
+                    <Button variant="danger" icon="trash-outline" label={t('Delete')} onPress={onDelete} />
+                    <Button variant="plain" label={t('Cancel')} onPress={onClose} />
+                  </View>
+                </>
+              ) : (
+                <>
+                  {onDelete ? (
+                    <Button
+                      variant="danger"
+                      icon="trash-outline"
+                      label={t('Delete')}
+                      onPress={onDelete}
+                      style={{ marginRight: 'auto' }}
+                    />
+                  ) : null}
+                  <Button variant="plain" label={t('Cancel')} onPress={onClose} />
+                  <Button label={primaryLabel} onPress={onPrimary} loading={loading} />
+                </>
+              )}
             </View>
           </View>
-        </ScrollView>
+        </View>
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -1220,6 +1227,7 @@ const styles = (c: Palette) => ({
     borderColor: c.separator,
     padding: space.lg,
     gap: space.md,
+    overflow: 'hidden' as const,
   },
   sheetTitle: { ...type.title3, color: c.ink },
   sheetSub: { ...type.subhead, color: c.ink3 },
@@ -1229,5 +1237,15 @@ const styles = (c: Palette) => ({
     flexWrap: 'wrap' as const,
     gap: space.xs,
     marginTop: space.xs,
+  },
+  sheetActionsStack: {
+    flexDirection: 'column' as const,
+    alignItems: 'stretch' as const,
+  },
+  sheetActionsRow: {
+    flexDirection: 'row' as const,
+    justifyContent: 'flex-end' as const,
+    flexWrap: 'wrap' as const,
+    gap: space.xs,
   },
 });

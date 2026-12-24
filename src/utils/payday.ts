@@ -1,4 +1,4 @@
-import { t } from '@/src/i18n';
+import { getLang, t } from '@/src/i18n';
 
 /**
  * Payday / salary working-day adjustment rule:
@@ -163,9 +163,12 @@ export function computeNextPayday(
   );
 }
 
-/** Formats YYYY-MM-DD as "Thu, Dec 26". */
+/** Formats YYYY-MM-DD as "Thu, Dec 26", in the app language. */
 export function formatPaydayShort(ymd: string): string {
   if (!ymd) return '—';
   const d = parseLocalYMD(ymd);
+  if (getLang() === 'ar') {
+    return d.toLocaleDateString('ar-EG', { weekday: 'short', month: 'short', day: 'numeric' });
+  }
   return `${WEEKDAYS[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}`;
 }
