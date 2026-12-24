@@ -45,15 +45,15 @@ export function Screen({
   children: React.ReactNode;
   onRefresh?: () => Promise<void>;
   contentStyle?: StyleProp<ViewStyle>;
-  /** Tab screens keep the last row above the tab bar and floating buttons. */
+  /** Tab screens keep the last row fully visible above the tab bar. */
   clearFabs?: boolean;
 }) {
   const c = usePalette();
   const { gutter, contentWidth, hasSidebar } = useLayout();
   const [refreshing, setRefreshing] = useState(false);
-  // The tab scene already ends above the tab bar. Extra margin is applied twice
-  // on web and leaves a dead strip that cuts the last row.
-  const fabPad = !hasSidebar && clearFabs ? 96 : 0;
+  // The tab scene already ends above the tab bar. Keep a little end padding so
+  // the last row can scroll fully above that bar.
+  const fabPad = !hasSidebar && clearFabs ? 28 : 0;
 
   const handleRefresh = onRefresh
     ? async () => {
@@ -71,7 +71,7 @@ export function Screen({
       style={{ flex: 1, backgroundColor: c.bg }}
       contentContainerStyle={{
         paddingHorizontal: gutter,
-        paddingTop: space.md,
+        paddingTop: space.sm,
         paddingBottom: space.xxl + fabPad,
         alignItems: 'center',
       }}
@@ -293,7 +293,7 @@ const heroStyles = (c: Palette) => ({
     borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: c.separator,
-    padding: space.lg,
+    padding: space.md,
     overflow: 'hidden' as const,
   },
   topRow: {
@@ -519,7 +519,7 @@ const boardStyles = (c: Palette) => ({
     backgroundColor: c.board,
     borderRadius: radius.lg,
     paddingHorizontal: space.md,
-    paddingVertical: space.md,
+    paddingVertical: space.sm,
   },
   head: {
     flexDirection: 'row' as const,
@@ -531,7 +531,7 @@ const boardStyles = (c: Palette) => ({
   count: { ...type.caption, ...tabular, color: c.boardInk2, letterSpacing: 0.4 },
   row: {
     gap: 6,
-    paddingVertical: 12,
+    paddingVertical: 10,
     minHeight: 60,
   },
   rowTop: {
@@ -1034,8 +1034,16 @@ export function Field({
   style,
   inputStyle,
   labelLines,
+  slot = 'all',
   ...props
-}: TextInputProps & { label?: string; hint?: string; inputStyle?: StyleProp<TextStyle>; labelLines?: number }) {
+}: TextInputProps & {
+  label?: string;
+  hint?: string;
+  inputStyle?: StyleProp<TextStyle>;
+  labelLines?: number;
+  /** Used by paired rows so labels, inputs, and hints stay on the same lines. */
+  slot?: 'all' | 'label' | 'control' | 'hint';
+}) {
   const c = usePalette();
   const rtl = isRTL();
   const numeric =
@@ -1043,48 +1051,56 @@ export function Field({
     props.keyboardType === 'number-pad' ||
     props.keyboardType === 'decimal-pad' ||
     props.keyboardType === 'phone-pad';
+  const labelNode = label ? (
+    <Text
+      style={{
+        ...type.footnote,
+        fontWeight: '600',
+        color: c.ink2,
+        textAlign: rtl ? 'right' : 'left',
+      }}
+      numberOfLines={labelLines}
+    >
+      {label}
+    </Text>
+  ) : null;
+  const inputNode = (
+    <TextInput
+      placeholderTextColor={c.ink3}
+      selectionColor={c.tint}
+      style={[
+        {
+          ...type.body,
+          color: c.ink,
+          backgroundColor: c.surface,
+          borderWidth: 1,
+          borderColor: c.border,
+          borderRadius: radius.md,
+          paddingHorizontal: 14,
+          paddingVertical: 12,
+          minHeight: 48,
+          textAlign: rtl && !numeric ? 'right' : 'left',
+          writingDirection: rtl && !numeric ? 'rtl' : 'ltr',
+          ...(Platform.OS === 'web' ? ({ outlineStyle: 'none', direction: rtl && !numeric ? 'rtl' : 'ltr' } as object) : null),
+        },
+        inputStyle,
+      ]}
+      {...props}
+    />
+  );
+  const hintNode = hint ? (
+    <Text style={{ ...type.caption, color: c.ink3, textAlign: rtl ? 'right' : 'left', writingDirection: rtl ? 'rtl' : 'ltr' }}>
+      {hint}
+    </Text>
+  ) : null;
+  if (slot === 'label') return labelNode ?? <View />;
+  if (slot === 'control') return inputNode;
+  if (slot === 'hint') return hintNode ?? <View />;
   return (
     <View style={[{ gap: 6 }, style as StyleProp<ViewStyle>]}>
-      {label ? (
-        <Text
-          style={{
-            ...type.footnote,
-            fontWeight: '600',
-            color: c.ink2,
-            textAlign: rtl ? 'right' : 'left',
-          }}
-          numberOfLines={labelLines}
-        >
-          {label}
-        </Text>
-      ) : null}
-      <TextInput
-        placeholderTextColor={c.ink3}
-        selectionColor={c.tint}
-        style={[
-          {
-            ...type.body,
-            color: c.ink,
-            backgroundColor: c.surface,
-            borderWidth: 1,
-            borderColor: c.border,
-            borderRadius: radius.md,
-            paddingHorizontal: 14,
-            paddingVertical: 12,
-            minHeight: 48,
-            textAlign: rtl && !numeric ? 'right' : 'left',
-            writingDirection: rtl && !numeric ? 'rtl' : 'ltr',
-            ...(Platform.OS === 'web' ? ({ outlineStyle: 'none', direction: rtl && !numeric ? 'rtl' : 'ltr' } as object) : null),
-          },
-          inputStyle,
-        ]}
-        {...props}
-      />
-      {hint ? (
-        <Text style={{ ...type.caption, color: c.ink3, textAlign: rtl ? 'right' : 'left', writingDirection: rtl ? 'rtl' : 'ltr' }}>
-          {hint}
-        </Text>
-      ) : null}
+      {labelNode}
+      {inputNode}
+      {hintNode}
     </View>
   );
 }

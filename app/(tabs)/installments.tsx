@@ -1681,15 +1681,51 @@ function Pairs({ min, children }: { min: number; children: React.ReactNode }) {
   for (let i = 0; i < items.length; i += two ? 2 : 1) rows.push(items.slice(i, i + (two ? 2 : 1)));
   return (
     <View onLayout={(e) => setW(e.nativeEvent.layout.width)} style={{ gap: space.xs }}>
-      {rows.map((row, r) => (
-        <View key={r} style={{ flexDirection: 'row', gap: space.sm, alignItems: 'stretch' }}>
-          {row.map((child, i) => (
-            <View key={i} style={{ flex: 1, minWidth: 0 }}>
-              {React.isValidElement(child) ? React.cloneElement(child as React.ReactElement<{ labelLines?: number }>, { labelLines: two ? 2 : undefined }) : child}
+      {rows.map((row, r) => {
+        const paired = two && row.length === 2 && row.every((child) => React.isValidElement(child));
+        if (!paired) {
+          return (
+            <View key={r} style={{ flexDirection: 'row', gap: space.sm, alignItems: 'stretch' }}>
+              {row.map((child, i) => (
+                <View key={i} style={{ flex: 1, minWidth: 0 }}>
+                  {React.isValidElement(child)
+                    ? React.cloneElement(child as React.ReactElement<{ labelLines?: number }>, { labelLines: two ? 2 : undefined })
+                    : child}
+                </View>
+              ))}
             </View>
-          ))}
-        </View>
-      ))}
+          );
+        }
+        const fields = row as React.ReactElement<{ labelLines?: number; slot?: 'all' | 'label' | 'control' | 'hint'; hint?: string }>[];
+        const showHints = fields.some((field) => !!field.props.hint);
+        return (
+          <View key={r} style={{ gap: 6 }}>
+            <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-end' }}>
+              {fields.map((field, i) => (
+                <View key={`label-${i}`} style={{ flex: 1, minWidth: 0 }}>
+                  {React.cloneElement(field, { labelLines: 2, slot: 'label' })}
+                </View>
+              ))}
+            </View>
+            <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }}>
+              {fields.map((field, i) => (
+                <View key={`control-${i}`} style={{ flex: 1, minWidth: 0 }}>
+                  {React.cloneElement(field, { slot: 'control' })}
+                </View>
+              ))}
+            </View>
+            {showHints ? (
+              <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }}>
+                {fields.map((field, i) => (
+                  <View key={`hint-${i}`} style={{ flex: 1, minWidth: 0 }}>
+                    {React.cloneElement(field, { slot: 'hint' })}
+                  </View>
+                ))}
+              </View>
+            ) : null}
+          </View>
+        );
+      })}
     </View>
   );
 }

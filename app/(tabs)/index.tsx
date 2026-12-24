@@ -316,7 +316,7 @@ export default function HomeScreen() {
     .slice(0, 4);
 
   return (
-    <Screen onRefresh={refreshAll} clearFabs>
+    <Screen onRefresh={refreshAll} clearFabs contentStyle={{ gap: space.xs }}>
       <NoteHero
         label={t('Left to spend this month')}
         value={formatCurrency(metrics.safe_to_spend_base, base)}
@@ -463,7 +463,7 @@ export default function HomeScreen() {
             <Pressable
               onPress={() => router.push('/history')}
               accessibilityRole="button"
-              style={({ pressed }) => [{ paddingHorizontal: space.md, paddingVertical: space.sm }, pressed && { opacity: 0.7 }]}
+              style={({ pressed }) => [{ paddingHorizontal: space.md, paddingVertical: space.xs }, pressed && { opacity: 0.7 }]}
             >
               <Text style={{ ...type.callout, color: c.tint }}>{t('See all')}</Text>
             </Pressable>

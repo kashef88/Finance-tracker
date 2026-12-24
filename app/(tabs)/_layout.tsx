@@ -4,11 +4,10 @@ import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFinance } from '@/src/context/FinanceContext';
-import { Palette, radius, softShadow, space, type, usePalette, useThemedStyles } from '@/src/ui/theme';
+import { Palette, radius, space, type, usePalette, useThemedStyles } from '@/src/ui/theme';
 import { SIDEBAR_WIDTH, useLayout } from '@/src/ui/layout';
 import { Button, IconButton } from '@/src/ui/kit';
 import { Sheet } from '@/src/ui/controls';
-import { useOverlayOpen } from '@/src/ui/overlay';
 import { displayName, t } from '@/src/i18n';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
@@ -39,7 +38,6 @@ export default function TabLayout() {
   const router = useRouter();
   const pathname = usePathname();
   const { activeVault, vaultProfiles, switchVault } = useFinance();
-  const overlayOpen = useOverlayOpen();
   const spaceName = cleanSpaceName(activeVault?.name);
   const showSpaceSwitcher = vaultProfiles.length > 1;
   const [showSpaces, setShowSpaces] = useState(false);
@@ -63,7 +61,6 @@ export default function TabLayout() {
   ) : null;
 
   const tabBarHeight = (Platform.OS === 'web' ? 92 : 68 + insets.bottom);
-  const fabBottom = tabBarHeight + space.md;
 
   return (
     <View style={[s.root, { flexDirection: hasSidebar ? 'row' : 'column' }]}>
@@ -179,8 +176,20 @@ export default function TabLayout() {
                 <View style={s.headerActions}>
                   {SpaceButton}
                   <IconButton
+                    icon="mic-outline"
+                    label={t('Add by voice')}
+                    variant="plain"
+                    onPress={() => router.push({ pathname: '/modal', params: { voice: '1' } })}
+                  />
+                  <IconButton
+                    icon="add"
+                    label={t('Add entry')}
+                    onPress={() => router.push('/modal')}
+                  />
+                  <IconButton
                     icon="settings-outline"
                     label={t('Settings')}
+                    variant="plain"
                     onPress={() => router.push('/settings')}
                   />
                 </View>
@@ -205,37 +214,6 @@ export default function TabLayout() {
             />
           ))}
         </Tabs>
-
-        {!hasSidebar && !overlayOpen ? (
-          <>
-            <Pressable
-              onPress={() => router.push({ pathname: '/modal', params: { voice: '1' } })}
-              accessibilityRole="button"
-              accessibilityLabel={t('Add by voice')}
-              style={({ pressed }) => [
-                s.voiceFab,
-                { bottom: fabBottom + 4, backgroundColor: c.surface, borderColor: c.border },
-                softShadow(c),
-                pressed && { opacity: 0.85, transform: [{ scale: 0.96 }] },
-              ]}
-            >
-              <Ionicons name="mic" size={22} color={c.tint} />
-            </Pressable>
-            <Pressable
-              onPress={() => router.push('/modal')}
-              accessibilityRole="button"
-              accessibilityLabel={t('Add entry')}
-              style={({ pressed }) => [
-                s.fab,
-                { bottom: fabBottom, backgroundColor: c.tint },
-                softShadow(c),
-                pressed && { opacity: 0.85, transform: [{ scale: 0.96 }] },
-              ]}
-            >
-              <Ionicons name="add" size={28} color={c.onTint} />
-            </Pressable>
-          </>
-        ) : null}
       </View>
 
       <Sheet visible={showSpaces} title={t('Switch space')} onClose={() => setShowSpaces(false)}>
@@ -304,7 +282,7 @@ const styles = (c: Palette) => ({
   },
   navText: { ...type.callout, color: c.ink2, flex: 1 },
   sideHeading: { ...type.footnote, fontWeight: '600' as const, color: c.ink3, paddingHorizontal: 12, marginBottom: 4 },
-  headerActions: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 10, marginRight: 16 },
+  headerActions: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 4, marginRight: 8 },
   spacePill: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
@@ -319,23 +297,4 @@ const styles = (c: Palette) => ({
   },
   spaceDot: { width: 8, height: 8, borderRadius: 4 },
   spacePillText: { ...type.subhead, fontWeight: '600' as const, color: c.ink, flexShrink: 1 },
-  fab: {
-    position: 'absolute' as const,
-    end: space.md,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    alignItems: 'center' as const,
-    justifyContent: 'center' as const,
-  },
-  voiceFab: {
-    position: 'absolute' as const,
-    end: space.md + 56 + space.xs,
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    borderWidth: 1,
-    alignItems: 'center' as const,
-    justifyContent: 'center' as const,
-  },
 });
