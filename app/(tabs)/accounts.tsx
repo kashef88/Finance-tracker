@@ -101,6 +101,7 @@ export default function AccountsAndCardsScreen() {
   const [cardStmtBalance, setCardStmtBalance] = useState('0');
   const [cardUnbilled, setCardUnbilled] = useState('0');
   const [cardInstallment, setCardInstallment] = useState('0');
+  const [showCardBalances, setShowCardBalances] = useState(false);
   const [cardCurrency, setCardCurrency] = useState(settings.base_currency);
   const [incCurrency, setIncCurrency] = useState(settings.base_currency);
 
@@ -173,13 +174,14 @@ export default function AccountsAndCardsScreen() {
   const handleSaveDebit = () => {
     const walletMode = isWalletType(debitType);
     const resolvedBank =
-      debitBank.trim() || (debitType === 'cash' ? 'Cash' : debitType === 'wallet' ? 'Mobile wallet' : '');
-    if (!debitName.trim() || (!walletMode && !resolvedBank)) {
+      debitBank.trim() ||
+      (debitType === 'cash' ? 'Cash' : debitType === 'wallet' ? 'Mobile wallet' : debitName.trim());
+    if (!debitName.trim()) {
       notify(
         t('Missing details'),
         walletMode
           ? t('Please enter a wallet name (e.g. Pocket Cash or Vodafone Cash).')
-          : t('Please enter an account name and the bank it is with.')
+          : t('Please enter an account name.')
       );
       return;
     }
@@ -241,6 +243,7 @@ export default function AccountsAndCardsScreen() {
     setCardStmtBalance('0');
     setCardUnbilled('0');
     setCardInstallment('0');
+    setShowCardBalances(false);
     setCardCurrency(settings.base_currency);
     setShowAddCard(true);
   };
@@ -258,13 +261,14 @@ export default function AccountsAndCardsScreen() {
     setCardStmtBalance(String(card.current_statement_balance));
     setCardUnbilled(String(Number((card.unbilled_balance + held).toFixed(2))));
     setCardInstallment(String(held));
+    setShowCardBalances(true);
     setCardCurrency(card.currency_code || settings.base_currency);
     setShowAddCard(true);
   };
 
   const handleSaveCard = () => {
-    if (!cardName.trim() || !cardBank.trim() || !cardLimit) {
-      notify(t('Missing details'), t('Please enter a card name, the bank, and the total card limit.'));
+    if (!cardName.trim() || !cardLimit) {
+      notify(t('Missing details'), t('Please enter a card name and the total card limit.'));
       return;
     }
     const fullBill = Number(cardStmtBalance) || 0;
@@ -283,8 +287,8 @@ export default function AccountsAndCardsScreen() {
         target
           ? updateCreditCard(target.id, {
               name: cardName,
-              bank_name: cardBank,
-              last_four: cardLastFour || '0000',
+              bank_name: cardBank.trim() || cardName.trim(),
+              last_four: cardLastFour.trim(),
               credit_limit: Number(cardLimit) || 0,
               statement_day: clampDay(cardStmtDay, 25),
               due_day: clampDay(cardDueDay, 15),
@@ -295,8 +299,8 @@ export default function AccountsAndCardsScreen() {
             })
           : createCreditCard({
               name: cardName,
-              bank_name: cardBank,
-              last_four: cardLastFour || '0000',
+              bank_name: cardBank.trim() || cardName.trim(),
+              last_four: cardLastFour.trim(),
               credit_limit: Number(cardLimit) || 0,
               statement_day: clampDay(cardStmtDay, 25),
               due_day: clampDay(cardDueDay, 15),
@@ -412,6 +416,10 @@ export default function AccountsAndCardsScreen() {
   };
 
   const openPayModal = (card: CreditCardComputed) => {
+    if (card.current_statement_balance <= 0 && card.unbilled_balance <= 0) {
+      notify(t('Nothing to pay yet'), t('This card has no bill and no new purchases.'));
+      return;
+    }
     setPayingCard(card);
     setPayAmount(
       String(card.current_statement_balance > 0 ? card.current_statement_balance : card.unbilled_balance)
@@ -443,9 +451,9 @@ export default function AccountsAndCardsScreen() {
 
   const handleCloseStatementCycle = async (card: CreditCardComputed) => {
     const ok = await confirmAction(
-      t('Prepare the {a} bill?', { a: card.name }),
+      t('Add new purchases to the {a} bill?', { a: card.name }),
       t('New purchases of {a} and this month’s plan payments move into the bill you need to pay.', { a: formatCurrency(card.unbilled_balance, card.currency_code) }),
-      t('Prepare bill')
+      t('Add new purchases to the bill')
     );
     if (!ok) return;
     setBusyId(`prep-${card.id}`);
@@ -594,7 +602,7 @@ export default function AccountsAndCardsScreen() {
                             size="sm"
                             variant="secondary"
                             icon="add"
-                            label={t('Record')}
+                            label={t('Add spend')}
                             onPress={() =>
                               router.push({
                                 pathname: '/modal',
@@ -628,6 +636,7 @@ export default function AccountsAndCardsScreen() {
                 icon="card-outline"
                 title={t('No cards yet')}
                 body={t('Add a credit card to track its bill, new purchases and what is left to spend.')}
+                action={<Button icon="add" label={t('Add card')} onPress={openAddCard} />}
               />
             </Card>
           ) : (
@@ -663,34 +672,26 @@ export default function AccountsAndCardsScreen() {
                 icon="arrow-down-circle-outline"
                 title={t('No regular income yet')}
                 body={t('Add your salary or other money that arrives every month.')}
+                action={<Button icon="add" label={t('Add salary')} onPress={openAddIncome} />}
               />
             ) : (
               recurringIncomes.map((inc, i) => {
-                const dest = debitAccounts.find((a) => a.id === inc.target_debit_account_id) ?? debitAccounts[0];
                 const payday = computeNextPayday(inc.day_of_month, settings.custom_holidays);
                 const dateNote = payday.shifted
-                  ? t('Next: {a} (from day {b}, {c})', { a: formatPaydayShort(payday.adjustedDate), b: inc.day_of_month, c: payday.reason })
-                  : t('Next: {a} (day {b})', { a: formatPaydayShort(payday.adjustedDate), b: inc.day_of_month });
+                  ? t('Next: {a} ({b})', { a: formatDateShort(payday.adjustedDate), b: payday.reason })
+                  : t('Next: {a}', { a: formatDateShort(payday.adjustedDate) });
                 return (
                   <ListRow
                     key={inc.id}
                     first={i === 0}
                     leading={<KindTile kind="income" icon="arrow-down" />}
                     title={inc.title}
-                    subtitle={`${dateNote}${dest ? ` · into ${dest.name}` : ''}`}
+                    subtitle={dateNote}
                     trailing={`+${formatCurrency(inc.amount, inc.currency_code)}`}
                     trailingColor={c.income}
                     onPress={() => openEditIncome(inc)}
                     action={
                       <View style={{ flexDirection: 'row', gap: 4 }}>
-                        <Button
-                          size="sm"
-                          variant="plain"
-                          icon="create-outline"
-                          label={t('Edit')}
-                          onPress={() => openEditIncome(inc)}
-                          accessibilityLabel={t('Edit {a}', { a: inc.title })}
-                        />
                         <Button
                           size="sm"
                           variant="secondary"
@@ -823,14 +824,14 @@ export default function AccountsAndCardsScreen() {
       >
         <Field label={t('Card name')} value={cardName} onChangeText={setCardName} placeholder={t('e.g. CIB Titanium')} />
         <FieldPair>
-          <Field label={t('Bank')} value={cardBank} onChangeText={setCardBank} placeholder={t('e.g. CIB')} />
+          <Field label={t('Bank (optional)')} value={cardBank} onChangeText={setCardBank} placeholder={t('e.g. CIB')} />
           <Field
-            label={t('Last 4 digits')}
+            label={t('Last 4 digits (optional)')}
             value={cardLastFour}
             onChangeText={setCardLastFour}
             maxLength={4}
             keyboardType="numeric"
-            placeholder="4821"
+            placeholder={t('e.g. 4821')}
             inputStyle={tabular}
           />
         </FieldPair>
@@ -839,12 +840,13 @@ export default function AccountsAndCardsScreen() {
           keyboardType="decimal-pad"
           value={cardLimit}
           onChangeText={setCardLimit}
-          placeholder="120000.00"
+          placeholder="0.00"
           inputStyle={tabular}
         />
         <FieldPair>
           <Field
-            label={t('Bill closes on day')}
+            label={t('Bill is ready on day')}
+            hint={t('The day the bank closes this month’s bill.')}
             keyboardType="numeric"
             value={cardStmtDay}
             onChangeText={setCardStmtDay}
@@ -862,32 +864,45 @@ export default function AccountsAndCardsScreen() {
             inputStyle={tabular}
           />
         </FieldPair>
-        <FieldPair>
-          <Field
-            label={t('Current bill')}
-            keyboardType="decimal-pad"
-            value={cardStmtBalance}
-            onChangeText={setCardStmtBalance}
-            inputStyle={tabular}
+        {!editingCard && !showCardBalances ? (
+          <Button
+            variant="plain"
+            label={t('Card already has a bill or plan')}
+            onPress={() => setShowCardBalances(true)}
           />
-          <Field
-            label={t('New purchases')}
-            keyboardType="decimal-pad"
-            value={cardUnbilled}
-            onChangeText={setCardUnbilled}
-            inputStyle={tabular}
-          />
-        </FieldPair>
-        <Field
-          label={t('Already on installment')}
-          keyboardType="decimal-pad"
-          value={cardInstallment}
-          onChangeText={setCardInstallment}
-          inputStyle={tabular}
-        />
-        <Text style={s.help}>
-          {t('Enter the full amount the bank shows. The installment part is taken out of the bill and new purchases so it is held once.')}
-        </Text>
+        ) : (
+          <>
+            <FieldPair>
+              <Field
+                label={t('Bill to pay now')}
+                hint={t('Leave 0 if the bank has not closed a bill yet.')}
+                keyboardType="decimal-pad"
+                value={cardStmtBalance}
+                onChangeText={setCardStmtBalance}
+                inputStyle={tabular}
+              />
+              <Field
+                label={t('New purchases')}
+                hint={t('Spending since the last bill.')}
+                keyboardType="decimal-pad"
+                value={cardUnbilled}
+                onChangeText={setCardUnbilled}
+                inputStyle={tabular}
+              />
+            </FieldPair>
+            <Field
+              label={t('Part already on a monthly plan')}
+              hint={t('Leave 0 if nothing on this card is split into months.')}
+              keyboardType="decimal-pad"
+              value={cardInstallment}
+              onChangeText={setCardInstallment}
+              inputStyle={tabular}
+            />
+            <Text style={s.help}>
+              {t('Enter the full amount the bank shows. The monthly-plan part is taken out of the bill and new purchases so it is counted once.')}
+            </Text>
+          </>
+        )}
         {currencies.length > 1 ? (
           <View style={{ gap: 6 }}>
             <Text style={s.label}>{t('Currency')}</Text>
@@ -930,7 +945,7 @@ export default function AccountsAndCardsScreen() {
           placeholder={isWalletType(debitType) ? t('e.g. Pocket Cash, Vodafone Cash') : t('e.g. Salary account')}
         />
         <Field
-          label={isWalletType(debitType) ? t('Provider or label (optional)') : t('Bank')}
+          label={isWalletType(debitType) ? t('Provider or label (optional)') : t('Bank (optional)')}
           value={debitBank}
           onChangeText={setDebitBank}
           placeholder={isWalletType(debitType) ? t('e.g. Cash on hand, Vodafone, Orange') : t('e.g. NBE, CIB, QNB')}
@@ -1069,7 +1084,14 @@ function CreditCardPanel({
 
   return (
     <Card style={{ gap: space.md }}>
-      <View style={s.art} accessibilityLabel={t('{a} {b} ending {c}', { a: card.bank_name, b: card.name, c: card.last_four })}>
+      <View
+        style={s.art}
+        accessibilityLabel={
+          card.last_four
+            ? t('{a} {b} ending {c}', { a: card.bank_name, b: card.name, c: card.last_four })
+            : `${card.bank_name} ${card.name}`
+        }
+      >
         <View style={[s.artTop, { justifyContent: 'flex-end' }]}>
           <View style={s.artBadge}>
             <Text style={[s.artBadgeText, tabular]}>{card.utilization_percent}% used</Text>
@@ -1079,7 +1101,7 @@ function CreditCardPanel({
           {card.name}
         </Text>
         <View style={s.artBottom}>
-          <Text style={[s.artPan, tabular]}>•••• {card.last_four}</Text>
+          {card.last_four ? <Text style={[s.artPan, tabular]}>•••• {card.last_four}</Text> : <View />}
           <View style={s.artLeft}>
             <Text style={s.artLeftLabel}>{t('Left to spend')}</Text>
             <Text style={[s.artLeftValue, tabular]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
@@ -1116,7 +1138,7 @@ function CreditCardPanel({
       <View style={s.actions}>
         <Button label={t('Pay card bill')} icon="checkmark-circle" onPress={onPay} style={s.action} />
         <Button
-          label={t('Prepare bill')}
+          label={t('Add to bill')}
           icon="document-text-outline"
           variant="secondary"
           onPress={onPrepare}

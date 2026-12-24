@@ -32,7 +32,7 @@ import {
   MicrofinanceProviderComputed,
   PaymentSourceType,
 } from '@/src/types/finance';
-import { formatCurrency, formatDateShort, formatMonthShort, todayYMD } from '@/src/utils/format';
+import { daysBetweenTodayAnd, formatCurrency, formatDateShort, formatMonthShort, todayYMD } from '@/src/utils/format';
 import {
   Button,
   Card,
@@ -136,7 +136,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
   const [planProviderId, setPlanProviderId] = useState('');
   const [planPrice, setPlanPrice] = useState('');
   const [planDownPayment, setPlanDownPayment] = useState('0');
-  const [planInterestRate, setPlanInterestRate] = useState('');
+  const [planInterestRate, setPlanInterestRate] = useState('0');
   const [planHasFee, setPlanHasFee] = useState(false);
   const [planFeeRate, setPlanFeeRate] = useState('0');
   const [planCashback, setPlanCashback] = useState('0');
@@ -158,6 +158,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
       setPlanCurrency(settings.base_currency);
       setPlanStart(todayYMD());
       setPlanAlreadyPaid('0');
+      setPlanInterestRate('0');
       setShowAddPlan(true);
     }
   }
@@ -166,6 +167,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
     if (add) router.setParams({ add: undefined });
   }, [add]);
   const [provCurrency, setProvCurrency] = useState(settings.base_currency);
+  const [resumePlanAfterProvider, setResumePlanAfterProvider] = useState(false);
   const [payingSlice, setPayingSlice] = useState<{ plan: InstallmentPlanWithSchedules; slice: InstallmentSchedule } | null>(null);
   const [slicePayFrom, setSlicePayFrom] = useState('');
   const [settlementSourceType, setSettlementSourceType] = useState<PaymentSourceType>('debit');
@@ -280,6 +282,10 @@ export default function InstallmentsAndMicrofinanceScreen() {
       setProvLimit('');
       setShowAddProvider(false);
       await refreshAll();
+      if (resumePlanAfterProvider) {
+        setResumePlanAfterProvider(false);
+        setShowAddPlan(true);
+      }
     } catch (e: any) {
       notify(t('Could not save that'), e?.message || t('Please try again.'));
     } finally {
@@ -375,7 +381,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
 
   const handleCreatePlan = async () => {
     if (!planTitle.trim() || !(Number(planPrice) > 0)) {
-      notify(t('A couple of details missing'), t('Enter what you bought and the total price.'));
+      notify(t('A couple of details missing'), t('Enter a plan name and the total price.'));
       return;
     }
     if ((Number(planDownPayment) || 0) > Number(planPrice)) {
@@ -384,6 +390,18 @@ export default function InstallmentsAndMicrofinanceScreen() {
     }
     if (planInterestRate.trim() === '' || Number.isNaN(Number(planInterestRate))) {
       notify(t('Enter the interest rate'), t('Use 0 if this plan has no interest.'));
+      return;
+    }
+    if (planSourceType === 'microfinance' && !microfinanceProviders.length) {
+      notify(t('Add a pay-later service first'), t('Then this plan can count against that service’s limit.'));
+      return;
+    }
+    if (planSourceType === 'credit_card' && !creditCards.length) {
+      notify(t('Add a credit card first'), t('Open Money, add the card, then come back to this plan.'));
+      return;
+    }
+    if (!effPaySourceId) {
+      notify(t('Add a bank or cash account first'), t('Monthly payments come out of a bank or cash account.'));
       return;
     }
     setBusy('plan');
@@ -414,7 +432,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
       setPlanMerchant('');
       setPlanPrice('');
       setPlanDownPayment('0');
-      setPlanInterestRate('');
+      setPlanInterestRate('0');
       setPlanHasFee(false);
       setPlanFeeRate('0');
       setPlanCashback('0');
@@ -646,6 +664,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
                 icon="bag-handle-outline"
                 title={t('No pay-later services yet')}
                 body={t('Add ValU, Sympl or another service to track how much of your limit is left.')}
+                action={<Button icon="add" label={t('Add a pay-later service')} onPress={openAddProvider} />}
               />
             </Card>
           ) : (
@@ -664,7 +683,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
                         <Text style={s.provName} numberOfLines={1}>
                           {prov.name}
                         </Text>
-                        <Text style={s.meta} numberOfLines={1}>
+                        <Text style={s.meta} numberOfLines={2}>
                           {prov.active_plans_count > 0
                             ? t('{a} active · used {b}', { a: prov.active_plans_count, b: formatCurrency(prov.utilized_principal, prov.currency_code, true) })
                             : t('Not in use')}
@@ -705,6 +724,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
                 setPlanCurrency(base);
                 setPlanStart(todayYMD());
                 setPlanAlreadyPaid('0');
+                setPlanInterestRate('0');
                 setShowAddPlan(true);
               }}
             />
@@ -740,6 +760,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
                         setPlanCurrency(base);
                         setPlanStart(todayYMD());
                         setPlanAlreadyPaid('0');
+                        setPlanInterestRate('0');
                         setShowAddPlan(true);
                       }}
                     />
@@ -999,7 +1020,18 @@ export default function InstallmentsAndMicrofinanceScreen() {
                 }))}
               />
             ) : (
-              <Text style={s.meta}>{t('Add a pay-later service first so this plan counts against its limit.')}</Text>
+              <View style={{ gap: space.sm }}>
+                <Text style={s.meta}>{t('Add the pay-later app first. After you save it, this plan comes back.')}</Text>
+                <Button
+                  icon="add"
+                  label={t('Add a pay-later service')}
+                  onPress={() => {
+                    setShowAddPlan(false);
+                    setResumePlanAfterProvider(true);
+                    openAddProvider();
+                  }}
+                />
+              </View>
             )}
           </FormGroup>
         ) : null}
@@ -1017,13 +1049,23 @@ export default function InstallmentsAndMicrofinanceScreen() {
                 }))}
               />
             ) : (
-              <Text style={s.meta}>{t('Add a credit card on the Accounts tab first.')}</Text>
+              <View style={{ gap: space.sm }}>
+                <Text style={s.meta}>{t('Add a credit card on Money first.')}</Text>
+                <Button
+                  icon="add"
+                  label={t('Add a card')}
+                  onPress={() => {
+                    setShowAddPlan(false);
+                    router.push({ pathname: '/accounts', params: { add: 'card' } });
+                  }}
+                />
+              </View>
             )}
           </FormGroup>
         ) : null}
 
         <Pairs min={140}>
-          <Field label={t('What did you buy?')} value={planTitle} onChangeText={setPlanTitle} placeholder={t('e.g. iPhone 16 Pro')} />
+          <Field label={t('Plan name')} value={planTitle} onChangeText={setPlanTitle} placeholder={t('e.g. iPhone 16 Pro')} />
           <Field label={t('Store or bank')} value={planMerchant} onChangeText={setPlanMerchant} placeholder={t('e.g. B.TECH')} />
           <Field
             label={t('Total price ({a})', { a: planCurrency || base })}
@@ -1059,7 +1101,8 @@ export default function InstallmentsAndMicrofinanceScreen() {
             inputStyle={tabular}
           />
           <Field
-            label={t('Payment day (1–28)')}
+            label={t('Payment day')}
+            hint={t('Day of the month, from 1 to 28.')}
             keyboardType="numeric"
             value={planDueDay}
             onChangeText={setPlanDueDay}
@@ -1112,7 +1155,17 @@ export default function InstallmentsAndMicrofinanceScreen() {
               ]}
             />
           ) : (
-            <Text style={s.meta}>{t('Add a bank or cash account on the Accounts tab.')}</Text>
+            <View style={{ gap: space.sm }}>
+              <Text style={s.meta}>{t('Add a bank or cash account on Money first.')}</Text>
+              <Button
+                icon="add"
+                label={t('Add an account')}
+                onPress={() => {
+                  setShowAddPlan(false);
+                  router.push({ pathname: '/accounts', params: { add: 'debit' } });
+                }}
+              />
+            </View>
           )}
         </FormGroup>
 
@@ -1194,10 +1247,11 @@ export default function InstallmentsAndMicrofinanceScreen() {
         }
       >
         <Pairs min={140}>
-          <Field label={t('What did you buy?')} value={planTitle} onChangeText={setPlanTitle} placeholder={t('e.g. iPhone 16 Pro')} />
+          <Field label={t('Plan name')} value={planTitle} onChangeText={setPlanTitle} placeholder={t('e.g. iPhone 16 Pro')} />
           <Field label={t('Store or bank')} value={planMerchant} onChangeText={setPlanMerchant} placeholder={t('e.g. B.TECH')} />
           <Field
-            label={t('Payment day (1–28)')}
+            label={t('Payment day')}
+            hint={t('Day of the month, from 1 to 28.')}
             keyboardType="numeric"
             value={planDueDay}
             onChangeText={setPlanDueDay}
@@ -1251,7 +1305,7 @@ export default function InstallmentsAndMicrofinanceScreen() {
               ]}
             />
           ) : (
-            <Text style={s.meta}>{t('Add a bank or cash account on the Accounts tab.')}</Text>
+            <Text style={s.meta}>{t('Add a bank or cash account on Money first.')}</Text>
           )}
         </FormGroup>
       </Sheet>
@@ -1262,6 +1316,10 @@ export default function InstallmentsAndMicrofinanceScreen() {
         onClose={() => {
           setShowAddProvider(false);
           setEditingProvider(null);
+          if (resumePlanAfterProvider) {
+            setResumePlanAfterProvider(false);
+            setShowAddPlan(true);
+          }
         }}
         title={editingProvider ? t('Edit pay-later service') : t('Add a pay-later service')}
         subtitle={t('Track your limit on ValU, Sympl, Souhoola, Contact, Forsa and more.')}
@@ -1282,6 +1340,10 @@ export default function InstallmentsAndMicrofinanceScreen() {
               onPress={() => {
                 setShowAddProvider(false);
                 setEditingProvider(null);
+                if (resumePlanAfterProvider) {
+                  setResumePlanAfterProvider(false);
+                  setShowAddPlan(true);
+                }
               }}
               style={{ flex: 1 }}
             />
@@ -1340,13 +1402,18 @@ export default function InstallmentsAndMicrofinanceScreen() {
         }
       >
         {payingSlice ? (
-          <FormGroup label={t('Pay from')}>
-            <ChoiceChips
-              value={slicePayFrom}
-              onChange={setSlicePayFrom}
-              options={slicePayOptions(payingSlice.plan)}
-            />
-          </FormGroup>
+          <>
+            {daysBetweenTodayAnd(payingSlice.slice.due_date) > 0 ? (
+              <Text style={s.meta}>{t('This is not due yet. Pay it now only if the money already left.')}</Text>
+            ) : null}
+            <FormGroup label={t('Pay from')}>
+              <ChoiceChips
+                value={slicePayFrom}
+                onChange={setSlicePayFrom}
+                options={slicePayOptions(payingSlice.plan)}
+              />
+            </FormGroup>
+          </>
         ) : null}
       </Sheet>
     </>

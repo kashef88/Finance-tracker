@@ -259,7 +259,9 @@ export default function HomeScreen() {
       return;
     }
     const preferred = resolvePreferredPayFrom(item);
-    if (preferred) {
+    // Bills and salary that are not due yet need a look first, so a tap
+    // does not record next month’s payment today by accident.
+    if (preferred && item.days_until_due <= 0) {
       await executeSettle(item, preferred);
     } else {
       openSettle(item);
@@ -348,14 +350,32 @@ export default function HomeScreen() {
             <Text style={{ ...type.footnote, color: c.boardInk2, textAlign: 'center' }}>
               {t('Add rent, a credit card or a monthly plan to see upcoming due dates here.')}
             </Text>
-            <Pressable
-              onPress={() => router.push({ pathname: '/installments', params: { add: 'bill' } })}
-              accessibilityRole="button"
-              hitSlop={8}
-              style={({ pressed }) => [{ marginTop: space.xs }, pressed && { opacity: 0.7 }]}
-            >
-              <Text style={s.boardMoreText}>{t('Add a regular bill')}</Text>
-            </Pressable>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: space.sm, marginTop: space.xs }}>
+              <Pressable
+                onPress={() => router.push({ pathname: '/installments', params: { add: 'bill' } })}
+                accessibilityRole="button"
+                hitSlop={8}
+                style={({ pressed }) => [pressed && { opacity: 0.7 }]}
+              >
+                <Text style={s.boardMoreText}>{t('Add a regular bill')}</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => router.push({ pathname: '/accounts', params: { add: 'card' } })}
+                accessibilityRole="button"
+                hitSlop={8}
+                style={({ pressed }) => [pressed && { opacity: 0.7 }]}
+              >
+                <Text style={s.boardMoreText}>{t('Add a card')}</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => router.push({ pathname: '/installments', params: { add: 'plan' } })}
+                accessibilityRole="button"
+                hitSlop={8}
+                style={({ pressed }) => [pressed && { opacity: 0.7 }]}
+              >
+                <Text style={s.boardMoreText}>{t('Add a plan')}</Text>
+              </Pressable>
+            </View>
           </View>
         ) : (
           due.map((item, i) => {
@@ -401,14 +421,7 @@ export default function HomeScreen() {
         </Section>
       ) : null}
 
-      <Section
-        title={t('Recent activity')}
-        action={
-          recentTransactions.length ? (
-            <Button variant="plain" size="sm" label={t('See all')} onPress={() => router.push('/history')} />
-          ) : undefined
-        }
-      >
+      <Section title={t('Recent activity')}>
         <Card padded={false}>
           {recentTransactions.length === 0 ? (
             <EmptyState
@@ -441,6 +454,15 @@ export default function HomeScreen() {
               );
             })
           )}
+          {recentTransactions.length ? (
+            <Pressable
+              onPress={() => router.push('/history')}
+              accessibilityRole="button"
+              style={({ pressed }) => [{ paddingHorizontal: space.md, paddingVertical: space.sm }, pressed && { opacity: 0.7 }]}
+            >
+              <Text style={{ ...type.callout, color: c.tint }}>{t('See all')}</Text>
+            </Pressable>
+          ) : null}
         </Card>
       </Section>
 
@@ -454,6 +476,13 @@ export default function HomeScreen() {
       >
         {paying ? (
           <>
+            {paying.days_until_due > 0 ? (
+              <Text style={s.payHint}>
+                {paying.is_inflow
+                  ? t('This is not due yet. You can still record it early.')
+                  : t('This is not due yet. Pay it now only if the money already left.')}
+              </Text>
+            ) : null}
             {paying.kind === 'recurring_bill' ? (
               <Field
                 label={t('Amount this month ({a})', { a: paying.currency_code })}
@@ -510,4 +539,5 @@ const styles = (c: Palette) => ({
   },
   payAmount: { ...type.title1, ...tabular, color: c.ink },
   payLabel: { ...type.footnote, fontWeight: '600' as const, color: c.ink2 },
+  payHint: { ...type.subhead, color: c.ink2 },
 });
