@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { forwardRef, useImperativeHandle, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useFinance } from '@/src/context/FinanceContext';
 import {
@@ -16,7 +16,7 @@ import { Sheet } from '@/src/ui/controls';
 import { confirmAction, notify } from '@/src/ui/dialog';
 import { useToast } from '@/src/ui/toast';
 import { space, tabular, type, usePalette } from '@/src/ui/theme';
-import { t } from '@/src/i18n';
+import { displayName, t } from '@/src/i18n';
 
 const BILL_IDEAS = [t('Rent'), t('Electricity'), t('Internet'), t('Mobile'), t('School fees'), t('Gym'), t('Netflix')];
 
@@ -62,7 +62,7 @@ export function RegularBillsSection({ openAdd, onOpenedAdd }: { openAdd?: boolea
           <EmptyState
             icon="receipt-outline"
             title={t('No regular bills yet')}
-            body={t('Add the bills you pay every month. They show up in “Next bills due” and come out of “Left to spend”.')}
+            body={t('Add the bills you pay every month. They show up in “Coming up” and come out of “Left to spend”.')}
             action={<Button icon="add" label={t('Add a bill')} onPress={() => setEditing('new')} />}
           />
         ) : (
@@ -78,7 +78,7 @@ export function RegularBillsSection({ openAdd, onOpenedAdd }: { openAdd?: boolea
                 subtitle={`${late ? t('Late since') : t('Next')} ${formatDateShort(bill.next_due_date)}${from ? ` · ${t('from {a}', { a: from })}` : ''}`}
                 subtitleColor={late ? c.due : undefined}
                 trailing={formatCurrency(bill.amount, bill.currency_code)}
-                trailingSub={bill.category}
+                trailingSub={t(bill.category)}
                 onPress={() => setEditing(bill)}
                 accessibilityLabel={t('Edit {a}', { a: bill.title })}
               />
@@ -87,24 +87,66 @@ export function RegularBillsSection({ openAdd, onOpenedAdd }: { openAdd?: boolea
         )}
       </Card>
 
-      <Sheet
-        visible={!!editing}
-        title={editing === 'new' ? t('Add a regular bill') : t('Edit bill')}
-        onClose={() => setEditing(null)}
-      >
-        {editing ? (
-          <BillForm
-            key={editing === 'new' ? 'new' : editing.id}
-            bill={editing === 'new' ? null : editing}
-            onDone={() => setEditing(null)}
-          />
-        ) : null}
-      </Sheet>
+      <BillSheet editing={editing} onClose={() => setEditing(null)} />
     </Section>
   );
 }
 
-function BillForm({ bill, onDone }: { bill: RecurringBill | null; onDone: () => void }) {
+function BillSheet({
+  editing,
+  onClose,
+}: {
+  editing: RecurringBill | 'new' | null;
+  onClose: () => void;
+}) {
+  const form = useRef<{ save: () => void; remove: () => void } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const bill = editing && editing !== 'new' ? editing : null;
+  return (
+    <Sheet
+      visible={!!editing}
+      title={editing === 'new' ? t('Add a regular bill') : t('Edit bill')}
+      onClose={onClose}
+      footer={
+        editing ? (
+          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', flexWrap: 'wrap', gap: space.xs }}>
+            {bill ? (
+              <Button
+                variant="danger"
+                icon="trash-outline"
+                label={t('Delete')}
+                onPress={() => form.current?.remove()}
+                loading={saving}
+                style={{ marginRight: 'auto' }}
+              />
+            ) : null}
+            <Button variant="plain" label={t('Cancel')} onPress={onClose} />
+            <Button
+              label={bill ? t('Save changes') : t('Add bill')}
+              onPress={() => form.current?.save()}
+              loading={saving}
+            />
+          </View>
+        ) : null
+      }
+    >
+      {editing ? (
+        <BillForm
+          key={editing === 'new' ? 'new' : editing.id}
+          ref={form}
+          bill={bill}
+          onDone={onClose}
+          onSaving={setSaving}
+        />
+      ) : null}
+    </Sheet>
+  );
+}
+
+const BillForm = forwardRef<
+  { save: () => void; remove: () => void },
+  { bill: RecurringBill | null; onDone: () => void; onSaving: (v: boolean) => void }
+>(function BillForm({ bill, onDone, onSaving }, ref) {
   const c = usePalette();
   const toast = useToast();
   const { debitAccounts, creditCards, settings, refreshAll } = useFinance();
@@ -119,13 +161,15 @@ function BillForm({ bill, onDone }: { bill: RecurringBill | null; onDone: () => 
       ? `debit:${debitAccounts[0].id}`
       : '';
   const [source, setSource] = useState(defaultSource);
-  const [saving, setSaving] = useState(false);
+  const setBusy = (v: boolean) => {
+    onSaving(v);
+  };
 
   const categories = Array.from(new Set([...categoriesFor('expense', settings), category]));
   const sourceOptions = [
     ...debitAccounts.map((a) => ({
       value: `debit:${a.id}`,
-      label: a.name,
+      label: displayName(a.name),
       sub: formatCurrency(a.current_balance, a.currency_code, true),
     })),
     ...creditCards.map((cc) => ({
@@ -150,7 +194,7 @@ function BillForm({ bill, onDone }: { bill: RecurringBill | null; onDone: () => 
       (sourceType === 'credit_card'
         ? creditCards.find((x) => x.id === sourceId)?.currency_code
         : debitAccounts.find((x) => x.id === sourceId)?.currency_code) || settings.base_currency;
-    setSaving(true);
+    setBusy(true);
     try {
       if (bill) {
         await updateRecurringBill(bill.id, {
@@ -179,7 +223,7 @@ function BillForm({ bill, onDone }: { bill: RecurringBill | null; onDone: () => 
     } catch (e: any) {
       notify(t('Could not save that'), e?.message || t('Please try again.'));
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
   };
 
@@ -192,7 +236,7 @@ function BillForm({ bill, onDone }: { bill: RecurringBill | null; onDone: () => 
       true
     );
     if (!ok) return;
-    setSaving(true);
+    setBusy(true);
     try {
       const billId = bill.id;
       await deleteRecurringBill(billId);
@@ -207,9 +251,11 @@ function BillForm({ bill, onDone }: { bill: RecurringBill | null; onDone: () => 
     } catch (e: any) {
       notify(t('Could not delete that'), e?.message || t('Please try again.'));
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
   };
+
+  useImperativeHandle(ref, () => ({ save, remove }));
 
   const label = { ...type.footnote, fontWeight: '600' as const, color: c.ink2 };
 
@@ -256,20 +302,6 @@ function BillForm({ bill, onDone }: { bill: RecurringBill | null; onDone: () => 
           <ChoiceChips value={source} onChange={setSource} options={sourceOptions} />
         </View>
       ) : null}
-      <View style={{ flexDirection: 'row', justifyContent: 'flex-end', flexWrap: 'wrap', gap: space.xs, marginTop: space.xs }}>
-        {bill ? (
-          <Button
-            variant="danger"
-            icon="trash-outline"
-            label={t('Delete')}
-            onPress={remove}
-            loading={saving}
-            style={{ marginRight: 'auto' }}
-          />
-        ) : null}
-        <Button variant="plain" label={t('Cancel')} onPress={onDone} />
-        <Button label={bill ? t('Save changes') : t('Add bill')} onPress={save} loading={saving} />
-      </View>
     </>
   );
-}
+});

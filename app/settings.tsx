@@ -21,7 +21,8 @@ import { Button, Card, ChoiceChips, Field, IconButton, KindTile, Row, Screen, Se
 import { noteArt, Palette, radius, space, tabular, type, usePalette, useThemedStyles } from '@/src/ui/theme';
 import { confirmAction, notify } from '@/src/ui/dialog';
 import { useAppearance } from '@/src/ui/appearance';
-import { getLangPref, LangPref, setLanguagePref, t } from '@/src/i18n';
+import { displayName, getLangPref, LangPref, setLanguagePref, t } from '@/src/i18n';
+import { useHideFabsWhileVisible } from '@/src/ui/overlay';
 import { exportTransactionsCSV } from '@/src/services/csvExport';
 import { File } from 'expo-file-system';
 import { AutoBackupRow } from '@/src/components/AutoBackupRow';
@@ -451,7 +452,7 @@ export default function SettingsScreen() {
     ? t('Free plan')
     : t('Pro');
 
-  const friendlyActiveSpaceName = (activeVault?.name || 'Personal').replace(/\s*Vault$/i, '');
+  const friendlyActiveSpaceName = displayName(activeVault?.name || 'Personal');
   const locked = !!backupPassphrase.trim();
   const otherCurrencies = currencies.filter((cur) => !cur.is_base);
 
@@ -513,7 +514,7 @@ export default function SettingsScreen() {
           ) : null}
           {vaultProfiles.map((vault, i) => {
             const isActive = activeVault?.id === vault.id;
-            const cleanName = vault.name.replace(/\s*Vault$/i, '');
+            const cleanName = displayName(vault.name);
             return (
               <Row
                 key={vault.id}
@@ -608,10 +609,13 @@ export default function SettingsScreen() {
           />
           <View style={[s.pad, s.rule]}>
             <Text style={s.label}>{t('Remind me')}</Text>
-            <Segmented
+            <ChoiceChips
               value={settings.reminder_days_before}
               onChange={handleSelectLeadDays}
-              options={REMINDER_DAYS.map((d) => ({ value: d, label: d === 1 ? t('1 day') : t('{a} days', { a: d }) }))}
+              options={REMINDER_DAYS.map((d) => ({
+                value: d,
+                label: d === 1 ? t('1 day') : d === 2 ? t('2 days') : t('{a} days', { a: d }),
+              }))}
             />
             <Text style={s.hint}>{t('before the due date')}</Text>
           </View>
@@ -639,7 +643,7 @@ export default function SettingsScreen() {
                 label={catType === 'income' ? t('New income category') : t('New expense category')}
                 value={catInput}
                 onChangeText={setCatInput}
-                placeholder={catType === 'income' ? 'e.g. Consulting, Dividends' : 'e.g. Gym, Pets, Kids'}
+                placeholder={catType === 'income' ? t('e.g. Consulting, Dividends') : t('e.g. Gym, Pets, Kids')}
               />
               <Button label={t('Add')} variant="secondary" onPress={handleAddCustomCategory} style={{ minHeight: 48 }} />
             </View>
@@ -743,7 +747,7 @@ export default function SettingsScreen() {
                 <Row
                   key={curr.code}
                   title={`1 ${curr.code}`}
-                  subtitle={curr.name}
+                  subtitle={t(curr.name)}
                   trailing={`${Number(curr.exchange_rate_to_base).toLocaleString('en-US', { maximumFractionDigits: 2 })} ${settings.base_currency}`}
                 />
               ))}
@@ -774,7 +778,7 @@ export default function SettingsScreen() {
                       1 {curr.code}
                     </Text>
                     <Text style={s.fxName} numberOfLines={1}>
-                      {curr.name}
+                      {t(curr.name)}
                     </Text>
                   </View>
                   <Field
@@ -1011,14 +1015,16 @@ export default function SettingsScreen() {
 function AppSwitch({ value, onChange, label }: { value: boolean; onChange: (v: boolean) => void; label: string }) {
   const c = usePalette();
   return (
-    <Switch
-      value={value}
-      onValueChange={onChange}
-      trackColor={{ true: c.tint, false: c.well }}
-      thumbColor={Platform.OS === 'android' ? (value ? c.surface : c.surfaceAlt) : undefined}
-      ios_backgroundColor={c.well}
-      accessibilityLabel={label}
-    />
+    <View style={Platform.OS === 'web' ? ({ direction: 'ltr' } as object) : undefined}>
+      <Switch
+        value={value}
+        onValueChange={onChange}
+        trackColor={{ true: c.tint, false: c.well }}
+        thumbColor={Platform.OS === 'android' ? (value ? c.surface : c.surfaceAlt) : undefined}
+        ios_backgroundColor={c.well}
+        accessibilityLabel={label}
+      />
+    </View>
   );
 }
 
@@ -1059,6 +1065,7 @@ function Sheet({
   children: React.ReactNode;
 }) {
   const s = useThemedStyles(styles);
+  useHideFabsWhileVisible(visible);
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={s.backdrop}>

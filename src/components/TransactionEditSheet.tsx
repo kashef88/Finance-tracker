@@ -10,16 +10,18 @@ import { DateStepper, Sheet } from '@/src/ui/controls';
 import { confirmAction, notify } from '@/src/ui/dialog';
 import { useToast } from '@/src/ui/toast';
 import { space, tabular, type, usePalette } from '@/src/ui/theme';
-import { t } from '@/src/i18n';
+import { displayName, t } from '@/src/i18n';
 
 /** Edit or delete one entry. Used by Home's recent activity and the History screen. */
 export function TransactionEditSheet({ tx, onClose }: { tx: Transaction | null; onClose: () => void }) {
-  return (
-    <Sheet visible={!!tx} title={t('Edit entry')} onClose={onClose}>
-      {/* Keyed by entry so the form starts fresh for each one. */}
-      {tx ? <EditForm key={tx.id} tx={tx} onClose={onClose} /> : null}
-    </Sheet>
-  );
+  if (!tx) {
+    return (
+      <Sheet visible={false} title={t('Edit entry')} onClose={onClose}>
+        {null}
+      </Sheet>
+    );
+  }
+  return <EditForm key={tx.id} tx={tx} onClose={onClose} />;
 }
 
 function EditForm({ tx, onClose }: { tx: Transaction; onClose: () => void }) {
@@ -46,7 +48,7 @@ function EditForm({ tx, onClose }: { tx: Transaction; onClose: () => void }) {
 
   const debitChips = debitAccounts.map((a) => ({
     value: `debit:${a.id}`,
-    label: a.name,
+    label: displayName(a.name),
     sub: formatCurrency(a.current_balance, a.currency_code, true),
   }));
   const cardChips = creditCards.map((cc) => ({
@@ -114,7 +116,34 @@ function EditForm({ tx, onClose }: { tx: Transaction; onClose: () => void }) {
   };
 
   return (
-    <>
+    <Sheet
+      visible
+      title={t('Edit entry')}
+      onClose={onClose}
+      footer={
+        <View
+          style={{
+            flexDirection: 'row',
+            justifyContent: 'flex-end',
+            flexWrap: 'wrap',
+            gap: space.xs,
+          }}
+        >
+          {allowDelete ? (
+            <Button
+              variant="danger"
+              icon="trash-outline"
+              label={t('Delete')}
+              onPress={handleDelete}
+              loading={saving}
+              style={{ marginRight: 'auto' }}
+            />
+          ) : null}
+          <Button variant="plain" label={t('Cancel')} onPress={onClose} />
+          <Button label={t('Save changes')} onPress={handleSave} loading={saving} />
+        </View>
+      }
+    >
       <Field label={t('Title')} value={title} onChangeText={setTitle} />
       <Field
         label={t('Amount ({a})', { a: tx.currency_code || settings.base_currency })}
@@ -138,7 +167,7 @@ function EditForm({ tx, onClose }: { tx: Transaction; onClose: () => void }) {
       {fromChips.length ? (
         <View style={{ gap: 6 }}>
           <Text style={{ ...type.footnote, fontWeight: '600', color: c.ink2 }}>
-            {tx.type === 'transfer' ? 'From' : 'Paid with'}
+            {tx.type === 'transfer' ? t('From') : t('Paid with')}
           </Text>
           <ChoiceChips value={fromValue} onChange={setFromValue} options={fromChips} />
         </View>
@@ -146,35 +175,13 @@ function EditForm({ tx, onClose }: { tx: Transaction; onClose: () => void }) {
       {toChips.length ? (
         <View style={{ gap: 6 }}>
           <Text style={{ ...type.footnote, fontWeight: '600', color: c.ink2 }}>
-            {tx.type === 'transfer' ? 'To' : 'Paid into'}
+            {tx.type === 'transfer' ? t('To') : t('Paid into')}
           </Text>
           <ChoiceChips value={toId} onChange={setToId} options={toChips} />
         </View>
       ) : null}
       {date ? <DateStepper value={date} onChange={setDate} /> : null}
       <Field label={t('Notes')} value={notes} onChangeText={setNotes} />
-      <View
-        style={{
-          flexDirection: 'row',
-          justifyContent: 'flex-end',
-          flexWrap: 'wrap',
-          gap: space.xs,
-          marginTop: space.xs,
-        }}
-      >
-        {allowDelete ? (
-          <Button
-            variant="danger"
-            icon="trash-outline"
-            label={t('Delete')}
-            onPress={handleDelete}
-            loading={saving}
-            style={{ marginRight: 'auto' }}
-          />
-        ) : null}
-        <Button variant="plain" label={t('Cancel')} onPress={onClose} />
-        <Button label={t('Save changes')} onPress={handleSave} loading={saving} />
-      </View>
-    </>
+    </Sheet>
   );
 }

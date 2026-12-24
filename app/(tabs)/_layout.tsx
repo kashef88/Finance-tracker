@@ -4,11 +4,11 @@ import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFinance } from '@/src/context/FinanceContext';
-import { Palette, radius, softShadow, space, type, usePalette, useThemedStyles } from '@/src/ui/theme';
+import { Palette, radius, space, type, usePalette, useThemedStyles } from '@/src/ui/theme';
 import { SIDEBAR_WIDTH, useLayout } from '@/src/ui/layout';
 import { Button, IconButton } from '@/src/ui/kit';
 import { Sheet } from '@/src/ui/controls';
-import { t } from '@/src/i18n';
+import { displayName, t } from '@/src/i18n';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -27,7 +27,7 @@ const NAV: {
 ];
 
 function cleanSpaceName(name?: string) {
-  return (name || 'Personal').replace(/\s*Vault$/i, '');
+  return displayName(name || 'Personal');
 }
 
 export default function TabLayout() {
@@ -60,7 +60,7 @@ export default function TabLayout() {
     </Pressable>
   ) : null;
 
-  const fabBottom = (Platform.OS === 'web' ? 70 : 54 + insets.bottom) + space.md;
+  const tabBarHeight = (Platform.OS === 'web' ? 92 : 68 + insets.bottom);
 
   return (
     <View style={[s.root, { flexDirection: hasSidebar ? 'row' : 'column' }]}>
@@ -149,14 +149,18 @@ export default function TabLayout() {
             sceneStyle: { backgroundColor: c.bg },
             tabBarActiveTintColor: c.tint,
             tabBarInactiveTintColor: c.ink3,
-            tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
+            tabBarLabelStyle: { fontSize: 11, fontWeight: '600', lineHeight: 18, marginTop: 2, marginBottom: 0 },
+            tabBarItemStyle: { paddingTop: 6, paddingBottom: 10, overflow: 'visible' },
             tabBarStyle: hasSidebar
               ? { display: 'none' }
               : {
                   backgroundColor: c.surface,
                   borderTopColor: c.separator,
                   borderTopWidth: 1,
-                  ...(Platform.OS === 'web' ? { height: 70, paddingTop: 6, paddingBottom: 12 } : null),
+                  height: tabBarHeight,
+                  paddingTop: 6,
+                  paddingBottom: Math.max(insets.bottom, Platform.OS === 'web' ? 14 : 8),
+                  overflow: 'visible',
                 },
             headerStyle: {
               backgroundColor: c.bg,
@@ -172,8 +176,20 @@ export default function TabLayout() {
                 <View style={s.headerActions}>
                   {SpaceButton}
                   <IconButton
+                    icon="mic-outline"
+                    label={t('Add by voice')}
+                    variant="plain"
+                    onPress={() => router.push({ pathname: '/modal', params: { voice: '1' } })}
+                  />
+                  <IconButton
+                    icon="add"
+                    label={t('Add entry')}
+                    onPress={() => router.push('/modal')}
+                  />
+                  <IconButton
                     icon="settings-outline"
                     label={t('Settings')}
+                    variant="plain"
                     onPress={() => router.push('/settings')}
                   />
                 </View>
@@ -186,7 +202,11 @@ export default function TabLayout() {
               name={item.name}
               options={{
                 title: hasSidebar ? item.title : item.tab,
-                tabBarLabel: item.tab,
+                tabBarLabel: ({ color }) => (
+                  <Text style={{ color, fontSize: 11, fontWeight: '600', lineHeight: 18, textAlign: 'center' }} numberOfLines={1}>
+                    {item.tab}
+                  </Text>
+                ),
                 tabBarIcon: ({ color, focused }) => (
                   <Ionicons name={focused ? item.iconOn : item.icon} size={23} color={String(color)} />
                 ),
@@ -194,37 +214,6 @@ export default function TabLayout() {
             />
           ))}
         </Tabs>
-
-        {!hasSidebar ? (
-          <>
-            <Pressable
-              onPress={() => router.push({ pathname: '/modal', params: { voice: '1' } })}
-              accessibilityRole="button"
-              accessibilityLabel={t('Add by voice')}
-              style={({ pressed }) => [
-                s.voiceFab,
-                { bottom: fabBottom + 4, backgroundColor: c.surface, borderColor: c.border },
-                softShadow(c),
-                pressed && { opacity: 0.85, transform: [{ scale: 0.96 }] },
-              ]}
-            >
-              <Ionicons name="mic" size={22} color={c.tint} />
-            </Pressable>
-            <Pressable
-              onPress={() => router.push('/modal')}
-              accessibilityRole="button"
-              accessibilityLabel={t('Add entry')}
-              style={({ pressed }) => [
-                s.fab,
-                { bottom: fabBottom, backgroundColor: c.tint },
-                softShadow(c),
-                pressed && { opacity: 0.85, transform: [{ scale: 0.96 }] },
-              ]}
-            >
-              <Ionicons name="add" size={28} color={c.onTint} />
-            </Pressable>
-          </>
-        ) : null}
       </View>
 
       <Sheet visible={showSpaces} title={t('Switch space')} onClose={() => setShowSpaces(false)}>
@@ -293,7 +282,7 @@ const styles = (c: Palette) => ({
   },
   navText: { ...type.callout, color: c.ink2, flex: 1 },
   sideHeading: { ...type.footnote, fontWeight: '600' as const, color: c.ink3, paddingHorizontal: 12, marginBottom: 4 },
-  headerActions: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 10, marginRight: 16 },
+  headerActions: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 4, marginRight: 8 },
   spacePill: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
@@ -308,23 +297,4 @@ const styles = (c: Palette) => ({
   },
   spaceDot: { width: 8, height: 8, borderRadius: 4 },
   spacePillText: { ...type.subhead, fontWeight: '600' as const, color: c.ink, flexShrink: 1 },
-  fab: {
-    position: 'absolute' as const,
-    end: space.md,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    alignItems: 'center' as const,
-    justifyContent: 'center' as const,
-  },
-  voiceFab: {
-    position: 'absolute' as const,
-    end: space.md + 56 + space.xs,
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    borderWidth: 1,
-    alignItems: 'center' as const,
-    justifyContent: 'center' as const,
-  },
 });

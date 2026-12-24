@@ -41,7 +41,7 @@ export function OnboardingFlow() {
   // Step 2: Optional monthly salary
   const [salaryTitle, setSalaryTitle] = useState(t('Salary'));
   const [salaryAmount, setSalaryAmount] = useState('');
-  const [salaryDay, setSalaryDay] = useState('28');
+  const [salaryDay, setSalaryDay] = useState('31');
 
   const base = settings.base_currency;
 
@@ -93,7 +93,7 @@ export function OnboardingFlow() {
 
   const handleStep2Finish = async () => {
     const numAmount = Number(salaryAmount.replace(/,/g, '')) || 0;
-    const clampedDay = Math.min(31, Math.max(1, Number(salaryDay) || 28));
+    const clampedDay = Math.min(31, Math.max(1, Number(salaryDay) || 31));
     setBusy(true);
     try {
       if (numAmount > 0) {
@@ -157,7 +157,7 @@ export function OnboardingFlow() {
                     onChange={chooseCurrency}
                     options={[...currencies]
                       .sort((a, b) => a.code.localeCompare(b.code))
-                      .map((cur) => ({ value: cur.code, label: cur.code, sub: cur.name }))}
+                      .map((cur) => ({ value: cur.code, label: cur.code, sub: t(cur.name) }))}
                   />
                 </View>
               ) : null}
@@ -243,7 +243,7 @@ export function OnboardingFlow() {
                 keyboardType="number-pad"
                 value={salaryDay}
                 onChangeText={setSalaryDay}
-                placeholder="28"
+                placeholder="31"
                 inputStyle={tabular}
               />
 

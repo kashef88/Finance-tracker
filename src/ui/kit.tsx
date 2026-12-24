@@ -28,7 +28,7 @@ import {
   useThemedStyles,
 } from './theme';
 import { columnsFor, useLayout } from './layout';
-import { dirIcon } from '@/src/i18n';
+import { dirIcon, isRTL } from '@/src/i18n';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -40,14 +40,20 @@ export function Screen({
   children,
   onRefresh,
   contentStyle,
+  clearFabs = false,
 }: {
   children: React.ReactNode;
   onRefresh?: () => Promise<void>;
   contentStyle?: StyleProp<ViewStyle>;
+  /** Tab screens keep the last row fully visible above the tab bar. */
+  clearFabs?: boolean;
 }) {
   const c = usePalette();
   const { gutter, contentWidth, hasSidebar } = useLayout();
   const [refreshing, setRefreshing] = useState(false);
+  // The tab scene already ends above the tab bar. Keep a little end padding so
+  // the last row can scroll fully above that bar.
+  const fabPad = !hasSidebar && clearFabs ? 28 : 0;
 
   const handleRefresh = onRefresh
     ? async () => {
@@ -62,11 +68,11 @@ export function Screen({
 
   return (
     <ScrollView
-      style={{ flex: 1, backgroundColor: c.bg, marginBottom: hasSidebar ? 0 : 80 }}
+      style={{ flex: 1, backgroundColor: c.bg }}
       contentContainerStyle={{
         paddingHorizontal: gutter,
-        paddingTop: space.md,
-        paddingBottom: space.xxl,
+        paddingTop: space.sm,
+        paddingBottom: space.xxl + fabPad,
         alignItems: 'center',
       }}
       keyboardShouldPersistTaps="handled"
@@ -287,7 +293,7 @@ const heroStyles = (c: Palette) => ({
     borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: c.separator,
-    padding: space.lg,
+    padding: space.md,
     overflow: 'hidden' as const,
   },
   topRow: {
@@ -324,7 +330,8 @@ export function NoteStat({ label, value, color }: { label: string; value: string
     <View
       style={{
         flexGrow: 1,
-        flexBasis: 96,
+        flexBasis: 88,
+        minWidth: 0,
         backgroundColor: c.well,
         borderRadius: radius.md - 2,
         paddingHorizontal: 8,
@@ -335,10 +342,17 @@ export function NoteStat({ label, value, color }: { label: string; value: string
         {label}
       </Text>
       <Text
-        style={{ ...type.bodyStrong, ...tabular, fontWeight: '700', color: color ?? c.ink, marginTop: 2 }}
+        style={{
+          ...type.bodyStrong,
+          ...tabular,
+          fontWeight: '700',
+          color: color ?? c.ink,
+          marginTop: 2,
+          fontSize: value.length > 11 ? 12 : 15,
+        }}
         numberOfLines={1}
         adjustsFontSizeToFit
-        minimumFontScale={0.55}
+        minimumFontScale={0.5}
       >
         {value}
       </Text>
@@ -436,51 +450,65 @@ export function DepartureRow({
 
   return (
     <View style={[s.row, !first && s.rule]}>
-      <Pressable
-        onPress={onPress}
-        disabled={!onPress}
-        accessibilityRole={onPress ? 'button' : undefined}
-        style={({ pressed }) => [s.rowMain, onPress && pressed && { opacity: 0.72 }]}
-      >
-        <View style={[s.badge, { backgroundColor: badgeBg }]}>
-          <Text style={[s.badgeText, { color: badgeFg }]} numberOfLines={1}>
-            {badgeLabel}
-          </Text>
-        </View>
-        <View style={s.mid}>
-          <Text style={s.rowTitle} numberOfLines={2}>
+      <View style={s.rowTop}>
+        <Pressable
+          onPress={onPress}
+          disabled={!onPress}
+          accessibilityRole={onPress ? 'button' : undefined}
+          style={({ pressed }) => [s.rowMain, onPress && pressed && { opacity: 0.72 }]}
+        >
+          <View style={[s.badge, { backgroundColor: badgeBg }]}>
+            <Text style={[s.badgeText, { color: badgeFg }]} numberOfLines={1}>
+              {badgeLabel}
+            </Text>
+          </View>
+          <Text
+            style={[s.rowTitle, s.mid, isRTL() ? { writingDirection: 'rtl', textAlign: 'right' } : null]}
+            numberOfLines={2}
+          >
             {title}
           </Text>
-          <Text style={s.rowSub} numberOfLines={2}>
+        </Pressable>
+      </View>
+      <View style={s.rowBottom}>
+        <Pressable
+          onPress={onPress}
+          disabled={!onPress}
+          style={({ pressed }) => [s.mid, onPress && pressed && { opacity: 0.72 }]}
+        >
+          <Text
+            style={[s.rowSub, isRTL() ? { writingDirection: 'rtl', textAlign: 'right' } : null]}
+            numberOfLines={2}
+          >
             {subtitle}
           </Text>
+        </Pressable>
+        <View style={s.right}>
+          <Text style={[s.amount, amountColor ? { color: amountColor } : null]} numberOfLines={1}>
+            {amount}
+          </Text>
+          {onAction && actionLabel ? (
+            <Pressable
+              onPress={onAction}
+              disabled={actionLoading}
+              accessibilityRole="button"
+              hitSlop={6}
+              style={({ pressed }) => [
+                s.payBtn,
+                badgeTone === 'income' && { backgroundColor: 'rgba(52,211,153,0.18)' },
+                pressed && { opacity: 0.72 },
+              ]}
+            >
+              {actionLoading ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Text style={[s.payBtnText, badgeTone === 'income' && { color: '#6EE7B7' }]}>
+                  {actionLabel}
+                </Text>
+              )}
+            </Pressable>
+          ) : null}
         </View>
-      </Pressable>
-      <View style={s.right}>
-        <Text style={[s.amount, amountColor ? { color: amountColor } : null]} numberOfLines={1}>
-          {amount}
-        </Text>
-        {onAction && actionLabel ? (
-          <Pressable
-            onPress={onAction}
-            disabled={actionLoading}
-            accessibilityRole="button"
-            hitSlop={6}
-            style={({ pressed }) => [
-              s.payBtn,
-              badgeTone === 'income' && { backgroundColor: 'rgba(52,211,153,0.18)' },
-              pressed && { opacity: 0.72 },
-            ]}
-          >
-            {actionLoading ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
-            ) : (
-              <Text style={[s.payBtnText, badgeTone === 'income' && { color: '#6EE7B7' }]}>
-                {actionLabel}
-              </Text>
-            )}
-          </Pressable>
-        ) : null}
       </View>
     </View>
   );
@@ -491,7 +519,7 @@ const boardStyles = (c: Palette) => ({
     backgroundColor: c.board,
     borderRadius: radius.lg,
     paddingHorizontal: space.md,
-    paddingVertical: space.md,
+    paddingVertical: space.sm,
   },
   head: {
     flexDirection: 'row' as const,
@@ -502,11 +530,19 @@ const boardStyles = (c: Palette) => ({
   title: { ...type.title3, color: c.boardInk },
   count: { ...type.caption, ...tabular, color: c.boardInk2, letterSpacing: 0.4 },
   row: {
+    gap: 6,
+    paddingVertical: 10,
+    minHeight: 60,
+  },
+  rowTop: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     gap: space.sm,
-    paddingVertical: 12,
-    minHeight: 60,
+  },
+  rowBottom: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: space.sm,
   },
   rowMain: {
     flex: 1,
@@ -529,8 +565,8 @@ const boardStyles = (c: Palette) => ({
   mid: { flex: 1, minWidth: 0 },
   rowTitle: { ...type.bodyStrong, color: c.boardInk },
   rowSub: { ...type.caption, ...tabular, color: c.boardInk2, marginTop: 2, fontWeight: '400' as const },
-  right: { alignItems: 'flex-end' as const, gap: 6, flexShrink: 0 },
-  amount: { ...type.bodyStrong, ...tabular, fontWeight: '700' as const, color: c.boardInk },
+  right: { alignItems: 'flex-end' as const, gap: 6, flexShrink: 0, maxWidth: '46%' as const },
+  amount: { ...type.bodyStrong, ...tabular, fontWeight: '700' as const, color: c.boardInk, flexShrink: 0 },
   payBtn: {
     backgroundColor: c.boardSurface,
     paddingHorizontal: 10,
@@ -597,11 +633,21 @@ export function Row({
     <View style={[s.row, !first && s.rule]}>
       {leading}
       <View style={s.center}>
-        <Text style={s.title} numberOfLines={2}>
+        <Text
+          style={[s.title, isRTL() ? { writingDirection: 'rtl', textAlign: 'right' } : null]}
+          numberOfLines={2}
+        >
           {title}
         </Text>
         {subtitle ? (
-          <Text style={[s.subtitle, subtitleColor ? { color: subtitleColor } : null]} numberOfLines={2}>
+          <Text
+            style={[
+              s.subtitle,
+              subtitleColor ? { color: subtitleColor } : null,
+              isRTL() ? { writingDirection: 'rtl', textAlign: 'right' } : null,
+            ]}
+            numberOfLines={2}
+          >
             {subtitle}
           </Text>
         ) : null}
@@ -720,14 +766,14 @@ export function Button({
           gap: 6,
           opacity: disabled ? 0.45 : pressed ? 0.75 : 1,
         },
-        full && { alignSelf: 'stretch' },
+        full && { alignSelf: 'stretch', width: '100%' },
         style,
       ]}
     >
       {loading ? (
         <ActivityIndicator size="small" color={fg} />
       ) : icon ? (
-        <Ionicons name={icon} size={size === 'sm' ? 16 : 19} color={fg} />
+        <Ionicons name={dirIcon(icon)} size={size === 'sm' ? 16 : 19} color={fg} />
       ) : null}
       <Text style={[font, { color: fg }]} numberOfLines={1}>
         {label}
@@ -823,9 +869,7 @@ export function Segmented<T extends string | number>({
           >
             <Text
               style={{ ...type.subhead, fontWeight: on ? '600' : '500', color: on ? c.ink : c.ink2 }}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.8}
+              numberOfLines={2}
             >
               {o.label}
             </Text>
@@ -836,7 +880,7 @@ export function Segmented<T extends string | number>({
   );
 }
 
-/** Horizontally scrolling filter chips; bleeds to the screen edge so nothing looks clipped. */
+/** Filter chips wrap onto the next line so the last chip stays fully visible. */
 export function ChipRow<T extends string>({
   options,
   value,
@@ -847,14 +891,8 @@ export function ChipRow<T extends string>({
   onChange: (v: T) => void;
 }) {
   const c = usePalette();
-  const { gutter } = useLayout();
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      style={{ marginHorizontal: -gutter, flexGrow: 0 }}
-      contentContainerStyle={{ paddingHorizontal: gutter, gap: space.xs }}
-    >
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
       {options.map((o) => {
         const on = o.value === value;
         return (
@@ -885,7 +923,7 @@ export function ChipRow<T extends string>({
           </Pressable>
         );
       })}
-    </ScrollView>
+    </View>
   );
 }
 
@@ -995,39 +1033,80 @@ export function Field({
   hint,
   style,
   inputStyle,
+  labelLines,
+  slot = 'all',
   ...props
-}: TextInputProps & { label?: string; hint?: string; inputStyle?: StyleProp<TextStyle> }) {
+}: TextInputProps & {
+  label?: string;
+  hint?: string;
+  inputStyle?: StyleProp<TextStyle>;
+  labelLines?: number;
+  /** Used by paired rows so labels, inputs, and hints stay on the same lines. */
+  slot?: 'all' | 'label' | 'control' | 'hint';
+}) {
   const c = usePalette();
+  const rtl = isRTL();
+  const numeric =
+    props.keyboardType === 'numeric' ||
+    props.keyboardType === 'number-pad' ||
+    props.keyboardType === 'decimal-pad' ||
+    props.keyboardType === 'phone-pad';
+  const labelNode = label ? (
+    <Text
+      style={{
+        ...type.footnote,
+        fontWeight: '600',
+        color: c.ink2,
+        textAlign: rtl ? 'right' : 'left',
+      }}
+      numberOfLines={labelLines}
+    >
+      {label}
+    </Text>
+  ) : null;
+  const inputNode = (
+    <TextInput
+      placeholderTextColor={c.ink3}
+      selectionColor={c.tint}
+      style={[
+        {
+          ...type.body,
+          color: c.ink,
+          backgroundColor: c.surface,
+          borderWidth: 1,
+          borderColor: c.border,
+          borderRadius: radius.md,
+          paddingHorizontal: 14,
+          paddingVertical: 12,
+          minHeight: 48,
+          textAlign: rtl && !numeric ? 'right' : 'left',
+          writingDirection: rtl && !numeric ? 'rtl' : 'ltr',
+          ...(Platform.OS === 'web' ? ({ outlineStyle: 'none', direction: rtl && !numeric ? 'rtl' : 'ltr' } as object) : null),
+        },
+        inputStyle,
+      ]}
+      {...props}
+    />
+  );
+  const hintNode = hint ? (
+    <Text style={{ ...type.caption, color: c.ink3, textAlign: rtl ? 'right' : 'left', writingDirection: rtl ? 'rtl' : 'ltr' }}>
+      {hint}
+    </Text>
+  ) : null;
+  if (slot === 'label') return labelNode ?? <View />;
+  if (slot === 'control') return inputNode;
+  if (slot === 'hint') return hintNode ?? <View />;
   return (
     <View style={[{ gap: 6 }, style as StyleProp<ViewStyle>]}>
-      {label ? <Text style={{ ...type.footnote, fontWeight: '600', color: c.ink2 }}>{label}</Text> : null}
-      <TextInput
-        placeholderTextColor={c.ink3}
-        selectionColor={c.tint}
-        style={[
-          {
-            ...type.body,
-            color: c.ink,
-            backgroundColor: c.surface,
-            borderWidth: 1,
-            borderColor: c.border,
-            borderRadius: radius.md,
-            paddingHorizontal: 14,
-            paddingVertical: 12,
-            minHeight: 48,
-            ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : null),
-          },
-          inputStyle,
-        ]}
-        {...props}
-      />
-      {hint ? <Text style={{ ...type.caption, color: c.ink3 }}>{hint}</Text> : null}
+      {labelNode}
+      {inputNode}
+      {hintNode}
     </View>
   );
 }
 
 /** Wrapping choice chips (category, account, provider pickers). */
-export function ChoiceChips<T extends string>({
+export function ChoiceChips<T extends string | number>({
   options,
   value,
   onChange,
@@ -1038,7 +1117,7 @@ export function ChoiceChips<T extends string>({
 }) {
   const c = usePalette();
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
       {options.map((o) => {
         const on = o.value === value;
         return (
@@ -1049,7 +1128,7 @@ export function ChoiceChips<T extends string>({
             accessibilityState={{ checked: on }}
             style={{
               minHeight: 44,
-              paddingHorizontal: 14,
+              paddingHorizontal: 10,
               paddingVertical: 8,
               borderRadius: radius.md,
               borderWidth: 1.5,

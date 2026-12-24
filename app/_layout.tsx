@@ -31,6 +31,7 @@ import {
 } from "@/src/ui/theme";
 import { Button } from "@/src/ui/kit";
 import { AppearanceProvider } from "@/src/ui/appearance";
+import { OverlayProvider } from "@/src/ui/overlay";
 import { ToastProvider } from "@/src/ui/toast";
 import { STARTUP_SCREEN_MS, StartupScreen } from "@/src/ui/StartupScreen";
 import { OnboardingFlow } from "@/src/components/OnboardingFlow";
@@ -74,7 +75,9 @@ export default function RootLayout() {
     <AppearanceProvider>
       <FinanceProvider>
         <ToastProvider>
-          <RootLayoutNav />
+          <OverlayProvider>
+            <RootLayoutNav />
+          </OverlayProvider>
         </ToastProvider>
       </FinanceProvider>
     </AppearanceProvider>
