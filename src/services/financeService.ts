@@ -119,7 +119,60 @@ function goldPricePerGram(
   return gold24;
 }
 
-function nextCertificatePayoutDate(inv: {
+function parseInvestmentMetadata(raw?: string | null): InvestmentMetadata {
+  try {
+    return JSON.parse(raw || '{}') as InvestmentMetadata;
+  } catch {
+    return {};
+  }
+}
+
+function ymdDaysBetween(from: string, to: string): number {
+  const start = new Date(`${from}T00:00:00`).getTime();
+  const end = new Date(`${to}T00:00:00`).getTime();
+  return Math.round((end - start) / (1000 * 60 * 60 * 24));
+}
+
+/** Months in the certificate term, from the start and end dates. */
+function certificateTermMonths(start: string, maturity: string): number {
+  const [sy, sm] = start.split('-').map(Number);
+  const [ey, em] = maturity.split('-').map(Number);
+  return Math.max(1, (ey - sy) * 12 + (em - sm));
+}
+
+/**
+ * A certificate that pays only when it ends keeps its yearly return in the
+ * holding. Value grows with the time elapsed, and stops growing on the end date.
+ */
+export function maturityCertificateValuation(
+  principal: number,
+  metadata: InvestmentMetadata,
+  today = todayYMD()
+): number {
+  const cost = Math.max(0, Number(principal) || 0);
+  if ((metadata.payout_frequency || 'monthly') !== 'maturity') return cost;
+  const rate = Math.max(0, Number(metadata.interest_rate_annual) || 0);
+  const start = metadata.start_date;
+  const maturity = metadata.maturity_date;
+  if (!start || !maturity || rate <= 0 || cost <= 0) return cost;
+  if (today <= start) return cost;
+  const asOf = today > maturity ? maturity : today;
+  const termDays = Math.max(1, ymdDaysBetween(start, maturity));
+  const elapsed = Math.min(termDays, Math.max(0, ymdDaysBetween(start, asOf)));
+  const termYears = certificateTermMonths(start, maturity) / 12;
+  const earned = cost * (rate / 100) * termYears * (elapsed / termDays);
+  return Number((cost + earned).toFixed(2));
+}
+
+function holdingValuation(inv: Investment, metadata: InvestmentMetadata): number {
+  if (inv.asset_type === 'cd_tbill' && metadata.payout_frequency === 'maturity') {
+    return maturityCertificateValuation(inv.principal_cost, metadata);
+  }
+  return Math.max(0, Number(inv.current_valuation) || 0);
+}
+
+/** Next unpaid certificate payout, including a missed date that is still overdue. */
+export function nextCertificatePayoutDate(inv: {
   metadata: InvestmentMetadata;
 }): string | null {
   const freq = inv.metadata.payout_frequency || 'monthly';
@@ -130,9 +183,10 @@ function nextCertificatePayoutDate(inv: {
   if (maturity && maturity < today) return null;
   const step = freq === 'quarterly' ? 3 : freq === 'annually' ? 12 : 1;
   const day = Number(start.split('-')[2] || 1);
+  const lastCollected = inv.metadata.last_collected_payout_date;
   let next = addMonthsYMD(start, step, day);
   let guard = 0;
-  while (next < today && guard < 240) {
+  while (lastCollected && next <= lastCollected && guard < 240) {
     next = addMonthsYMD(next, step, day);
     guard += 1;
   }
@@ -809,7 +863,7 @@ export async function createCreditCard(input: {
       id,
       input.name.trim(),
       input.bank_name.trim(),
-      input.last_four.trim() || '0000',
+      input.last_four.trim(),
       input.credit_limit,
       input.statement_day,
       input.due_day,
@@ -860,7 +914,7 @@ export async function updateCreditCard(
     [
       input.name.trim(),
       input.bank_name.trim(),
-      input.last_four.trim() || '0000',
+      input.last_four.trim(),
       input.credit_limit,
       input.statement_day,
       input.due_day,
@@ -1011,16 +1065,23 @@ export async function payCreditCardStatement(input: {
   );
   if (!card) throw new Error(t('Credit card not found'));
 
+  const acc = await db.getFirstAsync<DebitAccount>(
+    'SELECT * FROM debit_accounts WHERE id = ? AND deleted_at IS NULL;',
+    [input.from_debit_account_id]
+  );
+  if (!acc) throw new Error(t('Add a bank or cash account first'));
+
   // Never take more from the bank than the card still owes (statement + new purchases).
   const maxPay = Number((card.current_statement_balance + card.unbilled_balance).toFixed(2));
   const amount = Math.min(Math.max(0, input.amount), Math.max(0, maxPay));
   if (!(amount > 0)) return;
 
+  const debitCharge = convertMoney(amount, card.currency_code, acc.currency_code, rates);
   await db.runAsync(
     `UPDATE debit_accounts
      SET current_balance = current_balance - ?, updated_at = ?, sync_status = 'pending'
      WHERE id = ?;`,
-    [amount, ts, input.from_debit_account_id]
+    [debitCharge, ts, input.from_debit_account_id]
   );
 
   // Reduce statement balance first, then unbilled balance if user overpays statement
@@ -1480,6 +1541,7 @@ export async function updateInstallmentPlan(
 ): Promise<void> {
   const db = await getDatabase();
   const ts = nowISO();
+  const dueDay = Math.min(28, Math.max(1, Math.round(input.day_of_month_due) || 1));
   await db.runAsync(
     `UPDATE installment_plans
      SET title = ?, merchant_or_lender = ?, day_of_month_due = ?,
@@ -1488,13 +1550,30 @@ export async function updateInstallmentPlan(
     [
       input.title.trim(),
       input.merchant_or_lender.trim() || 'Merchant',
-      input.day_of_month_due,
+      dueDay,
       input.default_payment_source_type,
       input.default_payment_source_id,
       ts,
       id,
     ]
   );
+
+  // Unpaid months follow the new payment day. Paid months keep the date they were paid.
+  const openSlices = await db.getAllAsync<InstallmentSchedule>(
+    `SELECT * FROM installment_schedules
+     WHERE plan_id = ? AND deleted_at IS NULL AND status = 'upcoming';`,
+    [id]
+  );
+  for (const slice of openSlices) {
+    const nextDue = addMonthsYMD(slice.due_date, 0, dueDay);
+    if (nextDue === slice.due_date) continue;
+    await db.runAsync(
+      `UPDATE installment_schedules
+       SET due_date = ?, updated_at = ?, sync_status = 'pending'
+       WHERE id = ?;`,
+      [nextDue, ts, slice.id]
+    );
+  }
 
   if (input.interest_rate_annual == null && input.fee_rate == null) return;
 
@@ -1803,6 +1882,7 @@ export async function recordTransaction(input: {
   const rates = await getRateMap();
   const txDate = input.date || todayYMD();
   let credited = input.amount;
+  let incomeToAmount: number | null = null;
 
   if (input.type === 'transfer' && input.from_account_id && input.to_account_id) {
     const fromAcc = await db.getFirstAsync<{ currency_code: string }>(
@@ -1824,9 +1904,17 @@ export async function recordTransaction(input: {
   }
 
   if (input.type === 'income' && input.to_account_type === 'debit' && input.to_account_id) {
+    const acc = await db.getFirstAsync<{ currency_code: string }>(
+      'SELECT currency_code FROM debit_accounts WHERE id = ?;',
+      [input.to_account_id]
+    );
+    credited = acc
+      ? convertMoney(input.amount, input.currency_code, acc.currency_code, rates)
+      : input.amount;
+    incomeToAmount = acc && acc.currency_code !== input.currency_code ? credited : null;
     await db.runAsync(
       `UPDATE debit_accounts SET current_balance = current_balance + ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
-      [input.amount, ts, input.to_account_id]
+      [credited, ts, input.to_account_id]
     );
   } else if (input.type === 'expense') {
     if (input.from_account_type === 'debit' && input.from_account_id) {
@@ -1866,7 +1954,7 @@ export async function recordTransaction(input: {
       input.title.trim(),
       input.type,
       input.amount,
-      input.type === 'transfer' ? credited : null,
+      input.type === 'transfer' ? credited : incomeToAmount,
       input.currency_code,
       rates[input.currency_code] || 1,
       input.category,
@@ -1940,9 +2028,11 @@ async function applyEntryBalance(db: Awaited<ReturnType<typeof getDatabase>>, tx
     }
   } else if (tx.type === 'income' || tx.type === 'investment_yield') {
     if (tx.to_account_type === 'debit' && tx.to_account_id) {
+      const credited =
+        (tx.to_amount && tx.to_amount > 0 ? tx.to_amount : tx.amount) * sign;
       await db.runAsync(
         `UPDATE debit_accounts SET current_balance = current_balance + ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
-        [amt, ts, tx.to_account_id]
+        [credited, ts, tx.to_account_id]
       );
     }
   } else if (tx.type === 'transfer') {
@@ -2003,6 +2093,16 @@ export async function updateTransaction(
       fromAcc && toAcc
         ? convertMoney(input.amount, fromAcc.currency_code, toAcc.currency_code, rates)
         : input.amount;
+  } else if (existing.type === 'income') {
+    const toId = canMove && input.to_account_id !== undefined ? input.to_account_id : existing.to_account_id;
+    const toAcc = toId
+      ? await db.getFirstAsync<{ currency_code: string }>('SELECT currency_code FROM debit_accounts WHERE id = ?;', [toId])
+      : null;
+    const rates = await getRateMap();
+    const credited = toAcc
+      ? convertMoney(input.amount, existing.currency_code, toAcc.currency_code, rates)
+      : input.amount;
+    nextToAmount = toAcc && toAcc.currency_code !== existing.currency_code ? credited : null;
   }
   const next: BalanceSide = {
     type: existing.type,
@@ -2042,9 +2142,24 @@ export async function updateTransaction(
       }
     } else if (existing.type === 'income' || existing.type === 'investment_yield') {
       if (existing.to_account_type === 'debit' && existing.to_account_id) {
+        let creditDelta = delta;
+        if (existing.type === 'income') {
+          const acc = await db.getFirstAsync<{ currency_code: string }>(
+            'SELECT currency_code FROM debit_accounts WHERE id = ?;',
+            [existing.to_account_id]
+          );
+          const rates = await getRateMap();
+          const oldCredited =
+            existing.to_amount && existing.to_amount > 0 ? existing.to_amount : existing.amount;
+          const newCredited = acc
+            ? convertMoney(input.amount, existing.currency_code, acc.currency_code, rates)
+            : input.amount;
+          creditDelta = newCredited - oldCredited;
+          nextToAmount = acc && acc.currency_code !== existing.currency_code ? newCredited : null;
+        }
         await db.runAsync(
           `UPDATE debit_accounts SET current_balance = current_balance + ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
-          [delta, ts, existing.to_account_id]
+          [creditDelta, ts, existing.to_account_id]
         );
       }
     }
@@ -2059,7 +2174,7 @@ export async function updateTransaction(
     [
       input.title.trim(),
       input.amount,
-      existing.type === 'transfer' ? nextToAmount : existing.to_amount ?? null,
+      existing.type === 'transfer' || existing.type === 'income' ? nextToAmount : existing.to_amount ?? null,
       input.category.trim() || existing.category,
       input.date.trim() || existing.date,
       input.notes ?? existing.notes,
@@ -2119,9 +2234,11 @@ export async function deleteTransaction(id: string): Promise<void> {
     }
   } else if (existing.type === 'income' || existing.type === 'investment_yield') {
     if (existing.to_account_type === 'debit' && existing.to_account_id) {
+      const credited =
+        existing.to_amount && existing.to_amount > 0 ? existing.to_amount : existing.amount;
       await db.runAsync(
         `UPDATE debit_accounts SET current_balance = current_balance - ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
-        [existing.amount, ts, existing.to_account_id]
+        [credited, ts, existing.to_account_id]
       );
     }
   } else if (existing.type === 'transfer') {
@@ -2165,7 +2282,8 @@ export async function getInvestmentsComputed(): Promise<InvestmentComputed[]> {
       metadata = {};
     }
 
-    const unrealizedPnl = inv.current_valuation - inv.principal_cost;
+    const valuation = holdingValuation(inv, metadata);
+    const unrealizedPnl = valuation - inv.principal_cost;
     const unrealizedPnlPercent =
       inv.principal_cost > 0
         ? Number(((unrealizedPnl / inv.principal_cost) * 100).toFixed(2))
@@ -2177,11 +2295,12 @@ export async function getInvestmentsComputed(): Promise<InvestmentComputed[]> {
 
     return {
       ...inv,
+      current_valuation: valuation,
       metadata,
       unrealized_pnl: unrealizedPnl,
       unrealized_pnl_percent: unrealizedPnlPercent,
       linked_liability_remaining: linkedLiability,
-      net_equity: Math.max(0, inv.current_valuation - linkedLiability),
+      net_equity: Math.max(0, valuation - linkedLiability),
     };
   });
 }
@@ -2265,17 +2384,25 @@ export async function updateInvestment(
     principal_cost: number;
     current_valuation: number;
     metadata: InvestmentMetadata;
+    currency_code?: string;
   }
 ): Promise<void> {
   const db = await getDatabase();
+  const existing = await db.getFirstAsync<Investment>(
+    'SELECT * FROM investments WHERE id = ? AND deleted_at IS NULL;',
+    [id]
+  );
+  if (!existing) return;
+  const currency = (input.currency_code || existing.currency_code).trim() || existing.currency_code;
   await db.runAsync(
     `UPDATE investments
-     SET name = ?, principal_cost = ?, current_valuation = ?, metadata_json = ?, updated_at = ?, sync_status = 'pending'
+     SET name = ?, principal_cost = ?, current_valuation = ?, currency_code = ?, metadata_json = ?, updated_at = ?, sync_status = 'pending'
      WHERE id = ?;`,
     [
       input.name.trim(),
       input.principal_cost,
       input.current_valuation,
+      currency,
       JSON.stringify(input.metadata || {}),
       nowISO(),
       id,
@@ -2348,7 +2475,8 @@ export async function sellInvestment(input: {
   );
   if (!acc) throw new Error(t('Add a bank or cash account first'));
 
-  const valuation = Math.max(0, Number(inv.current_valuation) || 0);
+  const metadata = parseInvestmentMetadata(inv.metadata_json);
+  const valuation = holdingValuation(inv, metadata);
   const sellAmount = Math.min(input.amount, valuation > 0 ? valuation : input.amount);
   const fullSell = valuation <= 0 || sellAmount >= valuation - 0.005;
 
@@ -2410,25 +2538,32 @@ export async function collectInvestmentYield(input: {
   investment_id: string;
   amount: number;
   target_debit_account_id: string;
+  payout_date?: string;
 }): Promise<void> {
   const db = await getDatabase();
   const ts = nowISO();
   const rates = await getRateMap();
 
   const inv = await db.getFirstAsync<Investment>(
-    'SELECT * FROM investments WHERE id = ?;',
+    'SELECT * FROM investments WHERE id = ? AND deleted_at IS NULL;',
     [input.investment_id]
   );
   if (!inv) return;
 
-  let meta: InvestmentMetadata = {};
-  try {
-    meta = JSON.parse(inv.metadata_json || '{}');
-  } catch {
-    meta = {};
-  }
+  const meta = parseInvestmentMetadata(inv.metadata_json);
   if (meta.maturity_date && meta.maturity_date < todayYMD()) {
     throw new Error(t('This certificate has ended. Cash it out instead of adding a payout.'));
+  }
+
+  const due = nextCertificatePayoutDate({ metadata: meta });
+  if (!due) {
+    throw new Error(t('There is no payout to add right now.'));
+  }
+  if (input.payout_date && input.payout_date !== due) {
+    throw new Error(t('This payout was already added.'));
+  }
+  if (!input.payout_date && due > todayYMD()) {
+    throw new Error(t('This payout is not due yet.'));
   }
 
   const acc = await db.getFirstAsync<DebitAccount>(
@@ -2461,6 +2596,12 @@ export async function collectInvestmentYield(input: {
       ts,
       ts,
     ]
+  );
+
+  meta.last_collected_payout_date = due;
+  await db.runAsync(
+    `UPDATE investments SET metadata_json = ?, updated_at = ?, sync_status = 'pending' WHERE id = ?;`,
+    [JSON.stringify(meta), ts, inv.id]
   );
 }
 
@@ -2553,7 +2694,7 @@ export async function getUpcomingObligations(daysHorizon = 45): Promise<
       id: `bill-${bill.id}`,
       kind: 'recurring_bill',
       title: bill.title,
-      subtitle: t('{a} · every month on day {b}', { a: t(bill.category), b: bill.day_of_month }),
+      subtitle: t('{a} · day {b}', { a: t(bill.category), b: bill.day_of_month }),
       due_date: bill.next_due_date,
       days_until_due: daysUntil,
       amount: bill.amount,
@@ -2577,7 +2718,7 @@ export async function getUpcomingObligations(daysHorizon = 45): Promise<
           id: `cc-stmt-${card.id}`,
           kind: 'cc_statement',
           title: t('{a} bill', { a: card.name }),
-          subtitle: `${card.bank_name} •••• ${card.last_four}`,
+          subtitle: card.last_four ? `${card.bank_name} •••• ${card.last_four}` : card.bank_name,
           due_date: card.next_due_date,
           days_until_due: daysUntil,
           amount: card.current_statement_balance,
@@ -2651,6 +2792,7 @@ export async function getUpcomingObligations(daysHorizon = 45): Promise<
       const nextYieldDate = nextCertificatePayoutDate(inv);
       if (!nextYieldDate) continue;
       const daysUntil = daysBetweenTodayAnd(nextYieldDate);
+      // Missed payouts stay listed as overdue. Future ones stay within the horizon.
       if (daysUntil <= daysHorizon) {
         const rate = rates[inv.currency_code] || 1;
         items.push({

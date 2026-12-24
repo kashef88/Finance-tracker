@@ -25,6 +25,11 @@ describe('spoken number words', () => {
     ['متين', '200'],
     ['خمستاشر ألف', '15000'],
     ['بمية', '100'],
+    ['واحد ونص', '1.5'],
+    ['ربع مية', '25'],
+    ['نص مية', '50'],
+    ['مية ونص', '150'],
+    ['الف ونص', '1500'],
   ])('%s -> %s', (input, expected) => {
     expect(spokenNumbersToDigits(input)).toBe(expected);
   });
@@ -101,6 +106,15 @@ describe('voice transaction parser', () => {
       type: 'expense',
       amount: 100,
       category: 'Groceries',
+    });
+    expect(parseVoiceTransaction('صرفت واحد ونص جنيه من الكاش', options)).toMatchObject({
+      type: 'expense',
+      amount: 1.5,
+      from_account_id: 'cash',
+    });
+    expect(parseVoiceTransaction('دفعت ربع مية جنيه', options)).toMatchObject({
+      type: 'expense',
+      amount: 25,
     });
   });
 

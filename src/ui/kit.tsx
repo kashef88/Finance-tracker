@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   ActivityIndicator,
   LayoutChangeEvent,
+  Platform,
   Pressable,
   PressableProps,
   RefreshControl,
@@ -45,7 +46,7 @@ export function Screen({
   contentStyle?: StyleProp<ViewStyle>;
 }) {
   const c = usePalette();
-  const { gutter, contentWidth } = useLayout();
+  const { gutter, contentWidth, hasSidebar } = useLayout();
   const [refreshing, setRefreshing] = useState(false);
 
   const handleRefresh = onRefresh
@@ -61,11 +62,11 @@ export function Screen({
 
   return (
     <ScrollView
-      style={{ flex: 1, backgroundColor: c.bg }}
+      style={{ flex: 1, backgroundColor: c.bg, marginBottom: hasSidebar ? 0 : 80 }}
       contentContainerStyle={{
         paddingHorizontal: gutter,
         paddingTop: space.md,
-        paddingBottom: space.xxl + 56,
+        paddingBottom: space.xxl,
         alignItems: 'center',
       }}
       keyboardShouldPersistTaps="handled"
@@ -159,13 +160,13 @@ export function Section({
   return (
     <View style={[{ gap: space.sm }, style]}>
       <View style={s.head}>
-        <View style={{ flex: 1, minWidth: 0 }}>
+        <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 140, minWidth: 120 }}>
           <Text style={s.title} accessibilityRole="header">
             {title}
           </Text>
           {detail ? <Text style={s.detail}>{detail}</Text> : null}
         </View>
-        {action ? <View style={{ flexShrink: 0 }}>{action}</View> : null}
+        {action ? <View style={{ flexShrink: 0, maxWidth: '100%' }}>{action}</View> : null}
       </View>
       {children}
     </View>
@@ -175,6 +176,7 @@ export function Section({
 const sectionStyles = (c: Palette) => ({
   head: {
     flexDirection: 'row' as const,
+    flexWrap: 'wrap' as const,
     alignItems: 'center' as const,
     gap: space.sm,
     paddingHorizontal: 2,
@@ -325,18 +327,18 @@ export function NoteStat({ label, value, color }: { label: string; value: string
         flexBasis: 96,
         backgroundColor: c.well,
         borderRadius: radius.md - 2,
-        paddingHorizontal: 12,
+        paddingHorizontal: 8,
         paddingVertical: 10,
       }}
     >
-      <Text style={{ ...type.caption, color: c.ink2 }} numberOfLines={1}>
+      <Text style={{ ...type.caption, color: c.ink2 }} numberOfLines={2}>
         {label}
       </Text>
       <Text
         style={{ ...type.bodyStrong, ...tabular, fontWeight: '700', color: color ?? c.ink, marginTop: 2 }}
         numberOfLines={1}
         adjustsFontSizeToFit
-        minimumFontScale={0.75}
+        minimumFontScale={0.55}
       >
         {value}
       </Text>
@@ -446,10 +448,10 @@ export function DepartureRow({
           </Text>
         </View>
         <View style={s.mid}>
-          <Text style={s.rowTitle} numberOfLines={1}>
+          <Text style={s.rowTitle} numberOfLines={2}>
             {title}
           </Text>
-          <Text style={s.rowSub} numberOfLines={1}>
+          <Text style={s.rowSub} numberOfLines={2}>
             {subtitle}
           </Text>
         </View>
@@ -599,7 +601,7 @@ export function Row({
           {title}
         </Text>
         {subtitle ? (
-          <Text style={[s.subtitle, subtitleColor ? { color: subtitleColor } : null]} numberOfLines={1}>
+          <Text style={[s.subtitle, subtitleColor ? { color: subtitleColor } : null]} numberOfLines={2}>
             {subtitle}
           </Text>
         ) : null}
@@ -1013,6 +1015,7 @@ export function Field({
             paddingHorizontal: 14,
             paddingVertical: 12,
             minHeight: 48,
+            ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : null),
           },
           inputStyle,
         ]}

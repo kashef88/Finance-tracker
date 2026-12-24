@@ -26,7 +26,7 @@ import {
   withTimeout,
 } from '@/src/services/webSpeechCapture';
 import { CreditCardComputed, DebitAccount } from '@/src/types/finance';
-import { Button, Segmented } from '@/src/ui/kit';
+import { Button, ChoiceChips } from '@/src/ui/kit';
 import { Palette, radius, space, type, usePalette, useThemedStyles } from '@/src/ui/theme';
 import { t } from '@/src/i18n';
 
@@ -248,7 +248,7 @@ export const VoiceEntry = forwardRef<VoiceEntryHandle, Props>(function VoiceEntr
       releaseWebMic();
       setListening(false);
       setProcessing(false);
-      setStatus(t('Could not hear that. Try again.'));
+      setStatus(t('Could not hear that. Try again, or type the amount above.'));
       return;
     }
     candidates.current = nextCandidates;
@@ -348,7 +348,7 @@ export const VoiceEntry = forwardRef<VoiceEntryHandle, Props>(function VoiceEntr
         return;
       }
       if (name === 'NotFoundError' || name === 'NotReadableError') {
-        setStatus(t('No microphone was found. Check it, then try again.'));
+        setStatus(t('No microphone was found. You can type the amount above instead.'));
         return;
       }
       // Opening the voice shortcut is not always treated as a tap, so leave Start ready.
@@ -447,7 +447,7 @@ export const VoiceEntry = forwardRef<VoiceEntryHandle, Props>(function VoiceEntr
       setListening(false);
       phase.current = 'idle';
       if (event.error === 'no-speech' || event.error === 'speech-timeout') {
-        setStatus(t('Didn’t catch that. Try again and say the amount.'));
+        setStatus(t('Didn’t catch that. Try again, or type the amount above.'));
         return;
       }
       if (event.error === 'not-allowed') {
@@ -466,7 +466,7 @@ export const VoiceEntry = forwardRef<VoiceEntryHandle, Props>(function VoiceEntr
         );
         return;
       }
-      setStatus(t('Could not hear that. Try again.'));
+      setStatus(t('Could not hear that. Try again, or type the amount above.'));
     });
     return () => {
       startSub.remove();
@@ -516,7 +516,7 @@ export const VoiceEntry = forwardRef<VoiceEntryHandle, Props>(function VoiceEntr
         <Ionicons name={listening ? 'mic' : 'mic-outline'} size={18} color={c.tint} />
         <Text style={s.title}>{processing ? t('Checking English and Egyptian Arabic…') : listening ? t('Listening…') : t('Add by voice')}</Text>
       </View>
-      <Segmented value={choice} onChange={changeChoice} options={languageOptions} />
+      <ChoiceChips value={choice} onChange={changeChoice} options={languageOptions} />
       <Text style={s.hint}>
         {listening
           ? t('Say something like “Spent 250 on groceries from cash” or “صرفت ٢٥٠ على الأكل من الكاش”.')

@@ -203,6 +203,8 @@ export interface InvestmentMetadata {
   /** Account the purchase was taken from, when money left a bank or cash account. */
   paid_from_debit_account_id?: string | null;
   expected_monthly_yield?: number;
+  /** Last payout date already added to an account, so the same period is not collected twice. */
+  last_collected_payout_date?: string;
 
   // Gold & Precious Metals
   karat?: '24K' | '21K' | '18K';

@@ -485,7 +485,7 @@ export default function SettingsScreen() {
             value={getLangPref()}
             onChange={changeLanguage}
             options={[
-              { value: 'system', label: t('Phone setting') },
+              { value: 'system', label: t('Automatic') },
               { value: 'en', label: t('English') },
               { value: 'ar', label: 'العربية' },
             ]}
@@ -587,12 +587,6 @@ export default function SettingsScreen() {
             subtitle={t('Replaces every space with the backup')}
             onPress={openRestore}
           />
-          <Row
-            leading={<KindTile kind="due" icon="trash-outline" size={36} />}
-            title={t('Clear all data')}
-            subtitle={t('Remove all entries in {a} and start fresh', { a: friendlyActiveSpaceName })}
-            onPress={handleClearAllData}
-          />
         </Card>
       </Section>
 
@@ -688,7 +682,8 @@ export default function SettingsScreen() {
             <View style={s.codeRow}>
               <Field
                 style={{ flex: 1 }}
-                label={t('Add extra vacation / holiday (YYYY-MM-DD)')}
+                label={t('Holiday date')}
+                hint={t('Year-month-day, for example 2027-03-20')}
                 value={holidayInput}
                 onChangeText={setHolidayInput}
                 placeholder="2027-03-20"
@@ -804,6 +799,18 @@ export default function SettingsScreen() {
               );
             })
           )}
+        </Card>
+      </Section>
+
+      <Section title={t('Start over')}>
+        <Card padded={false}>
+          <Row
+            first
+            leading={<KindTile kind="due" icon="trash-outline" size={36} />}
+            title={t('Clear all data')}
+            subtitle={t('Remove all entries in {a} and start fresh', { a: friendlyActiveSpaceName })}
+            onPress={handleClearAllData}
+          />
         </Card>
       </Section>
 

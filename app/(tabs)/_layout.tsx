@@ -203,7 +203,7 @@ export default function TabLayout() {
               accessibilityLabel={t('Add by voice')}
               style={({ pressed }) => [
                 s.voiceFab,
-                { bottom: fabBottom + 64, backgroundColor: c.surface, borderColor: c.border },
+                { bottom: fabBottom + 4, backgroundColor: c.surface, borderColor: c.border },
                 softShadow(c),
                 pressed && { opacity: 0.85, transform: [{ scale: 0.96 }] },
               ]}
@@ -319,7 +319,7 @@ const styles = (c: Palette) => ({
   },
   voiceFab: {
     position: 'absolute' as const,
-    end: space.md + 4,
+    end: space.md + 56 + space.xs,
     width: 48,
     height: 48,
     borderRadius: 24,
