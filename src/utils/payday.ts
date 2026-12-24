@@ -91,6 +91,49 @@ function scheduledDateInMonth(year: number, monthIndex0: number, dayOfMonth: num
   return `${year}-${String(monthIndex0 + 1).padStart(2, '0')}-${String(clamped).padStart(2, '0')}`;
 }
 
+/** This month’s payday, rolled back past weekends and holidays. */
+export function computeThisMonthPayday(
+  dayOfMonth: number,
+  customHolidays: string[] = [],
+  referenceDate: Date = new Date()
+): AdjustedPayday {
+  return adjustToWorkingDayBefore(
+    scheduledDateInMonth(referenceDate.getFullYear(), referenceDate.getMonth(), dayOfMonth),
+    customHolidays
+  );
+}
+
+/**
+ * The payday that still needs recording.
+ * A missed payday stays until it is marked received. After that, this is the next month.
+ * Days 1–31 are allowed; a short month uses its last day.
+ */
+export function computeUnpaidPayday(
+  dayOfMonth: number,
+  lastReceived: string | null | undefined,
+  customHolidays: string[] = [],
+  referenceDate: Date = new Date()
+): AdjustedPayday {
+  if (lastReceived) {
+    const received = parseLocalYMD(lastReceived);
+    let year = received.getFullYear();
+    let month = received.getMonth();
+    for (let i = 0; i < 36; i++) {
+      const candidate = adjustToWorkingDayBefore(
+        scheduledDateInMonth(year, month, dayOfMonth),
+        customHolidays
+      );
+      if (candidate.adjustedDate > lastReceived) return candidate;
+      month += 1;
+      if (month > 11) {
+        month = 0;
+        year += 1;
+      }
+    }
+  }
+  return computeThisMonthPayday(dayOfMonth, customHolidays, referenceDate);
+}
+
 /**
  * Computes the next upcoming working-day payday for a given day_of_month (1-31).
  * If this month's adjusted payday is today or in the future, returns it;

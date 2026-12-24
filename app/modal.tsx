@@ -133,6 +133,7 @@ export default function QuickEntryModal() {
   const [showAddCategory, setShowAddCategory] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [voiceConfirm, setVoiceConfirm] = useState<ParsedVoiceTransaction | null>(null);
+  const [entryCurrency, setEntryCurrency] = useState<string | null>(initialParsed?.currency_code || null);
   const voiceRef = useRef<VoiceEntryHandle>(null);
 
   const expenseCategories = categoriesFor('expense', settings);
@@ -228,6 +229,7 @@ export default function QuickEntryModal() {
   })();
 
   const base = activeAccountCurrency;
+  const saveCurrency = entryCurrency || base;
 
   const changeMode = (m: Mode) => {
     setMode(m);
@@ -264,6 +266,7 @@ export default function QuickEntryModal() {
     setCategory(parsed.category);
     setTxDate(parsed.date || todayYMD());
     setNotes(parsed.raw.slice(0, 140));
+    setEntryCurrency(parsed.currency_code || null);
     setErrors({});
 
     if (parsed.matched_account_id && parsed.matched_account_type) {
@@ -301,6 +304,7 @@ export default function QuickEntryModal() {
     setTitle(parsed.title);
     setCategory(parsed.category);
     setTxDate(parsed.date || todayYMD());
+    setEntryCurrency(parsed.currency_code || null);
     setErrors({});
     if (parsed.type === 'income' && parsed.to_account_id) {
       setToDebitId(parsed.to_account_id);
@@ -390,7 +394,7 @@ export default function QuickEntryModal() {
           title: title.trim() || category,
           type: 'expense',
           amount: numAmount,
-          currency_code: base,
+          currency_code: saveCurrency,
           category,
           date: txDate || undefined,
           notes,
@@ -403,7 +407,7 @@ export default function QuickEntryModal() {
           title: title.trim() || category,
           type: 'income',
           amount: numAmount,
-          currency_code: base,
+          currency_code: saveCurrency,
           category,
           date: txDate || undefined,
           notes,

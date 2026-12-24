@@ -93,7 +93,7 @@ export function OnboardingFlow() {
 
   const handleStep2Finish = async () => {
     const numAmount = Number(salaryAmount.replace(/,/g, '')) || 0;
-    const clampedDay = Math.min(28, Math.max(1, Number(salaryDay) || 28));
+    const clampedDay = Math.min(31, Math.max(1, Number(salaryDay) || 28));
     setBusy(true);
     try {
       if (numAmount > 0) {
@@ -239,7 +239,7 @@ export function OnboardingFlow() {
 
               <Field
                 label={t('Payday')}
-                hint={t('Day of the month, from 1 to 28.')}
+                hint={t('Day of the month, from 1 to 31. A short month uses its last day.')}
                 keyboardType="number-pad"
                 value={salaryDay}
                 onChangeText={setSalaryDay}

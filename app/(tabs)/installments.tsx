@@ -325,6 +325,12 @@ export default function InstallmentsAndMicrofinanceScreen() {
     setPlanFeeRate(String(plan.fee_rate || 0));
     setPlanPaySourceType(plan.default_payment_source_type);
     setPlanPaySourceId(plan.default_payment_source_id || '');
+    setPlanPrice(String(plan.purchase_price));
+    setPlanDownPayment(String(plan.down_payment || 0));
+    setPlanTenure(String(plan.tenure_months));
+    setPlanStart(plan.start_date);
+    setPlanAlreadyPaid(String(plan.paid_count));
+    setPlanCurrency(plan.currency_code);
     setSelectedPlanId(null);
   };
 
@@ -348,6 +354,10 @@ export default function InstallmentsAndMicrofinanceScreen() {
         default_payment_source_id: effPaySourceId || null,
         interest_rate_annual: Math.max(0, Number(planInterestRate) || 0),
         fee_rate: planHasFee ? Math.max(0, Number(planFeeRate) || 0) : 0,
+        purchase_price: Number(planPrice) || editingPlan.purchase_price,
+        tenure_months: Math.max(1, Number(planTenure) || editingPlan.tenure_months),
+        start_date: /^\d{4}-\d{2}-\d{2}$/.test(planStart) ? planStart : editingPlan.start_date,
+        already_paid_months: Math.max(0, Number(planAlreadyPaid) || 0),
       });
       setEditingPlan(null);
       await refreshAll();
@@ -1242,13 +1252,46 @@ export default function InstallmentsAndMicrofinanceScreen() {
               />
             ) : null}
             <Button variant="plain" label={t('Cancel')} onPress={() => setEditingPlan(null)} />
-            <Button label={t('Save changes')} loading={busy === 'edit-plan'} onPress={handleSaveEditedPlan} style={{ flex: 1 }} />
+            <Button label={t('Save changes')} loading={busy === 'edit-plan'} onPress={handleSaveEditedPlan} style={{ flexGrow: 1, minWidth: 140 }} />
           </>
         }
       >
         <Pairs min={140}>
           <Field label={t('Plan name')} value={planTitle} onChangeText={setPlanTitle} placeholder={t('e.g. iPhone 16 Pro')} />
           <Field label={t('Store or bank')} value={planMerchant} onChangeText={setPlanMerchant} placeholder={t('e.g. B.TECH')} />
+          <Field
+            label={t('Price ({a})', { a: planCurrency || base })}
+            keyboardType="decimal-pad"
+            value={planPrice}
+            onChangeText={setPlanPrice}
+            placeholder="0.00"
+            inputStyle={tabular}
+          />
+          <Field
+            label={t('Months')}
+            keyboardType="numeric"
+            value={planTenure}
+            onChangeText={setPlanTenure}
+            placeholder="12"
+            inputStyle={tabular}
+          />
+          <Field
+            label={t('Started on')}
+            hint={t('Year-month-day, for example 2026-03-15')}
+            value={planStart}
+            onChangeText={setPlanStart}
+            placeholder="2026-03-15"
+            autoCapitalize="none"
+          />
+          <Field
+            label={t('Months already paid')}
+            hint={t('Those months stay paid and do not take money now.')}
+            keyboardType="numeric"
+            value={planAlreadyPaid}
+            onChangeText={setPlanAlreadyPaid}
+            placeholder="0"
+            inputStyle={tabular}
+          />
           <Field
             label={t('Payment day')}
             hint={t('Day of the month, from 1 to 28.')}
@@ -1724,6 +1767,7 @@ const styles = (c: Palette) => ({
   sheetTitle: { ...type.title2, color: c.ink },
   sheetFoot: {
     flexDirection: 'row' as const,
+    flexWrap: 'wrap' as const,
     gap: space.sm,
     paddingHorizontal: space.md,
     paddingTop: space.sm,

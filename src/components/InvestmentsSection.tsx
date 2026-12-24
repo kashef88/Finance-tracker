@@ -666,7 +666,18 @@ export function InvestmentsSection() {
             <Text style={s.fieldLabel}>{t('Currency')}</Text>
             <ChoiceChips
               value={invCurrency}
-              onChange={setInvCurrency}
+              onChange={(code) => {
+                if (code !== invCurrency) {
+                  const rateMap = Object.fromEntries(
+                    currencies.map((cur) => [cur.code, cur.is_base ? 1 : cur.exchange_rate_to_base])
+                  );
+                  const principal = Number(invPrincipal) || 0;
+                  const valuation = Number(invValuation) || principal;
+                  if (principal) setInvPrincipal(String(convertMoney(principal, invCurrency, code, rateMap)));
+                  if (valuation) setInvValuation(String(convertMoney(valuation, invCurrency, code, rateMap)));
+                }
+                setInvCurrency(code);
+              }}
               options={currencies.map((cur) => ({ value: cur.code, label: cur.code }))}
             />
           </View>
@@ -936,8 +947,7 @@ function HoldingCard({
   const paysNow =
     inv.asset_type === 'cd_tbill' &&
     monthly > 0 &&
-    !ended &&
-    Boolean(nextPayout && daysBetweenTodayAnd(nextPayout) <= 45);
+    Boolean(nextPayout && (daysBetweenTodayAnd(nextPayout) <= 45 || ended));
 
   const subtitle =
     inv.asset_type === 'cd_tbill' && m.bank_name

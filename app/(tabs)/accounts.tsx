@@ -10,18 +10,18 @@ import {
   deleteCreditCard,
   deleteDebitAccount,
   deleteRecurringIncome,
-  markRecurringIncomeReceived,
+  depositRecurringIncomeNow,
+  getReceivedPaydays,
   setRecurringIncomeReceived,
   deleteTransaction,
   payCreditCardStatement,
-  recordTransaction,
   updateCreditCard,
   updateDebitAccount,
   updateRecurringIncome,
 } from '@/src/services/financeService';
 import { AccountType, CreditCardComputed, DebitAccount, RecurringIncome } from '@/src/types/finance';
 import { formatCurrency, formatDateShort } from '@/src/utils/format';
-import { computeNextPayday, formatPaydayShort } from '@/src/utils/payday';
+import { computeNextPayday, computeThisMonthPayday, computeUnpaidPayday, formatPaydayShort } from '@/src/utils/payday';
 import {
   Button,
   Card,
@@ -56,8 +56,8 @@ const isWalletType = (t: AccountType) => t === 'cash' || t === 'wallet';
 
 const accountTypeInfo = (t: AccountType) => ACCOUNT_TYPES.find((a) => a.value === t) ?? ACCOUNT_TYPES[0];
 
-/** Whole-number days between 1 and 28, falling back when blank or invalid. */
-const clampDay = (raw: string, fallback: number) => Math.min(28, Math.max(1, Number(raw) || fallback));
+/** Whole-number days in range, falling back when blank or invalid. */
+const clampDay = (raw: string, fallback: number, max = 28) => Math.min(max, Math.max(1, Number(raw) || fallback));
 
 /** Headline figure: whole units so it fits one line; very large totals go compact. */
 function heroAmount(amount: number, code: string) {
@@ -74,6 +74,11 @@ export default function AccountsAndCardsScreen() {
 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [receivedPaydays, setReceivedPaydays] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    getReceivedPaydays().then(setReceivedPaydays).catch(() => setReceivedPaydays({}));
+  }, [recurringIncomes, metrics]);
 
   // Sheets
   const [showAddDebit, setShowAddDebit] = useState(false);
@@ -375,7 +380,7 @@ export default function AccountsAndCardsScreen() {
           ? updateRecurringIncome(target.id, {
               title: incTitle,
               amount: Number(incAmount) || 0,
-              day_of_month: clampDay(incDay, 1),
+              day_of_month: clampDay(incDay, 1, 31),
               target_debit_account_id: destId,
               currency_code: incCurrency || settings.base_currency,
             })
@@ -384,7 +389,7 @@ export default function AccountsAndCardsScreen() {
               source_category: 'salary',
               amount: Number(incAmount) || 0,
               currency_code: incCurrency || settings.base_currency,
-              day_of_month: clampDay(incDay, 1),
+              day_of_month: clampDay(incDay, 1, 31),
               target_debit_account_id: destId,
             }).then(() => undefined),
       () => {
@@ -487,25 +492,12 @@ export default function AccountsAndCardsScreen() {
     if (!ok) return;
     setBusyId(`inc-${id}`);
     try {
-      const txId = await recordTransaction({
-        title,
-        type: 'income',
-        amount,
-        currency_code: currency,
-        category: 'Salary',
-        to_account_type: 'debit',
-        to_account_id: dest.id,
-      });
-      // Take this payday off Home's upcoming list so it isn't recorded twice.
-      const inc = recurringIncomes.find((r) => r.id === id);
-      const previous = inc
-        ? await markRecurringIncomeReceived(id, computeNextPayday(inc.day_of_month, settings.custom_holidays).adjustedDate)
-        : null;
+      const deposited = await depositRecurringIncomeNow(id, dest.id);
       await refreshAll();
       toast(t('{a} added to {b}', { a: formatCurrency(amount, currency), b: dest.name }), {
         undo: async () => {
-          await deleteTransaction(txId);
-          if (inc) await setRecurringIncomeReceived(id, previous);
+          await deleteTransaction(deposited.transaction_id);
+          await setRecurringIncomeReceived(id, deposited.previous_received);
           await refreshAll();
         },
       });
@@ -676,7 +668,15 @@ export default function AccountsAndCardsScreen() {
               />
             ) : (
               recurringIncomes.map((inc, i) => {
-                const payday = computeNextPayday(inc.day_of_month, settings.custom_holidays);
+                const payday = computeUnpaidPayday(
+                  inc.day_of_month,
+                  receivedPaydays[inc.id],
+                  settings.custom_holidays
+                );
+                const thisMonth = computeThisMonthPayday(inc.day_of_month, settings.custom_holidays);
+                const alreadyReceived = Boolean(
+                  receivedPaydays[inc.id] && receivedPaydays[inc.id] >= thisMonth.adjustedDate
+                );
                 const dateNote = payday.shifted
                   ? t('Next: {a} ({b})', { a: formatDateShort(payday.adjustedDate), b: payday.reason })
                   : t('Next: {a}', { a: formatDateShort(payday.adjustedDate) });
@@ -691,6 +691,7 @@ export default function AccountsAndCardsScreen() {
                     trailingColor={c.income}
                     onPress={() => openEditIncome(inc)}
                     action={
+                      alreadyReceived ? undefined : (
                       <View style={{ flexDirection: 'row', gap: 4 }}>
                         <Button
                           size="sm"
@@ -711,6 +712,7 @@ export default function AccountsAndCardsScreen() {
                           }
                         />
                       </View>
+                      )
                     }
                   />
                 );
@@ -1013,12 +1015,12 @@ export default function AccountsAndCardsScreen() {
           />
         </FieldPair>
         {(() => {
-          const preview = computeNextPayday(clampDay(incDay, 28), settings.custom_holidays);
+          const preview = computeNextPayday(clampDay(incDay, 28, 31), settings.custom_holidays);
           return (
             <Text style={s.help}>
               Next payday: {formatPaydayShort(preview.adjustedDate)}
               {preview.shifted
-                ? ` ${t('(moved earlier from day {a} due to {b})', { a: clampDay(incDay, 28), b: preview.reason })}`
+                ? ` ${t('(moved earlier from day {a} due to {b})', { a: clampDay(incDay, 28, 31), b: preview.reason })}`
                 : ' · Fri–Sat weekends & holidays roll back to the previous working day.'}
             </Text>
           );

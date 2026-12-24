@@ -1088,4 +1088,10 @@ export const AR: Record<string, string> = {
   'Holiday date': 'تاريخ الإجازة',
   'Year-month-day, for example 2027-03-20': 'سنة-شهر-يوم، مثل 2027-03-20',
   'Start over': 'البدء من جديد',
+  'This payday was already received.': 'تم استلام راتب هذا الشهر بالفعل.',
+  'This income is no longer here.': 'هذا الدخل لم يعد موجودًا.',
+  'Day of the month, from 1 to 31. A short month uses its last day.': 'يوم من الشهر، من 1 إلى 31. الشهر القصير يستخدم آخر يوم فيه.',
+  'This plan already has more paid months than that length.': 'هذه الخطة عليها أشهر مدفوعة أكثر من هذه المدة.',
+  'This purchase stays with the holding. Delete the holding if you need to undo it.': 'هذا الشراء مرتبط بالمدخرات. احذف الأصل إذا أردت التراجع.',
+  'Price ({a})': 'السعر ({a})',
 };

@@ -176,8 +176,11 @@ export interface Transaction extends BaseEntity {
   title: string;
   type: TransactionType;
   amount: number;
-  /** Amount that arrived in the destination account, when a transfer crosses currencies. */
+  /** Amount that arrived in the destination account, when a transfer crosses currencies.
+   * Also the converted charge that left a bank account when a payment crosses currencies. */
   to_amount?: number | null;
+  /** Card-bill payment: how much of this payment reduced new purchases, not the closed bill. */
+  unbilled_amount?: number | null;
   currency_code: string;
   exchange_rate: number;
   category: string;
