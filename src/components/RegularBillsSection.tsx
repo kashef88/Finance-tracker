@@ -160,6 +160,7 @@ function BillForm({ bill, onDone }: { bill: RecurringBill | null; onDone: () => 
           day_of_month: dayNum,
           default_payment_source_type: sourceType,
           default_payment_source_id: sourceId,
+          currency_code: currency,
         });
       } else {
         await createRecurringBill({

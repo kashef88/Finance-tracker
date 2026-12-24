@@ -167,9 +167,8 @@ export default function HomeScreen() {
     const sourceId = rest.join(':');
     setBusyId(item.id);
     try {
-      // Undo is offered for regular bills and incomes; card bills, plan payments
-      // and savings payouts change several records and are undone by deleting
-      // the entry in History.
+      // Undo is offered for regular bills and incomes. Card bills, plan payments
+      // and savings cash-outs can be undone by deleting the entry in History.
       let undo: (() => Promise<void>) | undefined;
       if (item.kind === 'cc_statement' && item.credit_card_id) {
         await payCreditCardStatement({

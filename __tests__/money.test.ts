@@ -159,7 +159,7 @@ describe('delete and undo', () => {
     expect((await card(cc)).unbilled_balance).toBe(150);
   });
 
-  test('a card bill payment cannot be deleted without giving the money back', async () => {
+  test('a card bill payment can be undone by deleting the History entry', async () => {
     const cc = await s.finance.createCreditCard({
       name: 'CIB Visa', bank_name: 'CIB', last_four: '1234', credit_limit: 10000, statement_day: 25, due_day: 10,
       currency_code: 'EGP', current_statement_balance: 400, unbilled_balance: 0,
@@ -168,11 +168,12 @@ describe('delete and undo', () => {
     expect(await balance()).toBe(600);
     const payment = (await s.finance.getAllTransactions()).find((t) => t.type === 'cc_payment')!;
 
-    // Deleting only the entry would leave the bank 400 short with no record of why.
-    await expect(s.finance.deleteTransaction(payment.id)).rejects.toThrow(/can’t be deleted/);
-    expect((await s.finance.getAllTransactions()).some((t) => t.id === payment.id)).toBe(true);
-    expect(await balance()).toBe(600);
+    await s.finance.deleteTransaction(payment.id);
+    expect((await s.finance.getAllTransactions()).some((t) => t.id === payment.id)).toBe(false);
+    expect(await balance()).toBe(1000);
+    expect((await card(cc)).current_statement_balance).toBe(400);
     expect(s.finance.isLockedEntry('cc_payment')).toBe(true);
+    expect(s.finance.canDeleteEntry('cc_payment')).toBe(true);
     expect(s.finance.isLockedEntry('expense')).toBe(false);
   });
 
@@ -446,8 +447,8 @@ describe('feature gaps', () => {
     expect(bill!.days_until_due).toBeLessThan(0);
   });
 
-  test('certificate payouts stop after the end date', async () => {
-    await s.finance.createInvestment({
+  test('certificate payouts after the last period stay off the board once collected', async () => {
+    const id = await s.finance.createInvestment({
       name: 'NBE CD',
       asset_type: 'cd_tbill',
       currency_code: 'EGP',
@@ -459,10 +460,11 @@ describe('feature gaps', () => {
         maturity_date: '2026-12-01',
         expected_monthly_yield: 200,
         linked_debit_account_id: bank,
+        last_collected_payout_date: '2026-12-01',
       },
     });
     const upcoming = await s.finance.getUpcomingObligations(45);
-    expect(upcoming.some((o) => o.id.startsWith('cd-yield-'))).toBe(false);
+    expect(upcoming.some((o) => o.investment_id === id && o.id.startsWith('cd-yield-'))).toBe(false);
   });
 
   test('18K gold is valued from the 24K price', async () => {
@@ -1062,23 +1064,331 @@ describe('remaining money gaps', () => {
     expect(await balance()).toBe(1000);
   });
 
-  test('editing a holding saves the new currency', async () => {
+  test('editing a holding currency converts the amount', async () => {
     const id = await s.finance.createInvestment({
       name: 'Fund',
       asset_type: 'stock_fund',
       currency_code: 'EGP',
-      principal_cost: 500,
-      current_valuation: 500,
+      principal_cost: 4950,
+      current_valuation: 4950,
       metadata: { ticker: 'FUND' },
     });
     await s.finance.updateInvestment(id, {
       name: 'Fund',
-      principal_cost: 500,
-      current_valuation: 500,
+      principal_cost: 4950,
+      current_valuation: 4950,
       currency_code: 'USD',
       metadata: { ticker: 'FUND' },
     });
     const holding = (await s.finance.getInvestmentsComputed()).find((inv) => inv.id === id)!;
     expect(holding.currency_code).toBe('USD');
+    expect(holding.principal_cost).toBe(100);
+    expect(holding.current_valuation).toBe(100);
+  });
+});
+
+describe('remaining gaps after merge', () => {
+  test('a missed salary stays on Home until it is recorded', async () => {
+    setToday('2026-12-11T10:00:00');
+    const inc = await s.finance.createRecurringIncome({
+      title: 'Salary',
+      source_category: 'salary',
+      amount: 5000,
+      currency_code: 'EGP',
+      day_of_month: 10,
+      target_debit_account_id: bank,
+    });
+    const upcoming = await s.finance.getUpcomingObligations(45);
+    const salary = upcoming.find((o) => o.recurring_income_id === inc);
+    expect(salary?.due_date).toBe('2026-12-10');
+    expect(salary!.days_until_due).toBeLessThan(0);
+  });
+
+  test('Money Add now records the unpaid payday and refuses a second add', async () => {
+    setToday('2026-12-11T10:00:00');
+    const inc = await s.finance.createRecurringIncome({
+      title: 'Salary',
+      source_category: 'salary',
+      amount: 5000,
+      currency_code: 'EGP',
+      day_of_month: 10,
+      target_debit_account_id: bank,
+    });
+    const first = await s.finance.depositRecurringIncomeNow(inc, bank);
+    expect(first.payday_date).toBe('2026-12-10');
+    expect(await balance()).toBe(6000);
+
+    await expect(s.finance.depositRecurringIncomeNow(inc, bank)).rejects.toThrow(/already received/);
+    expect(await balance()).toBe(6000);
+
+    setToday('2027-01-10T10:00:00');
+    const upcoming = await s.finance.getUpcomingObligations(45);
+    expect(upcoming.some((o) => o.recurring_income_id === inc && o.due_date === '2027-01-10')).toBe(true);
+  });
+
+  test('salary payday can be day 31 and uses the last day of a short month', async () => {
+    const inc = await s.finance.createRecurringIncome({
+      title: 'Salary',
+      source_category: 'salary',
+      amount: 5000,
+      currency_code: 'EGP',
+      day_of_month: 31,
+      target_debit_account_id: bank,
+    });
+    const saved = (await s.finance.getRecurringIncomes()).find((row) => row.id === inc)!;
+    expect(saved.day_of_month).toBe(31);
+    setToday('2027-02-01T10:00:00');
+    const upcoming = await s.finance.getUpcomingObligations(45);
+    expect(upcoming.find((o) => o.recurring_income_id === inc)?.due_date).toBe('2027-02-28');
+  });
+
+  test('deleting a plan payment and a savings cash-out reverses the balances', async () => {
+    await s.finance.createInstallmentPlan({
+      title: 'Phone',
+      merchant_or_lender: 'Store',
+      source_type: 'standalone',
+      currency_code: 'EGP',
+      purchase_price: 1200,
+      down_payment: 0,
+      admin_fees: 0,
+      total_interest: 0,
+      cashback_discount: 0,
+      tenure_months: 4,
+      start_date: '2026-09-10',
+      day_of_month_due: 10,
+      default_payment_source_type: 'debit',
+      default_payment_source_id: bank,
+    });
+    const plan = (await s.finance.getInstallmentPlansWithSchedules())[0];
+    const slice = plan.schedules.find((row) => row.status === 'upcoming')!;
+    await s.finance.payInstallmentSlice({ schedule_id: slice.id, payment_source_id: bank, payment_source_type: 'debit' });
+    expect(await balance()).toBe(700);
+    const planPay = (await s.finance.getAllTransactions()).find((t) => t.type === 'installment_payment')!;
+    await s.finance.deleteTransaction(planPay.id);
+    expect(await balance()).toBe(1000);
+    const reopened = (await s.finance.getInstallmentPlansWithSchedules())[0];
+    expect(reopened.schedules.find((row) => row.id === slice.id)?.status).toBe('upcoming');
+
+    const holding = await s.finance.createInvestment({
+      name: 'Fund',
+      asset_type: 'stock_fund',
+      currency_code: 'EGP',
+      principal_cost: 150,
+      current_valuation: 180,
+      metadata: {},
+    });
+    await s.finance.sellInvestment({ investment_id: holding, amount: 180, target_debit_account_id: bank });
+    expect(await balance()).toBe(1180);
+    const cashOut = (await s.finance.getAllTransactions()).find((t) => t.type === 'investment_sell')!;
+    await s.finance.deleteTransaction(cashOut.id);
+    expect(await balance()).toBe(1000);
+    expect((await s.finance.getInvestmentsComputed()).some((inv) => inv.id === holding)).toBe(true);
+  });
+
+  test('a bill, plan down payment, and foreign spend convert across currencies', async () => {
+    const usd = await s.finance.createDebitAccount({
+      name: 'Dollars',
+      bank_name: 'CIB',
+      account_type: 'checking',
+      currency_code: 'USD',
+      initial_balance: 200,
+    });
+    const billId = await s.finance.createRecurringBill({
+      title: 'Rent',
+      category: 'Bills & Utilities',
+      amount: 495,
+      currency_code: 'EGP',
+      day_of_month: 20,
+      default_payment_source_type: 'debit',
+      default_payment_source_id: usd,
+    });
+    await s.finance.payRecurringBill({ bill_id: billId, amount: 495, source_type: 'debit', source_id: usd });
+    expect(await balance(usd)).toBe(190);
+
+    await s.finance.updateRecurringBill(billId, {
+      title: 'Rent',
+      category: 'Bills & Utilities',
+      amount: 495,
+      day_of_month: 20,
+      default_payment_source_type: 'debit',
+      default_payment_source_id: usd,
+      currency_code: 'USD',
+    });
+    const bill = (await s.finance.getRecurringBills()).find((row) => row.id === billId)!;
+    expect(bill.currency_code).toBe('USD');
+    expect(bill.amount).toBe(10);
+
+    await s.finance.recordTransaction({
+      title: 'USD shop',
+      type: 'expense',
+      amount: 10,
+      currency_code: 'USD',
+      category: 'Groceries',
+      from_account_type: 'debit',
+      from_account_id: bank,
+    });
+    expect(await balance()).toBe(505);
+
+    await s.finance.createInstallmentPlan({
+      title: 'Laptop',
+      merchant_or_lender: 'Store',
+      source_type: 'standalone',
+      currency_code: 'USD',
+      purchase_price: 200,
+      down_payment: 100,
+      admin_fees: 0,
+      total_interest: 0,
+      cashback_discount: 0,
+      tenure_months: 4,
+      start_date: '2026-12-16',
+      day_of_month_due: 10,
+      default_payment_source_type: 'debit',
+      default_payment_source_id: bank,
+      deduct_down_payment_now: true,
+    });
+    expect(await balance()).toBe(505 - 4950);
+  });
+
+  test('closing a card bill skips a plan month due after the card due day', async () => {
+    setToday('2026-12-25T10:00:00');
+    const cc = await s.finance.createCreditCard({
+      name: 'CIB Visa',
+      bank_name: 'CIB',
+      last_four: '5555',
+      credit_limit: 50000,
+      statement_day: 25,
+      due_day: 10,
+      currency_code: 'EGP',
+      current_statement_balance: 0,
+      unbilled_balance: 500,
+    });
+    await s.finance.createInstallmentPlan({
+      title: 'TV',
+      merchant_or_lender: 'Store',
+      source_type: 'credit_card',
+      credit_card_id: cc,
+      currency_code: 'EGP',
+      purchase_price: 6000,
+      down_payment: 0,
+      admin_fees: 0,
+      total_interest: 0,
+      cashback_discount: 0,
+      tenure_months: 6,
+      start_date: '2026-12-20',
+      day_of_month_due: 20,
+      default_payment_source_type: 'debit',
+      default_payment_source_id: bank,
+    });
+    await s.finance.closeCreditCardStatementCycle(cc);
+    const plan = (await s.finance.getInstallmentPlansWithSchedules())[0];
+    expect(plan.schedules[0].due_date).toBe('2027-01-20');
+    expect(plan.schedules[0].status).toBe('upcoming');
+    expect((await card(cc)).current_statement_balance).toBe(500);
+  });
+
+  test('deleting a certificate payout lets that period be collected again', async () => {
+    const id = await s.finance.createInvestment({
+      name: 'NBE CD',
+      asset_type: 'cd_tbill',
+      currency_code: 'EGP',
+      principal_cost: 10000,
+      current_valuation: 10000,
+      metadata: {
+        payout_frequency: 'monthly',
+        start_date: '2026-10-16',
+        maturity_date: '2027-10-16',
+        expected_monthly_yield: 200,
+        linked_debit_account_id: bank,
+      },
+    });
+    await s.finance.collectInvestmentYield({
+      investment_id: id,
+      amount: 200,
+      target_debit_account_id: bank,
+      payout_date: '2026-11-16',
+    });
+    const payout = (await s.finance.getAllTransactions()).find((t) => t.type === 'investment_yield')!;
+    await s.finance.deleteTransaction(payout.id);
+    expect(await balance()).toBe(1000);
+    const upcoming = await s.finance.getUpcomingObligations(45);
+    expect(upcoming.find((o) => o.investment_id === id && o.id.startsWith('cd-yield-'))?.due_date).toBe('2026-11-16');
+    await s.finance.collectInvestmentYield({
+      investment_id: id,
+      amount: 200,
+      target_debit_account_id: bank,
+      payout_date: '2026-11-16',
+    });
+    expect(await balance()).toBe(1200);
+  });
+
+  test('an uncollected payout stays collectable after the certificate ends', async () => {
+    setToday('2026-12-20T10:00:00');
+    const id = await s.finance.createInvestment({
+      name: 'NBE CD',
+      asset_type: 'cd_tbill',
+      currency_code: 'EGP',
+      principal_cost: 10000,
+      current_valuation: 10000,
+      metadata: {
+        payout_frequency: 'monthly',
+        start_date: '2026-10-16',
+        maturity_date: '2026-12-16',
+        expected_monthly_yield: 200,
+        linked_debit_account_id: bank,
+        last_collected_payout_date: '2026-11-16',
+      },
+    });
+    const holding = (await s.finance.getInvestmentsComputed()).find((inv) => inv.id === id)!;
+    expect(s.finance.nextCertificatePayoutDate(holding)).toBe('2026-12-16');
+    const upcoming = await s.finance.getUpcomingObligations(45);
+    expect(upcoming.find((o) => o.investment_id === id && o.id.startsWith('cd-yield-'))?.due_date).toBe('2026-12-16');
+    await s.finance.collectInvestmentYield({
+      investment_id: id,
+      amount: 200,
+      target_debit_account_id: bank,
+      payout_date: '2026-12-16',
+    });
+    expect(await balance()).toBe(1200);
+  });
+
+  test('editing a saved plan updates price, length, start date, and months already paid', async () => {
+    const id = await s.finance.createInstallmentPlan({
+      title: 'Phone',
+      merchant_or_lender: 'Store',
+      source_type: 'standalone',
+      currency_code: 'EGP',
+      purchase_price: 1200,
+      down_payment: 0,
+      admin_fees: 0,
+      total_interest: 0,
+      cashback_discount: 0,
+      tenure_months: 4,
+      start_date: '2026-09-10',
+      day_of_month_due: 10,
+      default_payment_source_type: 'debit',
+      default_payment_source_id: bank,
+      already_paid_months: 1,
+    });
+    await s.finance.updateInstallmentPlan(id, {
+      title: 'Phone',
+      merchant_or_lender: 'Store',
+      day_of_month_due: 10,
+      default_payment_source_type: 'debit',
+      default_payment_source_id: bank,
+      interest_rate_annual: 0,
+      fee_rate: 0,
+      purchase_price: 1800,
+      tenure_months: 6,
+      start_date: '2026-08-10',
+      already_paid_months: 2,
+    });
+    const plan = (await s.finance.getInstallmentPlansWithSchedules()).find((p) => p.id === id)!;
+    expect(plan.purchase_price).toBe(1800);
+    expect(plan.tenure_months).toBe(6);
+    expect(plan.start_date).toBe('2026-08-10');
+    expect(plan.paid_count).toBe(2);
+    expect(plan.remaining_count).toBe(4);
+    expect(plan.remaining_principal).toBe(1200);
+    expect(plan.schedules[2].due_date).toBe('2026-11-10');
   });
 });

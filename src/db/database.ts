@@ -452,6 +452,9 @@ async function initializeSchema(db: SQLite.SQLiteDatabase): Promise<void> {
   if (!txCols.some((c) => c.name === 'to_amount')) {
     await db.execAsync('ALTER TABLE transactions ADD COLUMN to_amount REAL;');
   }
+  if (!txCols.some((c) => c.name === 'unbilled_amount')) {
+    await db.execAsync('ALTER TABLE transactions ADD COLUMN unbilled_amount REAL;');
+  }
 
   const cardCols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(credit_cards);');
   if (!cardCols.some((c) => c.name === 'installment_balance')) {

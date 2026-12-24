@@ -1,4 +1,4 @@
-import { adjustToWorkingDayBefore, computeNextPayday } from '@/src/utils/payday';
+import { adjustToWorkingDayBefore, computeNextPayday, computeUnpaidPayday } from '@/src/utils/payday';
 import { addMonthsYMD, shiftMonthKey } from '@/src/utils/format';
 import { evaluateAmountExpression, hasMathOperator } from '@/src/utils/calc';
 import { computeGoal, monthsUntil } from '@/src/services/goalsService';
@@ -44,6 +44,11 @@ describe('payday working-day rule', () => {
 
   test('day 31 is clamped to the end of a short month', () => {
     expect(computeNextPayday(31, [], new Date(2027, 1, 1)).adjustedDate).toBe('2027-02-28');
+  });
+
+  test('a missed payday stays until it is recorded', () => {
+    expect(computeUnpaidPayday(10, null, [], new Date(2026, 11, 11)).adjustedDate).toBe('2026-12-10');
+    expect(computeUnpaidPayday(10, '2026-12-10', [], new Date(2026, 11, 11)).adjustedDate).toBe('2027-01-10');
   });
 });
 
